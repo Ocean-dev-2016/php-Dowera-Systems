@@ -512,6 +512,9 @@ if (sidebar && sidebarToggle) {
         if (overlay.classList.contains('active') && e.key === 'Escape') close(false);
     });
 
+    // Expose as global
+    window.lmsConfirm = open;
+
     document.addEventListener('submit', function (e) {
         const form = e.target;
         if (!(form instanceof HTMLFormElement)) return;

@@ -616,6 +616,97 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_action'])) {
         exit;
     }
 
+    if ($action === 'convert_to_customer') {
+        requirePermission('customers', 'add');
+        requirePermission('inquiries', 'edit');
+        $id = (int)($_POST['id'] ?? 0);
+        $inqStmt = $pdo->prepare("SELECT * FROM inquiries WHERE id=?");
+        $inqStmt->execute([$id]);
+        $inq = $inqStmt->fetch(PDO::FETCH_ASSOC);
+
+        if (!$inq || $inq['customer_id']) {
+            echo json_encode(['ok'=>false, 'msg'=>'Inquiry not found or already a customer']);
+            exit;
+        }
+
+        // Prepare data for customer creation
+        $name = $inq['basic_customer_name'] ?: 'Converted Customer';
+        $contact = $inq['basic_contact_person'] ?: '';
+        $phone = $inq['basic_mobile'] ?: '';
+        $email = $inq['basic_email'] ?: '';
+        $address = $inq['basic_address'] ?: '';
+        $country = $inq['basic_country_id'] ?: null;
+        $state = $inq['basic_state_id'] ?: null;
+        $city = $inq['basic_city_id'] ?: null;
+        $pincode = $inq['basic_pincode'] ?: '';
+
+        // Check if customer column reference_name exists
+        $hasRef = true;
+        try { $pdo->query("SELECT reference_name FROM customers LIMIT 1"); } catch (Throwable $e) { $hasRef = false; }
+
+        $pdo->beginTransaction();
+        try {
+            if ($hasRef) {
+                $stmt = $pdo->prepare("INSERT INTO customers (customer_name, contact_person, phone, email, address, country_id, state_id, city_id, pincode, is_active, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)");
+                $stmt->execute([$name, $contact, $phone, $email, $address, $country, $state, $city, $pincode, (int)$_SESSION['user_id']]);
+            } else {
+                $stmt = $pdo->prepare("INSERT INTO customers (customer_name, contact_person, phone, email, address, country_id, state_id, city_id, pincode, is_active, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)");
+                $stmt->execute([$name, $contact, $phone, $email, $address, $country, $state, $city, $pincode, (int)$_SESSION['user_id']]);
+            }
+            $customerId = (int)$pdo->lastInsertId();
+
+            // Update inquiry to link to new customer and change lead type
+            $pdo->prepare("UPDATE inquiries SET lead_type='Customer', customer_id=?, basic_customer_name=NULL, basic_contact_person=NULL, basic_mobile=NULL WHERE id=?")->execute([$customerId, $id]);
+
+            $pdo->commit();
+            echo json_encode(['ok'=>true, 'msg'=>'Inquiry converted to customer successfully']);
+        } catch (Exception $e) {
+            $pdo->rollBack();
+            echo json_encode(['ok'=>false, 'msg'=>'Error converting inquiry: ' . $e->getMessage()]);
+        }
+        exit;
+    }
+
+    if ($action === 'bulk_assign') {
+        requirePermission('inquiries', 'edit');
+        $ids = $_POST['ids'] ?? [];
+        $employeeId = (int)($_POST['employee_id'] ?? 0);
+
+        if (empty($ids) || $employeeId <= 0) {
+            echo json_encode(['ok'=>false, 'msg'=>'Invalid selection or employee']);
+            exit;
+        }
+
+        $idList = implode(',', array_map('intval', $ids));
+        $pdo->prepare("UPDATE inquiries SET assigned_to=? WHERE id IN ($idList)")->execute([$employeeId]);
+
+        // Optional: Push notifications for each
+        try {
+            foreach ($ids as $inqId) {
+                $inqId = (int)$inqId;
+                $inq = $pdo->prepare("SELECT inquiry_no, assigned_to FROM inquiries WHERE id=?");
+                $inq->execute([$inqId]);
+                $row = $inq->fetch(PDO::FETCH_ASSOC);
+                $displayNo = normalizeInquiryNo((string)($row['inquiry_no'] ?? ''), $inqId);
+                $leadName = $getLeadNameForInquiry($inqId);
+                pushNotification(
+                    $pdo,
+                    $employeeId,
+                    'Bulk Inquiry Assignment',
+                    $displayNo . ' assigned to you for ' . $leadName,
+                    'Inquiry Assigned',
+                    'inquiry',
+                    $inqId,
+                    BASE_URL . 'pages/inquiries.php#row-' . $inqId,
+                    (int)$_SESSION['user_id']
+                );
+            }
+        } catch (Throwable $e) {}
+
+        echo json_encode(['ok'=>true, 'msg'=>'Inquiries reassigned successfully']);
+        exit;
+    }
+
     if ($action === 'get_inquiry') {
         $id = (int)($_POST['id'] ?? 0);
         $inq = $pdo->prepare("
@@ -650,6 +741,13 @@ $viewQueryJoin  = ($viewMode !== 'grid') ? ('&view=' . urlencode($viewMode)) : '
 
 $where = ["i.is_active = 1"];
 $params = [];
+
+// User-wise filter: regular users see only their inquiries.
+$roleSlug = $_SESSION['role_slug'] ?? ($_SESSION['role'] ?? null);
+if ($roleSlug !== 'super_admin') {
+    $where[] = "i.assigned_to = ?";
+    $params[] = (int)$_SESSION['user_id'];
+}
 if ($filterStatus) { $where[] = "i.status = ?"; $params[] = $filterStatus; }
 if ($filterType)   { $where[] = "i.lead_type = ?"; $params[] = $filterType; }
 if ($search)       {
@@ -690,10 +788,25 @@ $stmt->execute($params);
 $inquiries = $stmt->fetchAll();
 
 // ── Status counts for filter tabs ─────────────────────────────
-$scRows = $pdo->query("SELECT status, COUNT(*) cnt FROM inquiries WHERE is_active=1 GROUP BY status")->fetchAll(PDO::FETCH_ASSOC);
+$scWhere = "WHERE is_active=1";
+$scParams = [];
+if ($roleSlug !== 'super_admin') {
+    $scWhere .= " AND assigned_to = ?";
+    $scParams[] = (int)$_SESSION['user_id'];
+}
+
+$scSql = "SELECT status, COUNT(*) cnt FROM inquiries $scWhere GROUP BY status";
+$scStmt = $pdo->prepare($scSql);
+$scStmt->execute($scParams);
+$scRows = $scStmt->fetchAll(PDO::FETCH_ASSOC);
+
 $sc = ['All' => count($inquiries)];
 foreach ($scRows as $r) $sc[$r['status']] = $r['cnt'];
-$totalAll = (int)$pdo->query("SELECT COUNT(*) FROM inquiries WHERE is_active=1")->fetchColumn();
+
+$totalAllSql = "SELECT COUNT(*) FROM inquiries $scWhere";
+$totalAllStmt = $pdo->prepare($totalAllSql);
+$totalAllStmt->execute($scParams);
+$totalAll = (int)$totalAllStmt->fetchColumn();
 
 require_once __DIR__ . '/../includes/header.php';
 ?>
@@ -1238,6 +1351,97 @@ require_once __DIR__ . '/../includes/header.php';
 [data-theme="light"] .inq-lead-name { color:#111827; }
 [data-theme="light"] .inq-lead-sub  { color:#5b6474; }
 [data-theme="light"] .toast-msg { background:#fff;border-color:rgba(0,0,0,0.08);box-shadow:0 6px 20px rgba(0,0,0,0.12); }
+.required { color: #CC0000; font-weight: bold; margin-left: 2px; }
+.inq-btn-convert { border-color: rgba(16, 185, 129, 0.3); color: #10b981; }
+.inq-btn-convert:hover { background: rgba(16, 185, 129, 0.15); border-color: #10b981; }
+.bulk-bar {
+    position: fixed; bottom: 1.5rem; left: 50%; transform: translateX(-50%) translateY(100px);
+    background: var(--bg-card); border: 2px solid var(--red-primary); border-radius: 14px;
+    padding: 0.8rem 1.8rem; display: flex; align-items: center; gap: 1.5rem;
+    box-shadow: 0 15px 50px rgba(0,0,0,0.6); z-index: 2500;
+    transition: transform 0.4s cubic-bezier(.34,1.56,.64,1);
+}
+.bulk-bar.active { transform: translateX(-50%) translateY(0); }
+.bulk-count { font-family: 'Poppins', sans-serif; font-weight: 800; color: var(--red-primary); border-right: 1px solid var(--border); padding-right: 1.5rem; font-size: 0.9rem; }
+.bulk-actions { display: flex; gap: 0.75rem; }
+.inq-btn-convert {
+    width: 30px; height: 30px;
+    border-radius: 7px;
+    border: 1px solid rgba(16, 185, 129, 0.3);
+    color: #10b981;
+    display: inline-flex;
+    align-items: center; justify-content: center;
+    cursor: pointer;
+    font-size: 0.85rem;
+    transition: all 0.2s;
+    background: none;
+}
+.inq-btn-convert:hover {
+    background: #10b981;
+    color: #fff;
+    border-color: #10b981;
+    transform: translateY(-1px);
+    box-shadow: 0 4px 12px rgba(16, 185, 129, 0.25);
+}
+
+.conv-choice-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 1rem;
+    margin-top: 1rem;
+}
+.conv-choice-card {
+    background: var(--bg-body);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 1.25rem 1rem;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.25s;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.75rem;
+}
+.conv-choice-card:hover {
+    border-color: var(--red-primary);
+    background: rgba(204, 0, 0, 0.05);
+    transform: translateY(-4px);
+    box-shadow: 0 8px 20px rgba(0,0,0,0.3);
+}
+.conv-choice-icon {
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.05);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.4rem;
+    color: var(--text-muted);
+    transition: all 0.25s;
+}
+.conv-choice-card:hover .conv-choice-icon {
+    background: var(--red-primary);
+    color: #fff;
+}
+.conv-choice-label {
+    font-weight: 700;
+    font-size: 0.85rem;
+    color: var(--text-primary);
+}
+.conv-choice-desc {
+    font-size: 0.7rem;
+    color: var(--text-faint);
+    line-height: 1.3;
+}
+/* Force Selection Column Visibility */
+.inq-table th:first-child, 
+.inq-table td:first-child { 
+    display: table-cell !important; 
+    visibility: visible !important; 
+    opacity: 1 !important;
+}
 </style>
 
 <!-- Toast container -->
@@ -1319,6 +1523,12 @@ require_once __DIR__ . '/../includes/header.php';
         <table class="inq-table" data-dt-search="0" data-dt-length="0" data-dt-max-filters="0" <?= $viewMode==='grid' ? '' : 'data-no-datatable="1"' ?>>
             <thead>
                 <tr>
+                    <th style="width:45px; text-align: center;" class="no-sort" data-priority="1">
+                        <div style="display: flex; align-items: center; justify-content: center; gap: 4px;">
+                            <span style="font-size: 0.65rem; color: var(--text-faint);">SEL</span>
+                            <input type="checkbox" id="checkAllInq" onclick="toggleAllInq(this.checked)" style="cursor:pointer; margin: 0;">
+                        </div>
+                    </th>
                     <th>#</th>
                     <th>Inquiry No</th>
                     <th>Lead / Source</th>
@@ -1382,6 +1592,7 @@ require_once __DIR__ . '/../includes/header.php';
             ?>
             <tr id="row-<?= $inq['id'] ?>">
                 <?php $displayInquiryNo = normalizeInquiryNo((string)($inq['inquiry_no'] ?? ''), (int)$inq['id']); ?>
+                <td><input type="checkbox" class="inq-check" value="<?= $inq['id'] ?>" onchange="checkSelection()"></td>
                 <td style="color:var(--text-faint);font-size:0.75rem;"><?= $i+1 ?></td>
                 <td><span class="inq-no"><?= htmlspecialchars($displayInquiryNo) ?></span></td>
                 <td>
@@ -1436,6 +1647,13 @@ require_once __DIR__ . '/../includes/header.php';
                 <?php if ($canEdit || $canDelete || $canFollowups): ?>
                 <td>
                     <div class="inq-actions">
+                        <?php 
+                        $inqId = (int)$inq['id'];
+                        if ($canEdit): ?>
+                        <button class="inq-btn-convert" title="Convert to Master" onclick="openConvertModal(<?= $inqId ?>)">
+                            <i class="bi bi-person-plus-fill"></i>
+                        </button>
+                        <?php endif; ?>
                         <?php if ($canFollowups): ?>
                         <a class="inq-btn-fu" title="Follow-ups" href="<?= BASE_URL ?>pages/followups.php?inquiry_id=<?= (int)$inq['id'] ?>">
                             <i class="bi bi-telephone-fill"></i>
@@ -1573,6 +1791,11 @@ require_once __DIR__ . '/../includes/header.php';
             </div>
             <?php if ($canEdit || $canDelete || $canFollowups): ?>
             <div class="inq-card-actions">
+                <?php if ($canEdit): ?>
+                <button class="inq-btn-convert" title="Convert to Master" onclick="openConvertModal(<?= (int)$inq['id'] ?>)">
+                    <i class="bi bi-person-plus-fill"></i> Convert
+                </button>
+                <?php endif; ?>
                 <?php if ($canFollowups): ?>
                 <a class="inq-btn-fu" title="Follow-ups" href="<?= BASE_URL ?>pages/followups.php?inquiry_id=<?= (int)$inq['id'] ?>"><i class="bi bi-telephone-fill"></i></a>
                 <?php endif; ?>
@@ -1650,6 +1873,11 @@ require_once __DIR__ . '/../includes/header.php';
                         <span class="<?= $typeClass ?>"><?= htmlspecialchars($typeLabel) ?></span>
                         <?php if ($canEdit || $canDelete || $canFollowups): ?>
                         <div class="inq-actions">
+                            <?php if ($canEdit): ?>
+                            <button class="inq-btn-convert" title="Convert to Master" onclick="openConvertModal(<?= (int)$inq['id'] ?>)">
+                                <i class="bi bi-person-plus-fill"></i> Convert
+                            </button>
+                            <?php endif; ?>
                             <?php if ($canFollowups): ?>
                             <a class="inq-btn-fu" title="Follow-ups" href="<?= BASE_URL ?>pages/followups.php?inquiry_id=<?= (int)$inq['id'] ?>"><i class="bi bi-telephone-fill"></i></a>
                             <?php endif; ?>
@@ -1672,6 +1900,19 @@ require_once __DIR__ . '/../includes/header.php';
     <?php endforeach; ?>
 </div>
 <?php endif; ?>
+
+<!-- Bulk Actions Floating Bar -->
+<div class="bulk-bar" id="bulkBar">
+    <div class="bulk-count"><span id="selectedCount">0</span> Selected</div>
+    <div class="bulk-actions">
+        <button class="btn-lms btn-lms-primary btn-lms-sm" onclick="openBulkAssign()">
+            <i class="bi bi-person-gear"></i> Assign to Employee
+        </button>
+        <button class="btn-lms btn-lms-ghost btn-lms-sm" onclick="clearSelection()">
+            Cancel
+        </button>
+    </div>
+</div>
 
 <div class="inq-modal-overlay" id="inqModal">
   <div class="inq-modal">
@@ -1701,7 +1942,7 @@ require_once __DIR__ . '/../includes/header.php';
                 <div class="form-grid-2">
                     <div>
                         <label class="lms-label">Customer Name <span class="required">*</span></label>
-                        <input class="lms-control" type="text" name="basic_customer_name" id="basic_customer_name" placeholder="Customer Name">
+                        <input class="lms-control" type="text" name="basic_customer_name" id="basic_customer_name" placeholder="Customer Name" required>
                     </div>
                     <div>
                         <label class="lms-label">Contact Person Name</label>
@@ -1711,7 +1952,7 @@ require_once __DIR__ . '/../includes/header.php';
                 <div class="form-grid-2" style="margin-top:0.75rem;">
                     <div>
                         <label class="lms-label">Mobile Number <span class="required">*</span></label>
-                        <input class="lms-control" type="text" name="basic_mobile" id="basic_mobile" placeholder="Mobile Number">
+                        <input class="lms-control" type="text" name="basic_mobile" id="basic_mobile" placeholder="Mobile Number" required>
                     </div>
                     <div>
                         <label class="lms-label">Alternative Number</label>
@@ -1786,7 +2027,7 @@ require_once __DIR__ . '/../includes/header.php';
                 </div>
                 <div class="lead-mode lead-mode-new" id="dealerNewWrap" style="display:none;">
                     <label class="lms-label">Dealer Name <span class="required">*</span></label>
-                    <input class="lms-control" type="text" name="dealer_name_new" id="dealer_name_new" placeholder="Dealer Name">
+                    <input class="lms-control" type="text" name="dealer_name_new" id="dealer_name_new" placeholder="Dealer Name" required>
                     <div class="form-grid-2" style="margin-top:0.75rem;">
                         <div>
                             <label class="lms-label">Contact Person Name</label>
@@ -1794,7 +2035,7 @@ require_once __DIR__ . '/../includes/header.php';
                         </div>
                         <div>
                             <label class="lms-label">Phone</label>
-                            <input class="lms-control" type="text" name="dealer_phone_new" id="dealer_phone_new" placeholder="Phone">
+                            <input class="lms-control" type="text" name="dealer_phone_new" id="dealer_phone_new" placeholder="Phone" required>
                         </div>
                     </div>
                     <div class="form-grid-2" style="margin-top:0.75rem;">
@@ -1854,7 +2095,7 @@ require_once __DIR__ . '/../includes/header.php';
                 </div>
                 <div class="lead-mode lead-mode-new" id="architectNewWrap" style="display:none;">
                     <label class="lms-label">Architect Name <span class="required">*</span></label>
-                    <input class="lms-control" type="text" name="architect_name_new" id="architect_name_new" placeholder="Architect Name">
+                    <input class="lms-control" type="text" name="architect_name_new" id="architect_name_new" placeholder="Architect Name" required>
                     <div class="form-grid-2" style="margin-top:0.75rem;">
                         <div>
                             <label class="lms-label">Firm Name</label>
@@ -1868,7 +2109,7 @@ require_once __DIR__ . '/../includes/header.php';
                     <div class="form-grid-2" style="margin-top:0.75rem;">
                         <div>
                             <label class="lms-label">Phone</label>
-                            <input class="lms-control" type="text" name="architect_phone_new" id="architect_phone_new" placeholder="Phone">
+                            <input class="lms-control" type="text" name="architect_phone_new" id="architect_phone_new" placeholder="Phone" required>
                         </div>
                         <div>
                             <label class="lms-label">Email</label>
@@ -1926,7 +2167,7 @@ require_once __DIR__ . '/../includes/header.php';
                 </div>
                 <div class="lead-mode lead-mode-new" id="customerNewWrap" style="display:none;">
                     <label class="lms-label">Customer Name <span class="required">*</span></label>
-                    <input class="lms-control" type="text" name="customer_name_new" id="customer_name_new" placeholder="Customer Name">
+                    <input class="lms-control" type="text" name="customer_name_new" id="customer_name_new" placeholder="Customer Name" required>
                     <div class="form-grid-2" style="margin-top:0.75rem;">
                         <div>
                             <label class="lms-label">Contact Person Name</label>
@@ -1934,7 +2175,7 @@ require_once __DIR__ . '/../includes/header.php';
                         </div>
                         <div>
                             <label class="lms-label">Phone</label>
-                            <input class="lms-control" type="text" name="customer_phone_new" id="customer_phone_new" placeholder="Phone">
+                            <input class="lms-control" type="text" name="customer_phone_new" id="customer_phone_new" placeholder="Phone" required>
                         </div>
                     </div>
                     <div class="form-grid-2" style="margin-top:0.75rem;">
@@ -2055,6 +2296,72 @@ require_once __DIR__ . '/../includes/header.php';
         <button class="btn-lms btn-lms-primary" id="btnSaveInq" onclick="saveInquiry()">
             <i class="bi bi-check-lg"></i> <span id="saveBtnText">Save Inquiry</span>
         </button>
+    </div>
+  </div>
+</div>
+
+<!-- Bulk Assign Modal -->
+<div class="inq-modal-overlay" id="bulkAssignModal">
+  <div class="inq-modal" style="max-width:450px;">
+    <div class="inq-modal-top-bar"></div>
+    <div class="inq-modal-header">
+        <div class="inq-modal-title"><i class="bi bi-person-gear"></i> Bulk Assign Inquiries</div>
+        <button class="inq-modal-close" onclick="closeBulkModal()"><i class="bi bi-x-lg"></i></button>
+    </div>
+    <div class="inq-modal-body">
+        <label class="lms-label">Select Employee</label>
+        <select class="lms-control" id="bulk_employee_id">
+            <option value="">— Select Employee —</option>
+            <?php foreach ($users as $u): ?>
+            <option value="<?= $u['id'] ?>"><?= htmlspecialchars($u['name']) ?></option>
+            <?php endforeach; ?>
+        </select>
+        <p class="text-muted mt-3" style="font-size:0.8rem;">
+            Selected inquiries will be reassigned to the chosen employee.
+        </p>
+    </div>
+    <div class="inq-modal-footer">
+        <button class="btn-lms btn-lms-ghost" onclick="closeBulkModal()">Cancel</button>
+        <button class="btn-lms btn-lms-primary" onclick="doBulkAssign()">
+            <i class="bi bi-check-lg"></i> Reassign Now
+        </button>
+    </div>
+  </div>
+</div>
+
+<!-- Convert Selection Modal -->
+<div class="inq-modal-overlay" id="convertChoiceModal">
+  <div class="inq-modal" style="max-width:550px;">
+    <div class="inq-modal-top-bar"></div>
+    <div class="inq-modal-header">
+        <div class="inq-modal-title"><i class="bi bi-arrow-repeat"></i> Convert to Master Record</div>
+        <button class="inq-modal-close" onclick="closeConvertChoice()"><i class="bi bi-x-lg"></i></button>
+    </div>
+    <div class="inq-modal-body">
+        <p class="text-muted text-center mb-4" style="font-size:0.9rem;">
+            Choose the type of master record you want to create for this lead.
+        </p>
+
+        <div class="conv-choice-grid">
+            <div class="conv-choice-card" onclick="doConvertRedirect('customers')">
+                <div class="conv-choice-icon"><i class="bi bi-person-badge"></i></div>
+                <div class="conv-choice-label">Customer</div>
+                <div class="conv-choice-desc">Individual or corporate business client.</div>
+            </div>
+            <div class="conv-choice-card" onclick="doConvertRedirect('dealers')">
+                <div class="conv-choice-icon"><i class="bi bi-shop"></i></div>
+                <div class="conv-choice-label">Dealer</div>
+                <div class="conv-choice-desc">Authorized vendor or distributor.</div>
+            </div>
+            <div class="conv-choice-card" onclick="doConvertRedirect('architects')">
+                <div class="conv-choice-icon"><i class="bi bi-pencil-ruler"></i></div>
+                <div class="conv-choice-label">Architect</div>
+                <div class="conv-choice-desc">Design professional or consultant.</div>
+            </div>
+        </div>
+    </div>
+    <div class="inq-modal-footer">
+        <button class="btn-lms btn-lms-ghost" onclick="closeConvertChoice()">Cancel</button>
     </div>
   </div>
 </div>
@@ -2499,22 +2806,6 @@ function saveInquiry() {
         });
 }
 
-// ── Delete ────────────────────────────────────────────────────
-function deleteInq(id, no) {
-    if (!confirm(`Delete inquiry ${no}? This action cannot be undone.`)) return;
-    const fd = new FormData();
-    fd.append('ajax_action','delete_inquiry');
-    fd.append('id', id);
-    fetch('', {method:'POST', body:fd})
-        .then(r => r.json())
-        .then(d => {
-            showToast(d.msg, d.ok ? 'ok' : 'err');
-            if (d.ok) {
-                const row = document.getElementById('row-'+id);
-                if (row) { row.style.opacity='0'; row.style.transition='opacity 0.4s'; setTimeout(()=>row.remove(),400); }
-            }
-        });
-}
 
 // ── Status Change (Dynamic) ──────────────────────────────────
 const statusStylesMap = <?= $statusStylesJson ?>;
@@ -2550,6 +2841,119 @@ function filterType(val) {
     const u = new URL(window.location);
     val ? u.searchParams.set('type', val) : u.searchParams.delete('type');
     window.location = u.toString();
+}
+
+// ── Convert Selection Modal ──────────────────────────────────
+const convertChoiceModal = document.getElementById('convertChoiceModal');
+let lastInqIdToConvert = null;
+
+function openConvertModal(id) {
+    lastInqIdToConvert = id;
+    convertChoiceModal.classList.add('open');
+}
+
+function closeConvertChoice() {
+    convertChoiceModal.classList.remove('open');
+}
+
+function doConvertRedirect(type) {
+    if (!lastInqIdToConvert) return;
+    window.location.href = `<?= BASE_URL ?>pages/${type}.php?convert_inq=${lastInqIdToConvert}`;
+}
+
+function deleteInq(id, no) {
+    lmsConfirm({
+        title: 'Delete Inquiry',
+        message: `Are you sure you want to delete inquiry #${no}?`,
+        okText: 'Delete',
+        cancelText: 'Keep it'
+    }).then(ok => {
+        if (!ok) return;
+        const fd = new FormData();
+        fd.append('ajax_action', 'delete_inquiry');
+        fd.append('id', id);
+        fetch('', { method: 'POST', body: fd })
+            .then(r => r.json())
+            .then(d => {
+                showToast(d.msg, d.ok ? 'ok' : 'err');
+                if (d.ok) {
+                    const row = document.getElementById('row-' + id);
+                    if (row) row.remove();
+                    const k = document.getElementById('kanban-' + id);
+                    if (k) k.remove();
+                    // If table/kanban view isn't easily synced, reload. For now reload.
+                    setTimeout(() => location.reload(), 800);
+                }
+            });
+    });
+}
+
+// ── Bulk Actions Logic ────────────────────────────────────────
+const bulkBar = document.getElementById('bulkBar');
+const selectedCountEl = document.getElementById('selectedCount');
+const bulkAssignModal = document.getElementById('bulkAssignModal');
+
+function toggleAllInq(checked) {
+    document.querySelectorAll('.inq-check').forEach(cb => {
+        cb.checked = checked;
+    });
+    checkSelection();
+}
+
+function checkSelection() {
+    const checked = document.querySelectorAll('.inq-check:checked');
+    const count = checked.length;
+    selectedCountEl.textContent = count;
+    
+    if (count > 0) {
+        bulkBar.classList.add('active');
+    } else {
+        bulkBar.classList.remove('active');
+        const checkAll = document.getElementById('checkAllInq');
+        if (checkAll) checkAll.checked = false;
+    }
+}
+
+function clearSelection() {
+    document.querySelectorAll('.inq-check').forEach(cb => cb.checked = false);
+    const checkAll = document.getElementById('checkAllInq');
+    if (checkAll) checkAll.checked = false;
+    checkSelection();
+}
+
+function openBulkAssign() {
+    bulkAssignModal.classList.add('open');
+}
+
+function closeBulkModal() {
+    bulkAssignModal.classList.remove('open');
+}
+
+function doBulkAssign() {
+    const empId = document.getElementById('bulk_employee_id').value;
+    if (!empId) {
+        showToast('Please select an employee', 'err');
+        return;
+    }
+    
+    const checked = document.querySelectorAll('.inq-check:checked');
+    const ids = Array.from(checked).map(cb => cb.value);
+    
+    const fd = new FormData();
+    fd.append('ajax_action', 'bulk_assign');
+    fd.append('employee_id', empId);
+    ids.forEach(id => fd.append('ids[]', id));
+    
+    fetch('', { method: 'POST', body: fd })
+        .then(r => r.json())
+        .then(d => {
+            showToast(d.msg, d.ok ? 'ok' : 'err');
+            if (d.ok) {
+                closeBulkModal();
+                clearSelection();
+                setTimeout(() => location.reload(), 1000);
+            }
+        });
 }
 
 function switchView(mode) {

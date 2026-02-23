@@ -59,6 +59,15 @@ foreach ([
 
 $countries = $pdo->query("SELECT id, country_name FROM countries WHERE is_active=1 ORDER BY country_name")->fetchAll(PDO::FETCH_ASSOC);
 
+// Conversion data
+$convInq = null;
+if (isset($_GET['convert_inq'])) {
+    $cId = (int)$_GET['convert_inq'];
+    $stmt = $pdo->prepare("SELECT * FROM inquiries WHERE id = ?");
+    $stmt->execute([$cId]);
+    $convInq = $stmt->fetch(PDO::FETCH_ASSOC);
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
     try {
         $countryId = (int)($_POST['country_id'] ?? 0) ?: null;
@@ -117,6 +126,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                 isset($_POST['is_active']) ? 1 : 0,
                 (int)($_SESSION['user_id'] ?? 0),
             ]);
+            
+            $newDealerId = $pdo->lastInsertId();
+            // If converted from inquiry, update inquiry
+            if (!empty($_POST['converted_from_inq_id'])) {
+                $inqId = (int)$_POST['converted_from_inq_id'];
+                $up = $pdo->prepare("UPDATE inquiries SET lead_type='Dealer', dealer_id=? WHERE id=?");
+                $up->execute([$newDealerId, $inqId]);
+            }
+
             setFlash('success', 'Dealer added successfully!');
         } elseif ($_POST['action'] === 'edit') {
             requirePermission('dealers', 'edit');
@@ -180,7 +198,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
     redirect('pages/dealers.php');
 }
 
-$dealers = $pdo->query("SELECT * FROM dealers ORDER BY id DESC")->fetchAll();
+$roleSlug = $_SESSION['role_slug'] ?? ($_SESSION['role'] ?? null);
+if ($roleSlug === 'super_admin') {
+    $dealers = $pdo->query("SELECT * FROM dealers ORDER BY id DESC")->fetchAll();
+} else {
+    $stmt = $pdo->prepare("SELECT * FROM dealers WHERE assigned_to = ? ORDER BY id DESC");
+    $stmt->execute([(int)$_SESSION['user_id']]);
+    $dealers = $stmt->fetchAll();
+}
 $users = [];
 try {
     if (can('users', 'view')) {
@@ -282,6 +307,7 @@ include '../includes/header.php';
             <div class="modal-body">
                 <input type="hidden" name="action" id="dealerAction" value="add">
                 <input type="hidden" name="id" id="dealerId" value="">
+                <input type="hidden" name="converted_from_inq_id" id="converted_from_inq_id" value="">
 
                 <div class="row">
                     <div class="col-md-4 mb-3">
@@ -299,7 +325,7 @@ include '../includes/header.php';
 
                 <div class="row">
                     <div class="col-md-6 mb-3">
-                        <label class="form-label text-muted small fw-bold">Dealer Name</label>
+                        <label class="form-label text-muted small fw-bold">Dealer Name <span class="text-danger">*</span></label>
                         <input type="text" name="dealer_name" id="dealer_name" class="form-control" required>
                     </div>
                     <div class="col-md-6 mb-3">
@@ -310,8 +336,8 @@ include '../includes/header.php';
 
                 <div class="row">
                     <div class="col-md-4 mb-3">
-                        <label class="form-label text-muted small fw-bold">Phone</label>
-                        <input type="text" name="phone" id="phone" class="form-control">
+                        <label class="form-label text-muted small fw-bold">Phone <span class="text-danger">*</span></label>
+                        <input type="text" name="phone" id="phone" class="form-control" required>
                     </div>
                     <div class="col-md-4 mb-3">
                         <label class="form-label text-muted small fw-bold">Alternate Phone</label>
@@ -408,6 +434,7 @@ function resetDealerForm() {
     if (city)  { city.innerHTML  = '<option value=\"\">-- Select City --</option>'; city.disabled = true; }
     document.getElementById('assigned_to').value = '';
     document.getElementById('dealer_is_active').checked = true;
+    document.getElementById('converted_from_inq_id').value = '';
 }
 
 function editDealer(d) {
@@ -513,6 +540,23 @@ var stateSel = document.getElementById('state_id');
 if (stateSel) stateSel.addEventListener('change', function () {
     loadCities(this.value);
 });
+
+<?php if ($convInq): ?>
+document.addEventListener('DOMContentLoaded', function() {
+    const cid = <?= json_encode($convInq) ?>;
+    resetDealerForm();
+    document.getElementById('dealerModalTitle').innerText = 'Convert Inquiry to Dealer';
+    document.getElementById('converted_from_inq_id').value = cid.id;
+    document.getElementById('dealer_name').value = cid.basic_customer_name || '';
+    document.getElementById('contact_person').value = cid.basic_contact_person || '';
+    document.getElementById('phone').value = cid.basic_mobile || '';
+    document.getElementById('email').value = cid.basic_email || '';
+    document.getElementById('address').value = cid.basic_address || '';
+    document.getElementById('assigned_to').value = cid.assigned_to || '';
+    
+    new bootstrap.Modal(document.getElementById('dealerModal')).show();
+});
+<?php endif; ?>
 </script>
 
 <?php include '../includes/footer.php'; ?>

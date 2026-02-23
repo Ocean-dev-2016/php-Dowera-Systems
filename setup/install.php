@@ -301,7 +301,7 @@ CREATE TABLE `architects` (
   `city` varchar(100) DEFAULT NULL,
   `state` varchar(100) DEFAULT NULL,
   `pincode` varchar(10) DEFAULT NULL,
-  `specialization` varchar(100) DEFAULT NULL,
+
   `assigned_to` int(11) DEFAULT NULL,
   `remarks` text DEFAULT NULL,
   `is_active` tinyint(1) DEFAULT 1,

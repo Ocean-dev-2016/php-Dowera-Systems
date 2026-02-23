@@ -58,6 +58,15 @@ foreach ([
 
 $countries = $pdo->query("SELECT id, country_name FROM countries WHERE is_active=1 ORDER BY country_name")->fetchAll(PDO::FETCH_ASSOC);
 
+// Conversion data
+$convInq = null;
+if (isset($_GET['convert_inq'])) {
+    $cId = (int)$_GET['convert_inq'];
+    $stmt = $pdo->prepare("SELECT * FROM inquiries WHERE id = ?");
+    $stmt->execute([$cId]);
+    $convInq = $stmt->fetch(PDO::FETCH_ASSOC);
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
     try {
         $countryId = (int)($_POST['country_id'] ?? 0) ?: null;
@@ -90,9 +99,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                 INSERT INTO architects
                     (architect_code, architect_name, firm_name, contact_person, phone, alternate_phone, email, address,
                      country, country_id, state_id, city_id, city, state, pincode,
-                     specialization, assigned_to, remarks, is_active, created_by)
+                     assigned_to, remarks, is_active, created_by)
                 VALUES
-                    (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ");
             $stmt->execute([
                 $architectCodeRaw === '' ? null : sanitize($architectCodeRaw),
@@ -110,12 +119,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                 sanitize($cityName ?: ($_POST['city'] ?? '')),
                 sanitize($stateName ?: ($_POST['state'] ?? '')),
                 sanitize($_POST['pincode'] ?? ''),
-                sanitize($_POST['specialization'] ?? ''),
                 ($_POST['assigned_to'] ?? '') !== '' ? (int)$_POST['assigned_to'] : null,
                 sanitize($_POST['remarks'] ?? ''),
                 isset($_POST['is_active']) ? 1 : 0,
                 (int)($_SESSION['user_id'] ?? 0),
             ]);
+            
+            $newArchId = $pdo->lastInsertId();
+            // If converted from inquiry, update inquiry
+            if (!empty($_POST['converted_from_inq_id'])) {
+                $inqId = (int)$_POST['converted_from_inq_id'];
+                $up = $pdo->prepare("UPDATE inquiries SET lead_type='Architect', architect_id=? WHERE id=?");
+                $up->execute([$newArchId, $inqId]);
+            }
+
             setFlash('success', 'Architect added successfully!');
         } elseif ($_POST['action'] === 'edit') {
             requirePermission('architects', 'edit');
@@ -138,7 +155,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                     city=?,
                     state=?,
                     pincode=?,
-                    specialization=?,
                     assigned_to=?,
                     remarks=?,
                     is_active=?
@@ -160,7 +176,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                 sanitize($cityName ?: ($_POST['city'] ?? '')),
                 sanitize($stateName ?: ($_POST['state'] ?? '')),
                 sanitize($_POST['pincode'] ?? ''),
-                sanitize($_POST['specialization'] ?? ''),
                 ($_POST['assigned_to'] ?? '') !== '' ? (int)$_POST['assigned_to'] : null,
                 sanitize($_POST['remarks'] ?? ''),
                 isset($_POST['is_active']) ? 1 : 0,
@@ -179,7 +194,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
     redirect('pages/architects.php');
 }
 
-$architects = $pdo->query("SELECT * FROM architects ORDER BY id DESC")->fetchAll();
+$roleSlug = $_SESSION['role_slug'] ?? ($_SESSION['role'] ?? null);
+if ($roleSlug === 'super_admin') {
+    $architects = $pdo->query("SELECT * FROM architects ORDER BY id DESC")->fetchAll();
+} else {
+    $stmt = $pdo->prepare("SELECT * FROM architects WHERE assigned_to = ? ORDER BY id DESC");
+    $stmt->execute([(int)$_SESSION['user_id']]);
+    $architects = $stmt->fetchAll();
+}
 $users = [];
 try {
     if (can('users', 'view')) {
@@ -284,17 +306,14 @@ include '../includes/header.php';
             <div class="modal-body">
                 <input type="hidden" name="action" id="architectAction" value="add">
                 <input type="hidden" name="id" id="architectId" value="">
+                <input type="hidden" name="converted_from_inq_id" id="converted_from_inq_id" value="">
 
                 <div class="row">
-                    <div class="col-md-4 mb-3">
+                    <div class="col-md-6 mb-3">
                         <label class="form-label text-muted small fw-bold">Architect Code</label>
                         <input type="text" name="architect_code" id="architect_code" class="form-control" placeholder="Optional">
                     </div>
-                    <div class="col-md-4 mb-3">
-                        <label class="form-label text-muted small fw-bold">Specialization</label>
-                        <input type="text" name="specialization" id="specialization" class="form-control" placeholder="Optional">
-                    </div>
-                    <div class="col-md-4 mb-3">
+                    <div class="col-md-6 mb-3">
                         <label class="form-label text-muted small fw-bold">Status</label>
                         <div class="form-check mt-2">
                             <input class="form-check-input" type="checkbox" name="is_active" id="architect_is_active" value="1" checked>
@@ -305,7 +324,7 @@ include '../includes/header.php';
 
                 <div class="row">
                     <div class="col-md-6 mb-3">
-                        <label class="form-label text-muted small fw-bold">Architect Name</label>
+                        <label class="form-label text-muted small fw-bold">Architect Name <span class="text-danger">*</span></label>
                         <input type="text" name="architect_name" id="architect_name" class="form-control" required>
                     </div>
                     <div class="col-md-6 mb-3">
@@ -332,8 +351,8 @@ include '../includes/header.php';
 
                 <div class="row">
                     <div class="col-md-4 mb-3">
-                        <label class="form-label text-muted small fw-bold">Phone</label>
-                        <input type="text" name="phone" id="phone" class="form-control">
+                        <label class="form-label text-muted small fw-bold">Phone <span class="text-danger">*</span></label>
+                        <input type="text" name="phone" id="phone" class="form-control" required>
                     </div>
                     <div class="col-md-4 mb-3">
                         <label class="form-label text-muted small fw-bold">Alternate Phone</label>
@@ -394,11 +413,13 @@ include '../includes/header.php';
 </div>
 
 <script>
+const CURRENT_USER_ID = '<?= $_SESSION['user_id'] ?? ''; ?>';
+
 function resetArchitectForm() {
     document.getElementById('architectModalTitle').innerText = 'Add Architect';
     document.getElementById('architectAction').value = 'add';
     document.getElementById('architectId').value = '';
-    ['architect_code','architect_name','firm_name','specialization','contact_person','phone','alternate_phone','email','address','pincode','remarks'].forEach(function(id){
+    ['architect_code','architect_name','firm_name','contact_person','phone','alternate_phone','email','address','pincode','remarks'].forEach(function(id){
         var el = document.getElementById(id);
         if (el) el.value = '';
     });
@@ -408,8 +429,11 @@ function resetArchitectForm() {
     if (country) country.value = '';
     if (state) { state.innerHTML = '<option value=\"\">-- Select State --</option>'; state.disabled = true; }
     if (city)  { city.innerHTML  = '<option value=\"\">-- Select City --</option>'; city.disabled = true; }
-    document.getElementById('assigned_to').value = '';
+    document.getElementById('assigned_to').value = CURRENT_USER_ID;
     document.getElementById('architect_is_active').checked = true;
+    if (document.getElementById('converted_from_inq_id')) {
+        document.getElementById('converted_from_inq_id').value = '';
+    }
 }
 
 function editArchitect(a) {
@@ -419,7 +443,7 @@ function editArchitect(a) {
     document.getElementById('architect_code').value = a.architect_code || '';
     document.getElementById('architect_name').value = a.architect_name || '';
     document.getElementById('firm_name').value = a.firm_name || '';
-    document.getElementById('specialization').value = a.specialization || '';
+
     document.getElementById('contact_person').value = a.contact_person || '';
     document.getElementById('phone').value = a.phone || '';
     document.getElementById('alternate_phone').value = a.alternate_phone || '';
@@ -514,6 +538,23 @@ var stateSel = document.getElementById('state_id');
 if (stateSel) stateSel.addEventListener('change', function () {
     loadCities(this.value);
 });
+
+<?php if ($convInq): ?>
+document.addEventListener('DOMContentLoaded', function() {
+    const cid = <?= json_encode($convInq) ?>;
+    resetArchitectForm();
+    document.getElementById('architectModalTitle').innerText = 'Convert Inquiry to Architect';
+    document.getElementById('converted_from_inq_id').value = cid.id;
+    document.getElementById('architect_name').value = cid.basic_customer_name || '';
+    document.getElementById('contact_person').value = cid.basic_contact_person || '';
+    document.getElementById('phone').value = cid.basic_mobile || '';
+    document.getElementById('email').value = cid.basic_email || '';
+    document.getElementById('address').value = cid.basic_address || '';
+    document.getElementById('assigned_to').value = cid.assigned_to || '';
+    
+    new bootstrap.Modal(document.getElementById('architectModal')).show();
+});
+<?php endif; ?>
 </script>
 
 <?php include '../includes/footer.php'; ?>

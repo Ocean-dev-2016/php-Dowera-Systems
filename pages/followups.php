@@ -400,7 +400,15 @@ $filterFollowupStatusId = (int)($_GET['followup_status_id'] ?? 0);
 $filterFrom = trim((string)($_GET['from'] ?? ''));
 $filterTo = trim((string)($_GET['to'] ?? ''));
 
-$inquiries = $pdo->query("
+$inqWhere = ["i.is_active = 1"];
+$inqParams = [];
+$roleSlug = $_SESSION['role_slug'] ?? ($_SESSION['role'] ?? null);
+if ($roleSlug !== 'super_admin') {
+    $inqWhere[] = "i.assigned_to = ?";
+    $inqParams[] = (int)$_SESSION['user_id'];
+}
+
+$inquiriesSql = "
     SELECT
         i.id,
         i.inquiry_no,
@@ -418,9 +426,12 @@ $inquiries = $pdo->query("
     LEFT JOIN dealers d ON i.dealer_id = d.id
     LEFT JOIN architects a ON i.architect_id = a.id
     LEFT JOIN customers c ON i.customer_id = c.id
-    WHERE i.is_active = 1
+    WHERE " . implode(" AND ", $inqWhere) . "
     ORDER BY i.id DESC
-")->fetchAll(PDO::FETCH_ASSOC);
+";
+$inqStmt = $pdo->prepare($inquiriesSql);
+$inqStmt->execute($inqParams);
+$inquiries = $inqStmt->fetchAll(PDO::FETCH_ASSOC);
 
 $editId = (int)($_GET['edit'] ?? 0);
 $editRow = null;
@@ -436,6 +447,11 @@ $returnQuery = http_build_query($returnQueryParams);
 
 $where = [];
 $params = [];
+$roleSlug = $_SESSION['role_slug'] ?? ($_SESSION['role'] ?? null);
+if ($roleSlug !== 'super_admin') {
+    $where[] = "i.assigned_to = ?";
+    $params[] = (int)$_SESSION['user_id'];
+}
 if ($filterInquiryId > 0) {
     $where[] = "f.inquiry_id = ?";
     $params[] = $filterInquiryId;

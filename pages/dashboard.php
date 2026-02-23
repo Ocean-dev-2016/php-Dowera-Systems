@@ -130,31 +130,49 @@ if ($inqCount === 0) {
     }
 }
 
+// User-wise filter parameters
+$roleSlug = $_SESSION['role_slug'] ?? ($_SESSION['role'] ?? null);
+$isSuperAdmin = ($roleSlug === 'super_admin');
+$userId = (int)$_SESSION['user_id'];
+
 // ── Status Bar Counts (from master) ──────────────────────────
-$statusRows = $pdo->query("
-    SELECT status, COUNT(*) as cnt
-    FROM inquiries WHERE is_active=1
-    GROUP BY status
-")->fetchAll(PDO::FETCH_ASSOC);
+$statusCountsSql = "SELECT status, COUNT(*) as cnt FROM inquiries WHERE is_active=1";
+if (!$isSuperAdmin) $statusCountsSql .= " AND assigned_to = $userId";
+$statusCountsSql .= " GROUP BY status";
+
+$statusRows = $pdo->query($statusCountsSql)->fetchAll(PDO::FETCH_ASSOC);
 $statusCounts = [];
 foreach ($statusRows as $r) $statusCounts[$r['status']] = (int)$r['cnt'];
 $totalInquiries = array_sum($statusCounts);
 
 // ── General Stats ─────────────────────────────────────────────
-$totalDealers     = (int)$pdo->query("SELECT COUNT(*) FROM dealers WHERE is_active=1")->fetchColumn();
-$totalArchitects  = (int)$pdo->query("SELECT COUNT(*) FROM architects WHERE is_active=1")->fetchColumn();
-$totalCustomers   = (int)$pdo->query("SELECT COUNT(*) FROM customers WHERE is_active=1")->fetchColumn();
-$pendingFollowups = (int)$pdo->query("SELECT COUNT(*) FROM followups WHERE status IN ('Scheduled','Rescheduled') AND followup_date <= CURDATE()")->fetchColumn();
+$masterWhere = $isSuperAdmin ? "WHERE is_active=1" : "WHERE is_active=1 AND assigned_to = $userId";
+
+$totalDealers     = (int)$pdo->query("SELECT COUNT(*) FROM dealers $masterWhere")->fetchColumn();
+$totalArchitects  = (int)$pdo->query("SELECT COUNT(*) FROM architects $masterWhere")->fetchColumn();
+$totalCustomers   = (int)$pdo->query("SELECT COUNT(*) FROM customers $masterWhere")->fetchColumn();
+
+$fuWhere = "WHERE f.status IN ('Scheduled','Rescheduled') AND f.followup_date <= CURDATE()";
+if (!$isSuperAdmin) $fuWhere .= " AND i.assigned_to = $userId";
+$pendingFollowups = (int)$pdo->query("SELECT COUNT(*) FROM followups f JOIN inquiries i ON f.inquiry_id = i.id $fuWhere")->fetchColumn();
+
 $todayVisits      = (int)$pdo->query("SELECT COUNT(*) FROM visits WHERE visit_date = CURDATE()")->fetchColumn();
 $todayPresent     = (int)$pdo->query("SELECT COUNT(*) FROM attendance WHERE attendance_date = CURDATE() AND status='Present'")->fetchColumn();
 
 // ── Inquiry by Lead Type ──────────────────────────────────────
 $byType = ['Dealer' => 0, 'Architect' => 0, 'Customer' => 0];
-foreach ($pdo->query("SELECT lead_type, COUNT(*) as cnt FROM inquiries WHERE is_active=1 GROUP BY lead_type")->fetchAll() as $row) {
-    $byType[$row['lead_type']] = $row['cnt'];
+$typeSql = "SELECT lead_type, COUNT(*) as cnt FROM inquiries WHERE is_active=1";
+if (!$isSuperAdmin) $typeSql .= " AND assigned_to = $userId";
+$typeSql .= " GROUP BY lead_type";
+
+foreach ($pdo->query($typeSql)->fetchAll() as $row) {
+    if (isset($byType[$row['lead_type']])) $byType[$row['lead_type']] = $row['cnt'];
 }
 
 // ── Recent Inquiries ──────────────────────────────────────────
+$recentWhere = "WHERE i.is_active = 1";
+if (!$isSuperAdmin) $recentWhere .= " AND i.assigned_to = $userId";
+
 $recentInquiries = $pdo->query("
     SELECT i.*,
         d.dealer_name, a.architect_name, c.customer_name,
@@ -165,17 +183,20 @@ $recentInquiries = $pdo->query("
     LEFT JOIN customers  c ON i.customer_id  = c.id
     LEFT JOIN users      u ON i.assigned_to  = u.id
     LEFT JOIN inquiry_sources src ON i.source_id = src.id
-    WHERE i.is_active = 1
+    $recentWhere
     ORDER BY i.created_at DESC LIMIT 8
 ")->fetchAll();
 
 // ── Pending Follow-ups ────────────────────────────────────────
+$upFuWhere = "WHERE f.status IN ('Scheduled','Rescheduled') AND f.followup_date <= DATE_ADD(CURDATE(), INTERVAL 3 DAY)";
+if (!$isSuperAdmin) $upFuWhere .= " AND i.assigned_to = $userId";
+
 $upcomingFollowups = $pdo->query("
     SELECT f.*, i.inquiry_no, i.lead_type, u.name AS done_by_name
     FROM followups f
     JOIN inquiries i ON f.inquiry_id = i.id
     LEFT JOIN users u ON f.done_by = u.id
-    WHERE f.status IN ('Scheduled','Rescheduled') AND f.followup_date <= DATE_ADD(CURDATE(), INTERVAL 3 DAY)
+    $upFuWhere
     ORDER BY f.followup_date ASC LIMIT 8
 ")->fetchAll();
 
