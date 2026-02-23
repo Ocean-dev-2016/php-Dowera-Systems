@@ -1,0 +1,587 @@
+<?php
+// includes/footer.php
+$flashMessages = $flash ?? (function_exists('getFlash') ? getFlash() : []);
+?>
+    </div><!-- /.lms-content -->
+</div><!-- /.lms-main -->
+</div><!-- /.lms-app -->
+
+<!-- Toast Container -->
+<div class="lms-toast-container" id="toastContainer"></div>
+
+<!-- Confirm Modal (Theme-Based) -->
+<div class="lms-modal-overlay lms-confirm-overlay" id="lmsConfirmOverlay" aria-hidden="true">
+    <div class="lms-modal" role="dialog" aria-modal="true" aria-labelledby="lmsConfirmTitle">
+        <div class="lms-modal-header">
+            <div class="lms-modal-title" id="lmsConfirmTitle">Confirm</div>
+            <button type="button" class="lms-modal-close" id="lmsConfirmClose" aria-label="Close">
+                <i class="bi bi-x"></i>
+            </button>
+        </div>
+        <div class="lms-modal-body">
+            <div id="lmsConfirmMessage" style="color:var(--text-muted);"></div>
+        </div>
+        <div class="lms-modal-footer">
+            <button type="button" class="btn-lms btn-lms-ghost" id="lmsConfirmCancel">Cancel</button>
+            <button type="button" class="btn-lms btn-lms-primary" id="lmsConfirmOk">Confirm</button>
+        </div>
+    </div>
+</div>
+
+<!-- Bootstrap JS -->
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+<script src="https://cdn.datatables.net/1.13.8/js/jquery.dataTables.min.js"></script>
+<script src="https://cdn.datatables.net/1.13.8/js/dataTables.bootstrap5.min.js"></script>
+<script src="https://cdn.datatables.net/responsive/2.5.0/js/dataTables.responsive.min.js"></script>
+<script src="https://cdn.datatables.net/responsive/2.5.0/js/responsive.bootstrap5.min.js"></script>
+
+<script>
+// ── Sidebar Toggle (mobile) ──────────────────────────────────
+const sidebar = document.getElementById('lmsSidebar');
+const sidebarToggle = document.getElementById('sidebarToggle');
+if (sidebar && sidebarToggle) {
+    const DESKTOP_MQ = '(min-width: 993px)';
+    const sidebarMedia = window.matchMedia(DESKTOP_MQ);
+    const STORAGE_KEY = 'dowera_sidebar_hidden';
+
+    const isDesktop = () => sidebarMedia.matches;
+    const applyDesktopState = (hidden) => {
+        document.body.classList.toggle('sidebar-hidden', !!hidden);
+    };
+    const updateToggleIcon = () => {
+        const icon = sidebarToggle.querySelector('i');
+        if (!icon) return;
+        if (isDesktop()) {
+            icon.className = document.body.classList.contains('sidebar-hidden')
+                ? 'bi bi-chevron-double-right'
+                : 'bi bi-chevron-double-left';
+        } else {
+            icon.className = sidebar.classList.contains('open') ? 'bi bi-x-lg' : 'bi bi-list';
+        }
+    };
+
+    try {
+        const savedHidden = localStorage.getItem(STORAGE_KEY) === '1';
+        if (isDesktop()) applyDesktopState(savedHidden);
+        else applyDesktopState(false);
+    } catch (e) {}
+    updateToggleIcon();
+
+    sidebarToggle.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (isDesktop()) {
+            const hidden = !document.body.classList.contains('sidebar-hidden');
+            applyDesktopState(hidden);
+            try { localStorage.setItem(STORAGE_KEY, hidden ? '1' : '0'); } catch (err) {}
+        } else {
+            sidebar.classList.toggle('open');
+        }
+        updateToggleIcon();
+    });
+
+    // Close mobile sidebar on outside click
+    document.addEventListener('click', (e) => {
+        if (!isDesktop() &&
+            sidebar.classList.contains('open') &&
+            !sidebar.contains(e.target) &&
+            !sidebarToggle.contains(e.target)) {
+            sidebar.classList.remove('open');
+            updateToggleIcon();
+        }
+    });
+
+    window.addEventListener('resize', () => {
+        if (isDesktop()) {
+            sidebar.classList.remove('open');
+            try {
+                const savedHidden = localStorage.getItem(STORAGE_KEY) === '1';
+                applyDesktopState(savedHidden);
+            } catch (e) {}
+        } else {
+            applyDesktopState(false);
+        }
+        updateToggleIcon();
+    });
+}
+
+// ── UI Counts (AJAX) ─────────────────────────────────────────
+(function () {
+    const elPending = document.getElementById('sidebarPendingBadge');
+    const elDue = document.getElementById('sidebarDueFollowupsBadge');
+    const elNotif = document.getElementById('topbarUnreadNotifBadge');
+    if (!elPending && !elDue && !elNotif) return;
+
+    function setBadge(el, value) {
+        if (!el) return;
+        const n = Number(value || 0);
+        if (Number.isFinite(n) && n > 0) {
+            el.textContent = String(n);
+            el.style.display = 'inline-flex';
+        } else {
+            el.textContent = '';
+            el.style.display = 'none';
+        }
+    }
+
+    fetch('<?= BASE_URL ?>pages/api/ui_counts.php', { credentials: 'same-origin' })
+        .then(r => (r && r.ok) ? r.json() : null)
+        .then(data => {
+            if (!data) return;
+            setBadge(elPending, data.pending_inquiries);
+            setBadge(elDue, data.due_followups);
+            setBadge(elNotif, data.unread_notifications);
+        })
+        .catch(() => {});
+})();
+
+// Live notifications (bell dropdown + toast + redirect)
+(function () {
+    const wrap = document.getElementById('notifWrap');
+    const btn = document.getElementById('notifBtn');
+    const dd = document.getElementById('notifDropdown');
+    const listEl = document.getElementById('notifList');
+    const markAllBtn = document.getElementById('notifMarkAllBtn');
+    const badgeEl = document.getElementById('topbarUnreadNotifBadge');
+    if (!wrap || !btn || !dd || !listEl || !markAllBtn || !badgeEl) return;
+
+    const API_URL = '<?= BASE_URL ?>pages/api/notifications.php';
+    const SEEN_KEY = 'dowera_seen_notif_ids';
+    let initialLoaded = false;
+    let seen = {};
+
+    function esc(s) {
+        return String(s || '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    function loadSeen() {
+        try {
+            const raw = sessionStorage.getItem(SEEN_KEY);
+            const arr = JSON.parse(raw || '[]');
+            if (!Array.isArray(arr)) return {};
+            const out = {};
+            arr.forEach((id) => {
+                const n = Number(id);
+                if (Number.isFinite(n) && n > 0) out[n] = 1;
+            });
+            return out;
+        } catch (e) {
+            return {};
+        }
+    }
+
+    function saveSeen() {
+        try {
+            const ids = Object.keys(seen)
+                .map((id) => Number(id))
+                .filter((id) => Number.isFinite(id) && id > 0)
+                .sort((a, b) => b - a)
+                .slice(0, 300);
+            const compact = {};
+            ids.forEach((id) => { compact[id] = 1; });
+            seen = compact;
+            sessionStorage.setItem(SEEN_KEY, JSON.stringify(ids));
+        } catch (e) {}
+    }
+
+    function setUnreadBadge(value) {
+        const n = Number(value || 0);
+        if (Number.isFinite(n) && n > 0) {
+            badgeEl.textContent = String(n);
+            badgeEl.style.display = 'inline-flex';
+        } else {
+            badgeEl.textContent = '';
+            badgeEl.style.display = 'none';
+        }
+    }
+
+    function renderList(items) {
+        if (!Array.isArray(items) || items.length === 0) {
+            listEl.innerHTML = '<div class="notif-dd-empty">No notifications yet.</div>';
+            return;
+        }
+        listEl.innerHTML = items.map((n) => {
+            const unread = n && !n.is_read ? ' unread' : '';
+            const title = esc(n && n.title ? n.title : 'Notification');
+            const msg = esc(n && n.message ? n.message : '');
+            const ago = esc(n && n.time_ago ? n.time_ago : '');
+            const url = esc(n && n.url ? n.url : '<?= BASE_URL ?>pages/dashboard.php');
+            const id = Number(n && n.id ? n.id : 0);
+            return `
+                <a href="${url}" class="notif-item${unread}" data-id="${id}" data-url="${url}">
+                    <div class="notif-item-title">${title}</div>
+                    <div class="notif-item-msg">${msg}</div>
+                    <div class="notif-item-meta">${ago}</div>
+                </a>
+            `;
+        }).join('');
+    }
+
+    async function callApi(action, payload, method) {
+        const useMethod = method || 'GET';
+        if (useMethod === 'POST') {
+            const fd = new FormData();
+            fd.append('action', action);
+            Object.keys(payload || {}).forEach((k) => fd.append(k, String(payload[k])));
+            const res = await fetch(API_URL, { method: 'POST', body: fd, credentials: 'same-origin' });
+            const text = await res.text();
+            let data = null;
+            try { data = JSON.parse(text); } catch (e) { data = null; }
+            if (!res.ok || !data || data.ok === false) throw new Error((data && data.msg) ? data.msg : 'Notification request failed');
+            return data;
+        }
+        const qs = new URLSearchParams({ action: action });
+        Object.keys(payload || {}).forEach((k) => qs.set(k, String(payload[k])));
+        const res = await fetch(API_URL + '?' + qs.toString(), { credentials: 'same-origin' });
+        const text = await res.text();
+        let data = null;
+        try { data = JSON.parse(text); } catch (e) { data = null; }
+        if (!res.ok || !data || data.ok === false) throw new Error((data && data.msg) ? data.msg : 'Notification request failed');
+        return data;
+    }
+
+    async function refresh(showLiveToast, forceRender) {
+        try {
+            const data = await callApi('list', { limit: 12 }, 'GET');
+            const items = Array.isArray(data.notifications) ? data.notifications : [];
+            setUnreadBadge(data.unread || 0);
+            if (forceRender || dd.classList.contains('open') || !initialLoaded) {
+                renderList(items);
+            }
+
+            if (!initialLoaded) {
+                items.forEach((n) => {
+                    const id = Number(n && n.id ? n.id : 0);
+                    if (id > 0) seen[id] = 1;
+                });
+                saveSeen();
+                initialLoaded = true;
+                return;
+            }
+
+            if (showLiveToast) {
+                items.forEach((n) => {
+                    const id = Number(n && n.id ? n.id : 0);
+                    if (id <= 0 || !!n.is_read || seen[id]) return;
+                    seen[id] = 1;
+                    const t = String(n.title || 'Notification');
+                    const m = String(n.message || '');
+                    showToast(t + (m ? (': ' + m) : ''), 'info', 5000);
+                });
+                saveSeen();
+            }
+        } catch (e) {}
+    }
+
+    seen = loadSeen();
+
+    btn.addEventListener('click', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        dd.classList.toggle('open');
+        if (dd.classList.contains('open')) refresh(false, true);
+    });
+
+    markAllBtn.addEventListener('click', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        callApi('mark_all_read', {}, 'POST')
+            .then(() => {
+                showToast('All notifications marked as read', 'success', 2200);
+                refresh(false, true);
+            })
+            .catch(() => showToast('Failed to mark notifications', 'error', 2500));
+    });
+
+    listEl.addEventListener('click', function (e) {
+        const item = e.target.closest('.notif-item');
+        if (!item) return;
+        e.preventDefault();
+        const id = Number(item.getAttribute('data-id') || 0);
+        const url = item.getAttribute('data-url') || '<?= BASE_URL ?>pages/dashboard.php';
+        const go = () => { window.location.href = url; };
+        if (id > 0) {
+            callApi('mark_read', { id: id }, 'POST').finally(go);
+        } else {
+            go();
+        }
+    });
+
+    document.addEventListener('click', function (e) {
+        if (!wrap.contains(e.target)) dd.classList.remove('open');
+    });
+
+    refresh(false, true);
+    setInterval(() => refresh(true, false), 15000);
+})();
+
+// —— Global DataTable (theme-wise for all grid views) ————————————————
+(function () {
+    if (!window.jQuery || !jQuery.fn || !jQuery.fn.DataTable) return;
+    const $ = window.jQuery;
+
+    const shouldSkipTable = ($table) => {
+        if (!$table || !$table.length) return true;
+        if ($table.attr('data-no-datatable') === '1') return true;
+        if ($table.hasClass('no-datatable')) return true;
+        if ($table.closest('.no-datatable').length) return true;
+        const id = ($table.attr('id') || '').toLowerCase();
+        if (id === 'ordertable' || id === 'permmatrix') return true;
+        if (!$table.find('thead th').length) return true;
+        return false;
+    };
+
+    const toPlainText = (html) => {
+        return $('<div>').html(html).text().replace(/\s+/g, ' ').trim();
+    };
+
+    const addColumnFilters = ($table, dtApi) => {
+        const rawMaxFilters = $table.attr('data-dt-max-filters');
+        const maxFilters = rawMaxFilters === undefined || rawMaxFilters === null || rawMaxFilters === ''
+            ? 0
+            : Number(rawMaxFilters);
+        if (maxFilters <= 0) return;
+
+        const $wrap = $table.closest('.dataTables_wrapper');
+        if (!$wrap.length) return;
+        if ($wrap.prev('.dt-theme-filters').length) return;
+
+        const $row = $('<div class="dt-theme-filters d-flex flex-wrap gap-2"></div>');
+        let added = 0;
+
+        dtApi.columns().every(function (colIdx) {
+            if (added >= maxFilters) return;
+            const headerText = toPlainText(this.header().innerHTML).toLowerCase();
+            if (!headerText || headerText === '#' || headerText === 'action' || headerText === 'actions') return;
+
+            const seen = {};
+            const unique = [];
+            this.data().each(function (d) {
+                const txt = toPlainText(d);
+                if (!txt) return;
+                const key = txt.toLowerCase();
+                if (!seen[key]) {
+                    seen[key] = true;
+                    unique.push(txt);
+                }
+            });
+
+            if (unique.length < 2 || unique.length > 30) return;
+            unique.sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+
+            const label = headerText.length > 18 ? headerText.slice(0, 18) + '…' : headerText;
+            const $select = $('<select class="dt-col-filter"><option value="">All ' + label + '</option></select>');
+            unique.forEach((v) => {
+                const esc = $.fn.dataTable.util.escapeRegex(v);
+                $('<option>').val(esc).text(v).appendTo($select);
+            });
+
+            $select.on('change', () => {
+                const val = $select.val();
+                this.search(val ? '^' + val + '$' : '', true, false).draw();
+            });
+
+            $row.append($('<div class="dt-col-filter-wrap"></div>').append($select));
+            added += 1;
+        });
+
+        if (added > 0) {
+            $wrap.before($row);
+        }
+    };
+
+    $('table').each(function () {
+        const $table = $(this);
+        if (shouldSkipTable($table)) return;
+        if ($.fn.dataTable.isDataTable(this)) return;
+
+        const attrFlag = (name, defVal) => {
+            const raw = $table.attr(name);
+            if (raw === undefined || raw === null || raw === '') return defVal;
+            const v = String(raw).toLowerCase();
+            return !(v === '0' || v === 'false' || v === 'no');
+        };
+        const enableSearch = attrFlag('data-dt-search', true);
+        const enableLength = attrFlag('data-dt-length', true);
+        const enableInfo = attrFlag('data-dt-info', true);
+        const enableOrdering = attrFlag('data-dt-ordering', true);
+
+        const noSort = [];
+        $table.find('thead th').each(function (idx) {
+            const txt = toPlainText($(this).text()).toLowerCase();
+            if ($(this).hasClass('no-sort') || txt === 'action' || txt === 'actions' || txt === '#') {
+                noSort.push(idx);
+            }
+        });
+
+        const pageLen = parseInt($table.data('dtPageLength') || '10', 10);
+        const topLeft = enableSearch ? "<'col-md-6'f>" : '';
+        const topRight = enableLength ? "<'col-md-6 d-flex justify-content-md-end'l>" : '';
+        const topRow = (topLeft || topRight) ? ("<'row g-2 mb-2'" + topLeft + topRight + ">") : '';
+        const bottomLeft = enableInfo ? "<'col-md-5'i>" : '';
+        const domLayout =
+            topRow +
+            "rt" +
+            "<'row g-2 mt-2'" + bottomLeft + "<'col-md-7 d-flex justify-content-md-end'p>>";
+
+        const opts = {
+            responsive: true,
+            autoWidth: false,
+            ordering: enableOrdering,
+            searching: enableSearch,
+            paging: true,
+            info: enableInfo,
+            lengthChange: enableLength,
+            order: [],
+            pageLength: Number.isFinite(pageLen) && pageLen > 0 ? pageLen : 10,
+            lengthMenu: [[10, 25, 50, 100, -1], [10, 25, 50, 100, 'All']],
+            dom: domLayout,
+            language: {
+                search: '',
+                searchPlaceholder: 'Search records...',
+                lengthMenu: 'Show _MENU_',
+                info: 'Showing _START_ to _END_ of _TOTAL_ entries',
+                infoEmpty: 'Showing 0 to 0 of 0 entries',
+                zeroRecords: 'No matching records found',
+                paginate: { previous: 'Prev', next: 'Next' }
+            }
+        };
+        if (noSort.length) {
+            opts.columnDefs = [{ targets: noSort, orderable: false }];
+        }
+
+        const dt = $table.DataTable(opts);
+        addColumnFilters($table, dt);
+    });
+})();
+
+// ── Theme Confirm Modal (replaces window.confirm) ─────────────
+(function () {
+    const overlay = document.getElementById('lmsConfirmOverlay');
+    const titleEl = document.getElementById('lmsConfirmTitle');
+    const msgEl = document.getElementById('lmsConfirmMessage');
+    const okBtn = document.getElementById('lmsConfirmOk');
+    const cancelBtn = document.getElementById('lmsConfirmCancel');
+    const closeBtn = document.getElementById('lmsConfirmClose');
+    if (!overlay || !titleEl || !msgEl || !okBtn || !cancelBtn || !closeBtn) return;
+
+    let resolver = null;
+    let lastActive = null;
+
+    function close(result) {
+        overlay.classList.remove('active');
+        overlay.setAttribute('aria-hidden', 'true');
+        if (typeof resolver === 'function') resolver(result);
+        resolver = null;
+        if (lastActive && typeof lastActive.focus === 'function') lastActive.focus();
+        lastActive = null;
+    }
+
+    function open(opts) {
+        const o = opts || {};
+        titleEl.textContent = o.title || 'Confirm';
+        msgEl.textContent = o.message || 'Are you sure?';
+        okBtn.textContent = o.okText || 'Confirm';
+        cancelBtn.textContent = o.cancelText || 'Cancel';
+        lastActive = document.activeElement;
+
+        overlay.classList.add('active');
+        overlay.setAttribute('aria-hidden', 'false');
+        setTimeout(() => okBtn.focus(), 0);
+
+        return new Promise((resolve) => {
+            resolver = resolve;
+        });
+    }
+
+    okBtn.addEventListener('click', () => close(true));
+    cancelBtn.addEventListener('click', () => close(false));
+    closeBtn.addEventListener('click', () => close(false));
+
+    overlay.addEventListener('click', (e) => {
+        if (e.target === overlay) close(false);
+    });
+
+    document.addEventListener('keydown', (e) => {
+        if (overlay.classList.contains('active') && e.key === 'Escape') close(false);
+    });
+
+    document.addEventListener('submit', function (e) {
+        const form = e.target;
+        if (!(form instanceof HTMLFormElement)) return;
+        const msg = form.getAttribute('data-confirm');
+        if (!msg) return;
+
+        e.preventDefault();
+
+        open({
+            title: form.getAttribute('data-confirm-title') || 'Confirm',
+            message: msg,
+            okText: form.getAttribute('data-confirm-ok') || 'Confirm',
+            cancelText: form.getAttribute('data-confirm-cancel') || 'Cancel'
+        }).then((ok) => {
+            if (ok) form.submit();
+        });
+    }, true);
+})();
+
+// ── Toast Helper ─────────────────────────────────────────────
+function showToast(message, type = 'success', duration = 3500) {
+    const aliases = { ok: 'success', err: 'error', danger: 'error' };
+    type = aliases[type] || type;
+    const icons = {
+        success: 'bi-check-circle-fill',
+        error:   'bi-x-circle-fill',
+        warning: 'bi-exclamation-triangle-fill',
+        info:    'bi-info-circle-fill'
+    };
+    const colors = {
+        success: '#4ade80',
+        error:   '#f87171',
+        warning: '#fbbf24',
+        info:    '#60a5fa'
+    };
+    const toast = document.createElement('div');
+    toast.className = `lms-toast ${type}`;
+    toast.innerHTML = `
+        <i class="bi ${icons[type] || 'bi-info-circle-fill'}" style="color:${colors[type]};font-size:1.1rem;flex-shrink:0;"></i>
+        <span style="flex:1;">${message}</span>
+        <button onclick="this.parentElement.remove()" style="background:none;border:none;color:rgba(255,255,255,0.4);cursor:pointer;padding:0;font-size:1rem;line-height:1;">
+            <i class="bi bi-x"></i>
+        </button>
+    `;
+    document.getElementById('toastContainer').appendChild(toast);
+    setTimeout(() => {
+        toast.style.transition = 'opacity 0.4s,transform 0.4s';
+        toast.style.opacity = '0';
+        toast.style.transform = 'translateX(20px)';
+        setTimeout(() => toast.remove(), 400);
+    }, duration);
+}
+
+// ── Session Flash Toasts ─────────────────────────────────────
+(function () {
+    const msgs = <?php echo json_encode($flashMessages, JSON_UNESCAPED_SLASHES); ?>;
+    if (!Array.isArray(msgs) || msgs.length === 0) return;
+    const map = { success: 'success', danger: 'error', warning: 'warning', info: 'info' };
+    msgs.forEach(m => {
+        if (!m || !m.message) return;
+        showToast(String(m.message), map[m.type] || 'info');
+    });
+})();
+
+// ── URL Param Toast ──────────────────────────────────────────
+(function () {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('success')) showToast(decodeURIComponent(params.get('success')), 'success');
+    if (params.get('error'))   showToast(decodeURIComponent(params.get('error')), 'error');
+})();
+</script>
+</body>
+</html>

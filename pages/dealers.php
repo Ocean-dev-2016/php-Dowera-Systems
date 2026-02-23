@@ -1,0 +1,518 @@
+<?php
+require_once dirname(__DIR__) . '/config/db.php';
+require_once dirname(__DIR__) . '/includes/functions.php';
+requireAuth();
+requirePermission('dealers', 'view');
+
+$pageTitle = 'Dealers';
+$activeNav = 'dealers';
+
+// Location masters (Country -> State -> City). Safe if already exists.
+$pdo->exec("
+CREATE TABLE IF NOT EXISTS `countries` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `country_name` varchar(100) NOT NULL,
+  `is_active` tinyint(1) DEFAULT 1,
+  `created_by` int(11) DEFAULT NULL,
+  `created_at` timestamp DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `country_name` (`country_name`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+");
+$pdo->exec("
+CREATE TABLE IF NOT EXISTS `states` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `country_id` int(11) NOT NULL,
+  `state_name` varchar(120) NOT NULL,
+  `is_active` tinyint(1) DEFAULT 1,
+  `created_by` int(11) DEFAULT NULL,
+  `created_at` timestamp DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `country_state` (`country_id`,`state_name`),
+  FOREIGN KEY (`country_id`) REFERENCES `countries`(`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+");
+$pdo->exec("
+CREATE TABLE IF NOT EXISTS `cities` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `state_id` int(11) NOT NULL,
+  `city_name` varchar(120) NOT NULL,
+  `is_active` tinyint(1) DEFAULT 1,
+  `created_by` int(11) DEFAULT NULL,
+  `created_at` timestamp DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `state_city` (`state_id`,`city_name`),
+  FOREIGN KEY (`state_id`) REFERENCES `states`(`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+");
+
+// Add new columns to dealers if missing (keeps old city/state columns for compatibility).
+foreach ([
+    'country'    => "ALTER TABLE dealers ADD COLUMN country VARCHAR(100) NULL",
+    'country_id' => "ALTER TABLE dealers ADD COLUMN country_id INT(11) NULL",
+    'state_id'   => "ALTER TABLE dealers ADD COLUMN state_id INT(11) NULL",
+    'city_id'    => "ALTER TABLE dealers ADD COLUMN city_id INT(11) NULL",
+] as $col => $ddl) {
+    try { $pdo->query("SELECT $col FROM dealers LIMIT 1"); }
+    catch (Throwable $e) { try { $pdo->exec($ddl); } catch (Throwable $e2) {} }
+}
+
+$countries = $pdo->query("SELECT id, country_name FROM countries WHERE is_active=1 ORDER BY country_name")->fetchAll(PDO::FETCH_ASSOC);
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
+    try {
+        $countryId = (int)($_POST['country_id'] ?? 0) ?: null;
+        $stateId   = (int)($_POST['state_id'] ?? 0) ?: null;
+        $cityId    = (int)($_POST['city_id'] ?? 0) ?: null;
+
+        $countryName = '';
+        $stateName   = '';
+        $cityName    = '';
+        if ($countryId) {
+            $stmt = $pdo->prepare("SELECT country_name FROM countries WHERE id=?");
+            $stmt->execute([$countryId]);
+            $countryName = (string)($stmt->fetchColumn() ?: '');
+        }
+        if ($stateId) {
+            $stmt = $pdo->prepare("SELECT state_name FROM states WHERE id=?");
+            $stmt->execute([$stateId]);
+            $stateName = (string)($stmt->fetchColumn() ?: '');
+        }
+        if ($cityId) {
+            $stmt = $pdo->prepare("SELECT city_name FROM cities WHERE id=?");
+            $stmt->execute([$cityId]);
+            $cityName = (string)($stmt->fetchColumn() ?: '');
+        }
+
+        if ($_POST['action'] === 'add') {
+            requirePermission('dealers', 'add');
+            $dealerCodeRaw = trim((string)($_POST['dealer_code'] ?? ''));
+            $stmt = $pdo->prepare("
+                INSERT INTO dealers
+                    (dealer_code, dealer_name, contact_person, phone, alternate_phone, email, address,
+                     country, country_id, state_id, city_id, city, state, pincode,
+                     gst_no, territory, assigned_to, remarks, is_active, created_by)
+                VALUES
+                    (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ");
+            $stmt->execute([
+                $dealerCodeRaw === '' ? null : sanitize($dealerCodeRaw),
+                sanitize($_POST['dealer_name'] ?? ''),
+                sanitize($_POST['contact_person'] ?? ''),
+                sanitize($_POST['phone'] ?? ''),
+                sanitize($_POST['alternate_phone'] ?? ''),
+                sanitize($_POST['email'] ?? ''),
+                sanitize($_POST['address'] ?? ''),
+                sanitize($countryName),
+                $countryId,
+                $stateId,
+                $cityId,
+                sanitize($cityName ?: ($_POST['city'] ?? '')),
+                sanitize($stateName ?: ($_POST['state'] ?? '')),
+                sanitize($_POST['pincode'] ?? ''),
+                sanitize($_POST['gst_no'] ?? ''),
+                sanitize($_POST['territory'] ?? ''),
+                ($_POST['assigned_to'] ?? '') !== '' ? (int)$_POST['assigned_to'] : null,
+                sanitize($_POST['remarks'] ?? ''),
+                isset($_POST['is_active']) ? 1 : 0,
+                (int)($_SESSION['user_id'] ?? 0),
+            ]);
+            setFlash('success', 'Dealer added successfully!');
+        } elseif ($_POST['action'] === 'edit') {
+            requirePermission('dealers', 'edit');
+            $id = (int)($_POST['id'] ?? 0);
+            $dealerCodeRaw = trim((string)($_POST['dealer_code'] ?? ''));
+            $stmt = $pdo->prepare("
+                UPDATE dealers SET
+                    dealer_code=?,
+                    dealer_name=?,
+                    contact_person=?,
+                    phone=?,
+                    alternate_phone=?,
+                    email=?,
+                    address=?,
+                    country=?,
+                    country_id=?,
+                    state_id=?,
+                    city_id=?,
+                    city=?,
+                    state=?,
+                    pincode=?,
+                    gst_no=?,
+                    territory=?,
+                    assigned_to=?,
+                    remarks=?,
+                    is_active=?
+                WHERE id=?
+            ");
+            $stmt->execute([
+                $dealerCodeRaw === '' ? null : sanitize($dealerCodeRaw),
+                sanitize($_POST['dealer_name'] ?? ''),
+                sanitize($_POST['contact_person'] ?? ''),
+                sanitize($_POST['phone'] ?? ''),
+                sanitize($_POST['alternate_phone'] ?? ''),
+                sanitize($_POST['email'] ?? ''),
+                sanitize($_POST['address'] ?? ''),
+                sanitize($countryName),
+                $countryId,
+                $stateId,
+                $cityId,
+                sanitize($cityName ?: ($_POST['city'] ?? '')),
+                sanitize($stateName ?: ($_POST['state'] ?? '')),
+                sanitize($_POST['pincode'] ?? ''),
+                sanitize($_POST['gst_no'] ?? ''),
+                sanitize($_POST['territory'] ?? ''),
+                ($_POST['assigned_to'] ?? '') !== '' ? (int)$_POST['assigned_to'] : null,
+                sanitize($_POST['remarks'] ?? ''),
+                isset($_POST['is_active']) ? 1 : 0,
+                $id,
+            ]);
+            setFlash('success', 'Dealer updated successfully!');
+        } elseif ($_POST['action'] === 'delete') {
+            requirePermission('dealers', 'delete');
+            $stmt = $pdo->prepare("DELETE FROM dealers WHERE id=?");
+            $stmt->execute([(int)$_POST['id']]);
+            setFlash('success', 'Dealer deleted successfully!');
+        }
+    } catch (PDOException $e) {
+        setFlash('danger', 'Error: ' . $e->getMessage());
+    }
+    redirect('pages/dealers.php');
+}
+
+$dealers = $pdo->query("SELECT * FROM dealers ORDER BY id DESC")->fetchAll();
+$users = [];
+try {
+    if (can('users', 'view')) {
+        $users = $pdo->query("SELECT id, name FROM users WHERE is_active = 1 ORDER BY name")->fetchAll();
+    }
+} catch (Throwable $e) {
+    $users = [];
+}
+
+include '../includes/header.php';
+?>
+
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h4 class="mb-0 text-primary-dark fw-bold">Dealer Master</h4>
+    <?php if (can('dealers','add')): ?>
+        <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#dealerModal" onclick="resetDealerForm()">
+            <i class="bi bi-plus-lg me-2"></i>Add Dealer
+        </button>
+    <?php endif; ?>
+</div>
+
+<div class="card border-0 shadow-sm">
+    <div class="card-body p-0">
+        <div class="table-responsive" style="min-height: 420px;">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="bg-light text-secondary">
+                    <tr>
+                        <th class="ps-4">Dealer</th>
+                        <th>Phone</th>
+                        <th>City</th>
+                        <th>Status</th>
+                        <th>Created</th>
+                        <?php if (can('dealers','edit') || can('dealers','delete')): ?>
+                        <th class="text-end pe-4">Actions</th>
+                        <?php endif; ?>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php foreach ($dealers as $d): ?>
+                    <tr>
+                        <td class="ps-4">
+                            <div class="fw-semibold text-dark"><?= htmlspecialchars($d['dealer_name']); ?></div>
+                            <div class="small text-muted"><?= htmlspecialchars($d['dealer_code'] ?: '-'); ?><?php if (!empty($d['contact_person'])): ?> · <?= htmlspecialchars($d['contact_person']); ?><?php endif; ?></div>
+                        </td>
+                        <td><?= htmlspecialchars($d['phone'] ?: '-'); ?></td>
+                        <td><?= htmlspecialchars($d['city'] ?: '-'); ?></td>
+                        <td>
+                            <?php if ((int)$d['is_active'] === 1): ?>
+                                <span class="badge bg-success">Active</span>
+                            <?php else: ?>
+                                <span class="badge bg-danger">Inactive</span>
+                            <?php endif; ?>
+                        </td>
+                        <td class="text-muted small"><?= !empty($d['created_at']) ? date('d M Y', strtotime($d['created_at'])) : '-'; ?></td>
+                        <?php if (can('dealers','edit') || can('dealers','delete')): ?>
+                        <td class="text-end pe-4">
+                            <?php if (can('dealers','edit')): ?>
+                                <button class="btn btn-sm btn-outline-primary me-1" onclick='editDealer(<?= json_encode($d, JSON_UNESCAPED_SLASHES); ?>)'>
+                                    <i class="bi bi-pencil"></i>
+                                </button>
+                            <?php endif; ?>
+                            <?php if (can('dealers','delete')): ?>
+                                <form method="POST" class="d-inline"
+                                      data-confirm="Delete this dealer?"
+                                      data-confirm-title="Delete Dealer"
+                                      data-confirm-ok="Yes, Delete"
+                                      data-confirm-cancel="Cancel">
+                                    <input type="hidden" name="action" value="delete">
+                                    <input type="hidden" name="id" value="<?= (int)$d['id']; ?>">
+                                    <button class="btn btn-sm btn-outline-danger"><i class="bi bi-trash"></i></button>
+                                </form>
+                            <?php endif; ?>
+                        </td>
+                        <?php endif; ?>
+                    </tr>
+                    <?php endforeach; ?>
+                    <?php if (empty($dealers)): ?>
+                    <tr>
+                        <td colspan="6" class="text-center py-5 text-muted">
+                            <i class="bi bi-shop display-6 d-block mb-3"></i>
+                            No dealers found. Add your first dealer.
+                        </td>
+                    </tr>
+                    <?php endif; ?>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- Add/Edit Modal -->
+<div class="modal fade" id="dealerModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <form method="POST" class="modal-content">
+            <div class="modal-header border-0 pb-0">
+                <h5 class="modal-title fw-bold" id="dealerModalTitle">Add Dealer</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" name="action" id="dealerAction" value="add">
+                <input type="hidden" name="id" id="dealerId" value="">
+
+                <div class="row">
+                    <div class="col-md-4 mb-3">
+                        <label class="form-label text-muted small fw-bold">Dealer Code</label>
+                        <input type="text" name="dealer_code" id="dealer_code" class="form-control" placeholder="Optional">
+                    </div>
+                    <div class="col-md-8 mb-3">
+                        <label class="form-label text-muted small fw-bold">Status</label>
+                        <div class="form-check mt-2">
+                            <input class="form-check-input" type="checkbox" name="is_active" id="dealer_is_active" value="1" checked>
+                            <label class="form-check-label" for="dealer_is_active">Active</label>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="col-md-6 mb-3">
+                        <label class="form-label text-muted small fw-bold">Dealer Name</label>
+                        <input type="text" name="dealer_name" id="dealer_name" class="form-control" required>
+                    </div>
+                    <div class="col-md-6 mb-3">
+                        <label class="form-label text-muted small fw-bold">Contact Person</label>
+                        <input type="text" name="contact_person" id="contact_person" class="form-control">
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="col-md-4 mb-3">
+                        <label class="form-label text-muted small fw-bold">Phone</label>
+                        <input type="text" name="phone" id="phone" class="form-control">
+                    </div>
+                    <div class="col-md-4 mb-3">
+                        <label class="form-label text-muted small fw-bold">Alternate Phone</label>
+                        <input type="text" name="alternate_phone" id="alternate_phone" class="form-control">
+                    </div>
+                    <div class="col-md-4 mb-3">
+                        <label class="form-label text-muted small fw-bold">Email</label>
+                        <input type="email" name="email" id="email" class="form-control">
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="col-md-4 mb-3">
+                        <label class="form-label text-muted small fw-bold">GST No</label>
+                        <input type="text" name="gst_no" id="gst_no" class="form-control" placeholder="Optional">
+                    </div>
+                    <div class="col-md-4 mb-3">
+                        <label class="form-label text-muted small fw-bold">Territory</label>
+                        <input type="text" name="territory" id="territory" class="form-control" placeholder="Optional">
+                    </div>
+                    <div class="col-md-4 mb-3">
+                        <label class="form-label text-muted small fw-bold">Assigned To</label>
+                        <select name="assigned_to" id="assigned_to" class="form-select">
+                            <option value="">-- None --</option>
+                            <?php foreach ($users as $u): ?>
+                                <option value="<?= (int)$u['id']; ?>"><?= htmlspecialchars($u['name']); ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="col-md-4 mb-3">
+                        <label class="form-label text-muted small fw-bold">Country</label>
+                        <select name="country_id" id="country_id" class="form-select">
+                            <option value="">-- Select Country --</option>
+                            <?php foreach ($countries as $ct): ?>
+                                <option value="<?= (int)$ct['id']; ?>"><?= htmlspecialchars($ct['country_name']); ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div class="col-md-4 mb-3">
+                        <label class="form-label text-muted small fw-bold">State</label>
+                        <select name="state_id" id="state_id" class="form-select" disabled>
+                            <option value="">-- Select State --</option>
+                        </select>
+                    </div>
+                    <div class="col-md-4 mb-3">
+                        <label class="form-label text-muted small fw-bold">City</label>
+                        <select name="city_id" id="city_id" class="form-select" disabled>
+                            <option value="">-- Select City --</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="col-md-4 mb-3">
+                        <label class="form-label text-muted small fw-bold">Pincode</label>
+                        <input type="text" name="pincode" id="pincode" class="form-control">
+                    </div>
+                    <div class="col-md-8 mb-3">
+                        <label class="form-label text-muted small fw-bold">Address</label>
+                        <input type="text" name="address" id="address" class="form-control">
+                    </div>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label text-muted small fw-bold">Remarks</label>
+                    <textarea name="remarks" id="remarks" class="form-control" rows="2"></textarea>
+                </div>
+            </div>
+            <div class="modal-footer border-0 pt-0">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="submit" class="btn btn-primary">Save Dealer</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script>
+function resetDealerForm() {
+    document.getElementById('dealerModalTitle').innerText = 'Add Dealer';
+    document.getElementById('dealerAction').value = 'add';
+    document.getElementById('dealerId').value = '';
+    ['dealer_code','dealer_name','contact_person','phone','alternate_phone','email','address','pincode','gst_no','territory','remarks'].forEach(function(id){
+        var el = document.getElementById(id);
+        if (el) el.value = '';
+    });
+    var country = document.getElementById('country_id');
+    var state   = document.getElementById('state_id');
+    var city    = document.getElementById('city_id');
+    if (country) country.value = '';
+    if (state) { state.innerHTML = '<option value=\"\">-- Select State --</option>'; state.disabled = true; }
+    if (city)  { city.innerHTML  = '<option value=\"\">-- Select City --</option>'; city.disabled = true; }
+    document.getElementById('assigned_to').value = '';
+    document.getElementById('dealer_is_active').checked = true;
+}
+
+function editDealer(d) {
+    document.getElementById('dealerModalTitle').innerText = 'Edit Dealer';
+    document.getElementById('dealerAction').value = 'edit';
+    document.getElementById('dealerId').value = d.id || '';
+    document.getElementById('dealer_code').value = d.dealer_code || '';
+    document.getElementById('dealer_name').value = d.dealer_name || '';
+    document.getElementById('contact_person').value = d.contact_person || '';
+    document.getElementById('phone').value = d.phone || '';
+    document.getElementById('alternate_phone').value = d.alternate_phone || '';
+    document.getElementById('email').value = d.email || '';
+    document.getElementById('address').value = d.address || '';
+    document.getElementById('pincode').value = d.pincode || '';
+    document.getElementById('gst_no').value = d.gst_no || '';
+    document.getElementById('territory').value = d.territory || '';
+    document.getElementById('assigned_to').value = (d.assigned_to === null || typeof d.assigned_to === 'undefined') ? '' : String(d.assigned_to);
+    document.getElementById('remarks').value = d.remarks || '';
+    document.getElementById('dealer_is_active').checked = String(d.is_active) === '1';
+
+    // Location dropdowns
+    var country = document.getElementById('country_id');
+    var state   = document.getElementById('state_id');
+    var city    = document.getElementById('city_id');
+    if (country) country.value = (d.country_id === null || typeof d.country_id === 'undefined') ? '' : String(d.country_id);
+    if (state) { state.innerHTML = '<option value=\"\">-- Select State --</option>'; state.disabled = true; }
+    if (city)  { city.innerHTML  = '<option value=\"\">-- Select City --</option>'; city.disabled = true; }
+    if (d.country_id) {
+        loadStates(String(d.country_id), d.state_id ? String(d.state_id) : '').then(function () {
+            if (d.state_id) return loadCities(String(d.state_id), d.city_id ? String(d.city_id) : '');
+        });
+    }
+
+    new bootstrap.Modal(document.getElementById('dealerModal')).show();
+}
+
+function resetSelect(el, placeholder) {
+    if (!el) return;
+    el.innerHTML = '';
+    var opt = document.createElement('option');
+    opt.value = '';
+    opt.textContent = placeholder;
+    el.appendChild(opt);
+}
+function fillSelect(el, rows, placeholder) {
+    resetSelect(el, placeholder);
+    if (!el) return;
+    rows.forEach(function (r) {
+        var opt = document.createElement('option');
+        opt.value = String(r.id);
+        opt.textContent = r.name;
+        el.appendChild(opt);
+    });
+}
+function loadStates(countryId, selectedStateId) {
+    var st = document.getElementById('state_id');
+    var ct = document.getElementById('city_id');
+    if (ct) { ct.disabled = true; fillSelect(ct, [], '-- Select City --'); }
+    if (!countryId) {
+        if (st) { st.disabled = true; fillSelect(st, [], '-- Select State --'); }
+        return Promise.resolve();
+    }
+    return fetch('/Dowera_Systems/pages/api/locations.php?action=states&country_id=' + encodeURIComponent(countryId))
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+            var rows = (d && d.rows) ? d.rows : [];
+            fillSelect(st, rows, '-- Select State --');
+            if (st) {
+                st.disabled = false;
+                if (selectedStateId) st.value = String(selectedStateId);
+            }
+        })
+        .catch(function () {
+            if (st) { st.disabled = true; fillSelect(st, [], '-- Select State --'); }
+        });
+}
+function loadCities(stateId, selectedCityId) {
+    var ct = document.getElementById('city_id');
+    if (!stateId) {
+        if (ct) { ct.disabled = true; fillSelect(ct, [], '-- Select City --'); }
+        return Promise.resolve();
+    }
+    return fetch('/Dowera_Systems/pages/api/locations.php?action=cities&state_id=' + encodeURIComponent(stateId))
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+            var rows = (d && d.rows) ? d.rows : [];
+            fillSelect(ct, rows, '-- Select City --');
+            if (ct) {
+                ct.disabled = false;
+                if (selectedCityId) ct.value = String(selectedCityId);
+            }
+        })
+        .catch(function () {
+            if (ct) { ct.disabled = true; fillSelect(ct, [], '-- Select City --'); }
+        });
+}
+
+var countrySel = document.getElementById('country_id');
+if (countrySel) countrySel.addEventListener('change', function () {
+    loadStates(this.value);
+});
+var stateSel = document.getElementById('state_id');
+if (stateSel) stateSel.addEventListener('change', function () {
+    loadCities(this.value);
+});
+</script>
+
+<?php include '../includes/footer.php'; ?>
