@@ -259,7 +259,11 @@ $activeNav = $activeNav ?? '';
     <!-- User Info -->
     <div class="sidebar-user">
         <div class="user-avatar">
-            <?= strtoupper(substr($currentUser['name'], 0, 1)) ?>
+            <?php if (!empty($currentUser['profile_photo'])): ?>
+                <img src="<?= BASE_URL ?>assets/uploads/profiles/<?= htmlspecialchars($currentUser['profile_photo']) ?>" alt="Avatar" style="width:100%; height:100%; object-fit:cover; border-radius:50%;">
+            <?php else: ?>
+                <?= strtoupper(substr($currentUser['name'], 0, 1)) ?>
+            <?php endif; ?>
         </div>
         <div class="user-info">
             <div class="user-name"><?= htmlspecialchars($currentUser['name']) ?></div>
@@ -329,7 +333,13 @@ $activeNav = $activeNav ?? '';
                         <button class="sd-close" id="settingsClose"><i class="bi bi-x"></i></button>
                     </div>
                     <div class="sd-user">
-                        <div class="sd-avatar"><?= strtoupper(substr($currentUser['name'],0,1)) ?></div>
+                        <div class="sd-avatar">
+                            <?php if (!empty($currentUser['profile_photo'])): ?>
+                                <img src="<?= BASE_URL ?>assets/uploads/profiles/<?= htmlspecialchars($currentUser['profile_photo']) ?>" alt="Avatar" style="width:100%; height:100%; object-fit:cover; border-radius:50%;">
+                            <?php else: ?>
+                                <?= strtoupper(substr($currentUser['name'],0,1)) ?>
+                            <?php endif; ?>
+                        </div>
                         <div>
                             <div class="sd-uname"><?= htmlspecialchars($currentUser['name']) ?></div>
                             <div class="sd-urole"><?= htmlspecialchars($currentUser['role_name']) ?></div>

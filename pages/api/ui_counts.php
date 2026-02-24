@@ -23,7 +23,7 @@ try {
     if (can('inquiries', 'view')) {
         $sql = "SELECT COUNT(*) FROM inquiries WHERE status = 'New' AND is_active = 1";
         $params = [];
-        if ($roleSlug !== 'super_admin') {
+        if ($roleSlug !== 'super_admin' && $roleSlug !== 'admin') {
             $sql .= " AND assigned_to = ?";
             $params[] = (int)$_SESSION['user_id'];
         }
@@ -39,7 +39,7 @@ try {
                 LEFT JOIN inquiries i ON f.inquiry_id = i.id
                 WHERE f.status IN ('Scheduled','Rescheduled') AND f.followup_date <= CURDATE()";
         $params = [];
-        if ($roleSlug !== 'super_admin') {
+        if ($roleSlug !== 'super_admin' && $roleSlug !== 'admin') {
             $sql .= " AND i.assigned_to = ?";
             $params[] = (int)$_SESSION['user_id'];
         }

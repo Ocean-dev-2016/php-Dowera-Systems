@@ -193,7 +193,29 @@ $defaultStyle = ['#6b7280','#374151','#ffffff'];
 // Also store for JS as JSON
 $statusStylesJson = json_encode($statusStyles);
 
-// ── Handle AJAX requests ────────────────────────────────────────
+// ── AJAX Handlers ───────────────────────────────────────────
+$getLeadNameForInquiry = function (int $inquiryId) use ($pdo): string {
+    $st = $pdo->prepare("
+        SELECT COALESCE(
+            CASE
+                WHEN i.lead_type='Dealer' THEN d.dealer_name
+                WHEN i.lead_type='Architect' THEN a.architect_name
+                WHEN i.lead_type='Customer' THEN c.customer_name
+                ELSE i.basic_customer_name
+            END,
+            'Direct'
+        ) AS lead_name
+        FROM inquiries i
+        LEFT JOIN dealers d ON i.dealer_id = d.id
+        LEFT JOIN architects a ON i.architect_id = a.id
+        LEFT JOIN customers c ON i.customer_id = c.id
+        WHERE i.id = ?
+        LIMIT 1
+    ");
+    $st->execute([$inquiryId]);
+    return (string)($st->fetchColumn() ?: 'Direct');
+};
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_action'])) {
     header('Content-Type: application/json');
     $action = $_POST['ajax_action'];
@@ -213,7 +235,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_action'])) {
         $source_id  = (int)($_POST['source_id']    ?? 0) ?: null;
         $assigned   = (int)($_POST['assigned_to']  ?? 0) ?: null;
         $status     = $_POST['status']     ?? 'New';
-        $priority   = $_POST['priority']   ?? null; // Priority UI removed; keep old value on edit.
+        $priority   = $_POST['priority']   ?? null;
         $budget     = $_POST['budget'] ?? null;
         $notes      = trim($_POST['notes'] ?? '');
         $inq_date   = $_POST['inquiry_date'] ?? date('Y-m-d');
@@ -229,28 +251,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_action'])) {
         $basic_city_id        = (int)($_POST['basic_city_id'] ?? 0) ?: null;
         $basic_pincode        = trim((string)($_POST['basic_pincode'] ?? ''));
         $currentUserId        = (int)($_SESSION['user_id'] ?? 0);
-
-        $getLeadNameForInquiry = function (int $inquiryId) use ($pdo): string {
-            $st = $pdo->prepare("
-                SELECT COALESCE(
-                    CASE
-                        WHEN i.lead_type='Dealer' THEN d.dealer_name
-                        WHEN i.lead_type='Architect' THEN a.architect_name
-                        WHEN i.lead_type='Customer' THEN c.customer_name
-                        ELSE i.basic_customer_name
-                    END,
-                    'Direct'
-                ) AS lead_name
-                FROM inquiries i
-                LEFT JOIN dealers d ON i.dealer_id = d.id
-                LEFT JOIN architects a ON i.architect_id = a.id
-                LEFT JOIN customers c ON i.customer_id = c.id
-                WHERE i.id = ?
-                LIMIT 1
-            ");
-            $st->execute([$inquiryId]);
-            return (string)($st->fetchColumn() ?: 'Direct');
-        };
 
         if ($lead_type === null) {
             // "Direct" inquiry: Lead Type not selected, store basic details instead.
@@ -742,9 +742,9 @@ $viewQueryJoin  = ($viewMode !== 'grid') ? ('&view=' . urlencode($viewMode)) : '
 $where = ["i.is_active = 1"];
 $params = [];
 
-// User-wise filter: regular users see only their inquiries.
+// User-wise filter: regular users see only their inquiries. Managers see all.
 $roleSlug = $_SESSION['role_slug'] ?? ($_SESSION['role'] ?? null);
-if ($roleSlug !== 'super_admin') {
+if ($roleSlug !== 'super_admin' && $roleSlug !== 'admin') {
     $where[] = "i.assigned_to = ?";
     $params[] = (int)$_SESSION['user_id'];
 }
@@ -773,7 +773,7 @@ $sql = "
         d.dealer_name, d.contact_person AS dealer_contact_person, d.phone AS dealer_phone, d.email AS dealer_email, d.address AS dealer_address,
         a.architect_name, a.contact_person AS architect_contact_person, a.phone AS architect_phone, a.email AS architect_email, a.address AS architect_address,
         c.customer_name, c.contact_person AS customer_contact_person, c.phone AS customer_phone, c.email AS customer_email, c.address AS customer_address,
-        u.name AS assigned_name, src.source_name
+        u.name AS assigned_name, u.profile_photo AS assigned_photo, src.source_name
     FROM inquiries i
     LEFT JOIN dealers        d   ON i.dealer_id   = d.id
     LEFT JOIN architects     a   ON i.architect_id = a.id
@@ -790,7 +790,7 @@ $inquiries = $stmt->fetchAll();
 // ── Status counts for filter tabs ─────────────────────────────
 $scWhere = "WHERE is_active=1";
 $scParams = [];
-if ($roleSlug !== 'super_admin') {
+if ($roleSlug !== 'super_admin' && $roleSlug !== 'admin') {
     $scWhere .= " AND assigned_to = ?";
     $scParams[] = (int)$_SESSION['user_id'];
 }
@@ -982,16 +982,22 @@ require_once __DIR__ . '/../includes/header.php';
     gap: 0.4rem;
 }
 .inq-mini-avatar {
-    width: 22px;
-    height: 22px;
+    width: 24px;
+    height: 24px;
     border-radius: 50%;
     background: linear-gradient(135deg,#CC0000,#990000);
     display: inline-flex;
     align-items: center;
     justify-content: center;
     color: #fff;
-    font-size: 0.62rem;
+    font-size: 0.65rem;
     font-weight: 700;
+    overflow: hidden;
+}
+.inq-mini-avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
 }
 .inq-card-actions {
     display: flex;
@@ -1365,16 +1371,20 @@ require_once __DIR__ . '/../includes/header.php';
 .bulk-count { font-family: 'Poppins', sans-serif; font-weight: 800; color: var(--red-primary); border-right: 1px solid var(--border); padding-right: 1.5rem; font-size: 0.9rem; }
 .bulk-actions { display: flex; gap: 0.75rem; }
 .inq-btn-convert {
-    width: 30px; height: 30px;
+    height: 30px;
+    padding: 0 10px;
     border-radius: 7px;
     border: 1px solid rgba(16, 185, 129, 0.3);
     color: #10b981;
     display: inline-flex;
     align-items: center; justify-content: center;
+    gap: 4px;
     cursor: pointer;
-    font-size: 0.85rem;
+    font-size: 0.78rem;
+    font-weight: 700;
     transition: all 0.2s;
     background: none;
+    white-space: nowrap;
 }
 .inq-btn-convert:hover {
     background: #10b981;
@@ -1617,9 +1627,13 @@ require_once __DIR__ . '/../includes/header.php';
                 <td>
                     <?php if ($inq['assigned_name']): ?>
                     <div style="display:flex;align-items:center;gap:0.4rem;">
-                        <div style="width:24px;height:24px;border-radius:50%;background:linear-gradient(135deg,#CC0000,#990000);display:flex;align-items:center;justify-content:center;font-size:0.6rem;font-weight:700;color:#fff;flex-shrink:0;">
-                            <?= strtoupper(substr($inq['assigned_name'],0,1)) ?>
-                        </div>
+                        <span class="inq-mini-avatar" title="<?= htmlspecialchars($inq['assigned_name']) ?>">
+                            <?php if (!empty($inq['assigned_photo'])): ?>
+                                <img src="<?= BASE_URL ?>assets/uploads/profiles/<?= htmlspecialchars($inq['assigned_photo']) ?>" alt="Avatar">
+                            <?php else: ?>
+                                <?= strtoupper(substr((string)$inq['assigned_name'],0,1)) ?>
+                            <?php endif; ?>
+                        </span>
                         <span style="font-size:0.78rem;"><?= htmlspecialchars($inq['assigned_name']) ?></span>
                     </div>
                     <?php else: ?>
@@ -1768,10 +1782,16 @@ require_once __DIR__ . '/../includes/header.php';
             <div class="inq-card-meta">
                 <div class="inq-card-assigned">
                     <?php if (!empty($inq['assigned_name'])): ?>
-                        <span class="inq-mini-avatar"><?= strtoupper(substr((string)$inq['assigned_name'],0,1)) ?></span>
+                        <span class="inq-mini-avatar">
+                            <?php if (!empty($inq['assigned_photo'])): ?>
+                                <img src="<?= BASE_URL ?>assets/uploads/profiles/<?= htmlspecialchars($inq['assigned_photo']) ?>" alt="Avatar">
+                            <?php else: ?>
+                                <?= strtoupper(substr((string)$inq['assigned_name'],0,1)) ?>
+                            <?php endif; ?>
+                        </span>
                         <span><?= htmlspecialchars((string)$inq['assigned_name']) ?></span>
                     <?php else: ?>
-                        <span style="color:var(--text-faint);">—</span>
+                        <span style="color:var(--text-faint); font-size: 0.75rem;">Unassigned</span>
                     <?php endif; ?>
                 </div>
                 <div class="inq-card-date"><?= date('d M Y', strtotime((string)$inq['inquiry_date'])) ?></div>
@@ -1870,7 +1890,18 @@ require_once __DIR__ . '/../includes/header.php';
                     <div class="inq-k-sub"><?= htmlspecialchars($displayInquiryNo) ?></div>
                     <div class="inq-k-sub"><?= date('d M Y', strtotime((string)$inq['inquiry_date'])) ?></div>
                     <div class="inq-k-foot">
-                        <span class="<?= $typeClass ?>"><?= htmlspecialchars($typeLabel) ?></span>
+                        <div class="d-flex align-items-center gap-2">
+                             <span class="<?= $typeClass ?>" style="min-width: unset; padding: 2px 8px; font-size: 0.65rem;"><?= htmlspecialchars($typeLabel) ?></span>
+                             <?php if (!empty($inq['assigned_name'])): ?>
+                                <span class="inq-mini-avatar" title="<?= htmlspecialchars($inq['assigned_name']) ?>" style="width: 20px; height: 20px; font-size: 0.55rem;">
+                                    <?php if (!empty($inq['assigned_photo'])): ?>
+                                        <img src="<?= BASE_URL ?>assets/uploads/profiles/<?= htmlspecialchars($inq['assigned_photo']) ?>" alt="Avatar">
+                                    <?php else: ?>
+                                        <?= strtoupper(substr((string)$inq['assigned_name'],0,1)) ?>
+                                    <?php endif; ?>
+                                </span>
+                             <?php endif; ?>
+                        </div>
                         <?php if ($canEdit || $canDelete || $canFollowups): ?>
                         <div class="inq-actions">
                             <?php if ($canEdit): ?>
@@ -2766,7 +2797,7 @@ function setSelectVal(id, val) {
 }
 function setSelectByName(name, val) {
     const el = form.elements[name];
-    if (el && val !== null && val !== undefined && String(val) !== '') el.value = String(val);
+    if (el) el.value = (val !== null && val !== undefined) ? String(val) : '';
 }
 
 // ── Save ──────────────────────────────────────────────────────

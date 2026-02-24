@@ -10,72 +10,80 @@ $flash = getFlash();
 
 if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['action'])) {
     try {
-        if ($_POST['action'] == 'add') {
-            requirePermission('users', 'add');
-            $stmt = $pdo->prepare("
-                INSERT INTO users (name, username, email, password, role_id, is_active)
-                VALUES (?, ?, ?, ?, ?, 1)
-            ");
-            $stmt->execute([
-                sanitize($_POST['name']),
-                sanitize($_POST['username']),
-                sanitize($_POST['email'] ?? ''),
-                password_hash($_POST['password'], PASSWORD_DEFAULT),
-                (int)$_POST['role_id']
-            ]);
-            setFlash('success', 'User added successfully!');
-        } elseif ($_POST['action'] == 'edit') {
-            requirePermission('users', 'edit');
-            $userId = (int)($_POST['id'] ?? 0);
-            if ($userId <= 0) throw new Exception('Invalid user.');
+        if ($_POST['action'] == 'add' || $_POST['action'] == 'edit') {
+            $isEdit = ($_POST['action'] == 'edit');
+            if ($isEdit) {
+                requirePermission('users', 'edit');
+                $userId = (int)($_POST['id'] ?? 0);
+            } else {
+                requirePermission('users', 'add');
+            }
 
             $name = sanitize($_POST['name']);
             $username = sanitize($_POST['username']);
             $email = sanitize($_POST['email'] ?? '');
+            $phone = sanitize($_POST['phone'] ?? '');
             $roleId = (int)$_POST['role_id'];
-            $isActive = isset($_POST['is_active']) ? 1 : 0;
-            $newPassword = (string)($_POST['password'] ?? '');
+            $isActive = isset($_POST['is_active']) ? 1 : ($isEdit ? 0 : 1);
+            $password = (string)($_POST['password'] ?? '');
 
-            // Basic uniqueness checks for clearer errors than a generic SQL exception.
-            $chk = $pdo->prepare("SELECT COUNT(*) FROM users WHERE username = ? AND id <> ?");
-            $chk->execute([$username, $userId]);
-            if ((int)$chk->fetchColumn() > 0) throw new Exception('Username already exists.');
+            // Uniqueness checks
+            $chkSql = "SELECT COUNT(*) FROM users WHERE (username = ? OR (email <> '' AND email = ?))";
+            $chkParams = [$username, $email];
+            if ($isEdit) {
+                $chkSql .= " AND id <> ?";
+                $chkParams[] = $userId;
+            }
+            $chk = $pdo->prepare($chkSql);
+            $chk->execute($chkParams);
+            if ((int)$chk->fetchColumn() > 0) throw new Exception('Username or Email already exists.');
 
-            if ($email !== '') {
-                $chk = $pdo->prepare("SELECT COUNT(*) FROM users WHERE email = ? AND id <> ?");
-                $chk->execute([$email, $userId]);
-                if ((int)$chk->fetchColumn() > 0) throw new Exception('Email already exists.');
+            // Handle Profile Photo
+            $profilePhoto = null;
+            if ($isEdit) {
+                $stmt = $pdo->prepare("SELECT profile_photo FROM users WHERE id = ?");
+                $stmt->execute([$userId]);
+                $profilePhoto = $stmt->fetchColumn();
             }
 
-            if ($userId === (int)$_SESSION['user_id'] && $isActive === 0) {
-                throw new Exception('You cannot deactivate yourself.');
-            }
+            if (isset($_FILES['profile_photo']) && $_FILES['profile_photo']['error'] === UPLOAD_ERR_OK) {
+                $fileTmpPath = $_FILES['profile_photo']['tmp_name'];
+                $fileName = $_FILES['profile_photo']['name'];
+                $fileExtension = strtolower(pathinfo($fileName, PATHINFO_EXTENSION));
+                $allowedExtensions = ['jpg', 'jpeg', 'png', 'gif'];
+                
+                if (in_array($fileExtension, $allowedExtensions)) {
+                    $newFileName = 'profile_' . time() . '_' . rand(1000,9999) . '.' . $fileExtension;
+                    $uploadFileDir = dirname(__DIR__) . '/assets/uploads/profiles/';
+                    if (!is_dir($uploadFileDir)) mkdir($uploadFileDir, 0777, true);
+                    $destPath = $uploadFileDir . $newFileName;
 
-            $pdo->beginTransaction();
-            if (trim($newPassword) !== '') {
-                $stmt = $pdo->prepare("UPDATE users SET name=?, username=?, email=?, password=?, role_id=?, is_active=? WHERE id=?");
-                $stmt->execute([$name, $username, $email, password_hash($newPassword, PASSWORD_DEFAULT), $roleId, $isActive, $userId]);
-            } else {
-                $stmt = $pdo->prepare("UPDATE users SET name=?, username=?, email=?, role_id=?, is_active=? WHERE id=?");
-                $stmt->execute([$name, $username, $email, $roleId, $isActive, $userId]);
-            }
-            $pdo->commit();
-
-            // If user edited self, refresh session basics + permissions cache.
-            if ($userId === (int)$_SESSION['user_id']) {
-                $_SESSION['name'] = $name;
-                $_SESSION['username'] = $username;
-                $_SESSION['role_id'] = $roleId;
-                $current = getCurrentUser($pdo);
-                if ($current) {
-                    $_SESSION['role_slug'] = $current['role_slug'];
-                    $_SESSION['role_name'] = $current['role_name'];
-                    $_SESSION['role'] = $current['role_slug']; // legacy usage
+                    if (move_uploaded_file($fileTmpPath, $destPath)) {
+                        if ($isEdit && $profilePhoto && file_exists($uploadFileDir . $profilePhoto)) {
+                            unlink($uploadFileDir . $profilePhoto);
+                        }
+                        $profilePhoto = $newFileName;
+                    }
                 }
-                loadUserPermissions($pdo, $_SESSION['user_id']);
             }
 
-            setFlash('success', 'User updated successfully!');
+            if ($isEdit) {
+                $sql = "UPDATE users SET name=?, username=?, email=?, phone=?, role_id=?, is_active=?, profile_photo=?";
+                $params = [$name, $username, $email, $phone, $roleId, $isActive, $profilePhoto];
+                if (trim($password) !== '') {
+                    $sql .= ", password=?";
+                    $params[] = password_hash($password, PASSWORD_DEFAULT);
+                }
+                $sql .= " WHERE id=?";
+                $params[] = $userId;
+                $stmt = $pdo->prepare($sql);
+                $stmt->execute($params);
+                setFlash('success', 'User updated successfully!');
+            } else {
+                $stmt = $pdo->prepare("INSERT INTO users (name, username, email, phone, password, role_id, is_active, profile_photo) VALUES (?, ?, ?, ?, ?, ?, 1, ?)");
+                $stmt->execute([$name, $username, $email, $phone, password_hash($password, PASSWORD_DEFAULT), $roleId, $profilePhoto]);
+                setFlash('success', 'User added successfully!');
+            }
         } elseif ($_POST['action'] == 'delete') {
             requirePermission('users', 'delete');
             if ((int)$_POST['id'] === (int)$_SESSION['user_id']) {
@@ -130,7 +138,18 @@ include '../includes/header.php';
             <tbody>
                 <?php foreach ($users as $u): ?>
                 <tr>
-                    <td class="ps-4 fw-bold"><?php echo htmlspecialchars($u['name']); ?></td>
+                    <td class="ps-4">
+                        <div class="d-flex align-items-center">
+                            <div class="rounded-circle bg-light d-flex align-items-center justify-content-center me-3" style="width: 32px; height: 32px; overflow: hidden; border: 1px solid #eee;">
+                                <?php if ($u['profile_photo']): ?>
+                                    <img src="<?= BASE_URL ?>assets/uploads/profiles/<?= htmlspecialchars($u['profile_photo']) ?>" class="w-100 h-100 object-fit-cover">
+                                <?php else: ?>
+                                    <span class="text-primary fw-bold" style="font-size: 0.8rem;"><?= strtoupper(substr($u['name'], 0, 1)) ?></span>
+                                <?php endif; ?>
+                            </div>
+                            <span class="fw-bold"><?php echo htmlspecialchars($u['name']); ?></span>
+                        </div>
+                    </td>
                     <td><?php echo htmlspecialchars($u['username']); ?></td>
                     <td>
                         <span class="badge bg-secondary">
@@ -155,8 +174,10 @@ include '../includes/header.php';
                                     data-name="<?= htmlspecialchars($u['name'], ENT_QUOTES, 'UTF-8'); ?>"
                                     data-username="<?= htmlspecialchars($u['username'], ENT_QUOTES, 'UTF-8'); ?>"
                                     data-email="<?= htmlspecialchars($u['email'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"
+                                    data-phone="<?= htmlspecialchars($u['phone'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"
                                     data-role-id="<?= (int)$u['role_id']; ?>"
-                                    data-is-active="<?= (int)$u['is_active']; ?>">
+                                    data-is-active="<?= (int)$u['is_active']; ?>"
+                                    data-photo="<?= htmlspecialchars($u['profile_photo'] ?? '', ENT_QUOTES, 'UTF-8'); ?>">
                                 <i class="bi bi-pencil"></i>
                             </button>
                         <?php endif; ?>
@@ -185,7 +206,7 @@ include '../includes/header.php';
 <!-- Modal -->
 <div class="modal fade" id="userModal" tabindex="-1">
     <div class="modal-dialog">
-        <form method="POST" class="modal-content">
+        <form method="POST" class="modal-content" enctype="multipart/form-data">
             <div class="modal-header border-0">
                 <h5 class="modal-title fw-bold">Add New User</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
@@ -200,13 +221,23 @@ include '../includes/header.php';
                     <label class="form-label fw-bold">Username</label>
                     <input type="text" name="username" class="form-control" required>
                 </div>
-                <div class="mb-3">
-                    <label class="form-label fw-bold">Email</label>
-                    <input type="email" name="email" class="form-control">
+                <div class="form-grid-2 row">
+                    <div class="mb-3 col-md-6">
+                        <label class="form-label fw-bold small">Email</label>
+                        <input type="email" name="email" class="form-control">
+                    </div>
+                    <div class="mb-3 col-md-6">
+                        <label class="form-label fw-bold small">Phone</label>
+                        <input type="text" name="phone" class="form-control">
+                    </div>
                 </div>
                 <div class="mb-3">
-                    <label class="form-label fw-bold">Password</label>
+                    <label class="form-label fw-bold small">Password</label>
                     <input type="password" name="password" class="form-control" required>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label fw-bold small">Profile Photo</label>
+                    <input type="file" name="profile_photo" class="form-control" accept="image/*">
                 </div>
                 <div class="mb-3">
                     <label class="form-label fw-bold">Role</label>
@@ -228,7 +259,7 @@ include '../includes/header.php';
 <!-- Edit Modal -->
 <div class="modal fade" id="userEditModal" tabindex="-1">
     <div class="modal-dialog">
-        <form method="POST" class="modal-content">
+        <form method="POST" class="modal-content" enctype="multipart/form-data">
             <div class="modal-header border-0">
                 <h5 class="modal-title fw-bold">Edit User</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
@@ -244,13 +275,26 @@ include '../includes/header.php';
                     <label class="form-label fw-bold">Username</label>
                     <input type="text" name="username" id="editUsername" class="form-control" required>
                 </div>
-                <div class="mb-3">
-                    <label class="form-label fw-bold">Email</label>
-                    <input type="email" name="email" id="editEmail" class="form-control">
+                <div class="form-grid-2 row">
+                    <div class="mb-3 col-md-6">
+                        <label class="form-label fw-bold small">Email</label>
+                        <input type="email" name="email" id="editEmail" class="form-control">
+                    </div>
+                    <div class="mb-3 col-md-6">
+                        <label class="form-label fw-bold small">Phone</label>
+                        <input type="text" name="phone" id="editPhone" class="form-control">
+                    </div>
                 </div>
                 <div class="mb-3">
-                    <label class="form-label fw-bold">New Password (optional)</label>
+                    <label class="form-label fw-bold small">New Password (optional)</label>
                     <input type="password" name="password" class="form-control" autocomplete="new-password">
+                </div>
+                <div class="mb-3">
+                    <label class="form-label fw-bold small">Update Profile Photo</label>
+                    <div class="d-flex align-items-center gap-3">
+                        <div id="editPhotoPreview" class="rounded-circle border" style="width: 40px; height: 40px; overflow: hidden; background: #f8f9fa;"></div>
+                        <input type="file" name="profile_photo" class="form-control" accept="image/*">
+                    </div>
                 </div>
                 <div class="mb-3">
                     <label class="form-label fw-bold">Role</label>
@@ -286,8 +330,17 @@ document.addEventListener('DOMContentLoaded', function () {
         document.getElementById('editName').value = button.getAttribute('data-name') || '';
         document.getElementById('editUsername').value = button.getAttribute('data-username') || '';
         document.getElementById('editEmail').value = button.getAttribute('data-email') || '';
+        document.getElementById('editPhone').value = button.getAttribute('data-phone') || '';
         document.getElementById('editRoleId').value = button.getAttribute('data-role-id') || '';
         document.getElementById('editIsActive').checked = (button.getAttribute('data-is-active') === '1');
+
+        const photo = button.getAttribute('data-photo');
+        const preview = document.getElementById('editPhotoPreview');
+        if (photo) {
+            preview.innerHTML = `<img src="<?= BASE_URL ?>assets/uploads/profiles/${photo}" class="w-100 h-100 object-fit-cover">`;
+        } else {
+            preview.innerHTML = '';
+        }
 
         // Clear any previously typed password
         const pwd = editModal.querySelector('input[name="password"]');

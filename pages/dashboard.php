@@ -130,14 +130,14 @@ if ($inqCount === 0) {
     }
 }
 
-// User-wise filter parameters
+// User-wise filter: Super Admin and Admin (Manager) see all inquiries.
 $roleSlug = $_SESSION['role_slug'] ?? ($_SESSION['role'] ?? null);
-$isSuperAdmin = ($roleSlug === 'super_admin');
+$isManager = ($roleSlug === 'super_admin' || $roleSlug === 'admin');
 $userId = (int)$_SESSION['user_id'];
 
 // ── Status Bar Counts (from master) ──────────────────────────
 $statusCountsSql = "SELECT status, COUNT(*) as cnt FROM inquiries WHERE is_active=1";
-if (!$isSuperAdmin) $statusCountsSql .= " AND assigned_to = $userId";
+if (!$isManager) $statusCountsSql .= " AND assigned_to = $userId";
 $statusCountsSql .= " GROUP BY status";
 
 $statusRows = $pdo->query($statusCountsSql)->fetchAll(PDO::FETCH_ASSOC);
@@ -146,14 +146,14 @@ foreach ($statusRows as $r) $statusCounts[$r['status']] = (int)$r['cnt'];
 $totalInquiries = array_sum($statusCounts);
 
 // ── General Stats ─────────────────────────────────────────────
-$masterWhere = $isSuperAdmin ? "WHERE is_active=1" : "WHERE is_active=1 AND assigned_to = $userId";
+$masterWhere = $isManager ? "WHERE is_active=1" : "WHERE is_active=1 AND assigned_to = $userId";
 
 $totalDealers     = (int)$pdo->query("SELECT COUNT(*) FROM dealers $masterWhere")->fetchColumn();
 $totalArchitects  = (int)$pdo->query("SELECT COUNT(*) FROM architects $masterWhere")->fetchColumn();
 $totalCustomers   = (int)$pdo->query("SELECT COUNT(*) FROM customers $masterWhere")->fetchColumn();
 
 $fuWhere = "WHERE f.status IN ('Scheduled','Rescheduled') AND f.followup_date <= CURDATE()";
-if (!$isSuperAdmin) $fuWhere .= " AND i.assigned_to = $userId";
+if (!$isManager) $fuWhere .= " AND i.assigned_to = $userId";
 $pendingFollowups = (int)$pdo->query("SELECT COUNT(*) FROM followups f JOIN inquiries i ON f.inquiry_id = i.id $fuWhere")->fetchColumn();
 
 $todayVisits      = (int)$pdo->query("SELECT COUNT(*) FROM visits WHERE visit_date = CURDATE()")->fetchColumn();
@@ -162,7 +162,7 @@ $todayPresent     = (int)$pdo->query("SELECT COUNT(*) FROM attendance WHERE atte
 // ── Inquiry by Lead Type ──────────────────────────────────────
 $byType = ['Dealer' => 0, 'Architect' => 0, 'Customer' => 0];
 $typeSql = "SELECT lead_type, COUNT(*) as cnt FROM inquiries WHERE is_active=1";
-if (!$isSuperAdmin) $typeSql .= " AND assigned_to = $userId";
+if (!$isManager) $typeSql .= " AND assigned_to = $userId";
 $typeSql .= " GROUP BY lead_type";
 
 foreach ($pdo->query($typeSql)->fetchAll() as $row) {
@@ -171,7 +171,7 @@ foreach ($pdo->query($typeSql)->fetchAll() as $row) {
 
 // ── Recent Inquiries ──────────────────────────────────────────
 $recentWhere = "WHERE i.is_active = 1";
-if (!$isSuperAdmin) $recentWhere .= " AND i.assigned_to = $userId";
+if (!$isManager) $recentWhere .= " AND i.assigned_to = $userId";
 
 $recentInquiries = $pdo->query("
     SELECT i.*,
@@ -189,7 +189,7 @@ $recentInquiries = $pdo->query("
 
 // ── Pending Follow-ups ────────────────────────────────────────
 $upFuWhere = "WHERE f.status IN ('Scheduled','Rescheduled') AND f.followup_date <= DATE_ADD(CURDATE(), INTERVAL 3 DAY)";
-if (!$isSuperAdmin) $upFuWhere .= " AND i.assigned_to = $userId";
+if (!$isManager) $upFuWhere .= " AND i.assigned_to = $userId";
 
 $upcomingFollowups = $pdo->query("
     SELECT f.*, i.inquiry_no, i.lead_type, u.name AS done_by_name

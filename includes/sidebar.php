@@ -71,8 +71,8 @@ $current_page = basename($_SERVER['PHP_SELF']);
             <i class="bi bi-shield-lock-fill"></i> <span>Roles &amp; Permissions</span>
         </a>
         <?php endif; ?>
-        <?php if(isset($_SESSION['role']) && $_SESSION['role'] == 'admin'): ?>
-        <a href="/Dowera_Systems/pages/users.php" class="nav-link <?php echo $current_page == 'users.php' ? 'active' : ''; ?>">
+        <?php if(in_array($roleSlug, ['super_admin', 'admin'])): ?>
+        <a href="users.php" class="nav-link <?php echo $current_page == 'users.php' ? 'active' : ''; ?>">
             <i class="bi bi-person-badge"></i> <span>Users</span>
         </a>
         <?php endif; ?>
