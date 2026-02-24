@@ -5,39 +5,26 @@
  * Requires: Authorization: Bearer <token>
  */
 
-// Allow CORS
-header("Access-Control-Allow-Origin: *");
-header("Access-Control-Allow-Methods: GET, POST, OPTIONS");
-header("Access-Control-Allow-Headers: Content-Type, Authorization");
-header("Content-Type: application/json; charset=UTF-8");
-
-if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
-    http_response_code(200);
-    exit;
-}
-
-define('BASEPATH', true);
-require_once __DIR__ . '/../../config/db.php';
-require_once __DIR__ . '/../../includes/functions.php';
+require_once __DIR__ . '/_bootstrap.php';
+apiRequireMethod('GET', 'POST');
 
 // Authenticate Token
 $user = validateApiToken($pdo);
 
 if ($_SERVER['REQUEST_METHOD'] === 'GET') {
-    echo json_encode([
-        'success' => true,
+    $profilePhoto = (string)($user['profile_photo'] ?? '');
+    apiJson(200, 'Profile retrieved', [
         'user' => [
-            'id'            => $user['id'],
-            'username'      => $user['username'],
-            'name'          => $user['name'],
-            'email'         => $user['email'],
-            'phone'         => $user['phone'],
-            'role'          => $user['role_slug'],
-            'role_name'     => $user['role_name'],
-            'profile_photo' => $user['profile_photo'] ? BASE_URL . 'assets/uploads/profiles/' . $user['profile_photo'] : null
+            'id'            => (int)$user['id'],
+            'username'      => (string)($user['username'] ?? ''),
+            'name'          => (string)($user['name'] ?? ''),
+            'email'         => (string)($user['email'] ?? ''),
+            'phone'         => (string)($user['phone'] ?? ''),
+            'role'          => (string)($user['role_slug'] ?? ''),
+            'role_name'     => (string)($user['role_name'] ?? ''),
+            'profile_photo' => $profilePhoto !== '' ? BASE_URL . 'assets/uploads/profiles/' . $profilePhoto : ''
         ]
-    ]);
-    exit;
+    ], 200);
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -86,18 +73,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         $pdo->prepare($sql)->execute($params);
 
-        echo json_encode([
-            'success' => true,
-            'message' => 'Profile updated successfully',
+        apiJson(200, 'Profile updated successfully', [
             'user' => [
-                'name' => $name,
-                'email' => $email,
-                'phone' => $phone,
-                'profile_photo' => $profilePhoto ? BASE_URL . 'assets/uploads/profiles/' . $profilePhoto : null
+                'name' => (string)$name,
+                'email' => (string)$email,
+                'phone' => (string)$phone,
+                'profile_photo' => $profilePhoto ? BASE_URL . 'assets/uploads/profiles/' . $profilePhoto : ''
             ]
-        ]);
+        ], 200);
     } catch (Exception $e) {
-        echo json_encode(['success' => false, 'message' => $e->getMessage()]);
+        apiJson(400, $e->getMessage(), new stdClass(), 400);
     }
     exit;
 }

@@ -5,34 +5,18 @@
  * Params: username, password
  */
 
-// Allow CORS for mobile app development
-header("Access-Control-Allow-Origin: *");
-header("Access-Control-Allow-Methods: POST, OPTIONS");
-header("Access-Control-Allow-Headers: Content-Type, Authorization");
-header("Content-Type: application/json; charset=UTF-8");
-
-if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
-    http_response_code(200);
-    exit;
-}
-
-define('BASEPATH', true);
-require_once __DIR__ . '/../../config/db.php';
-require_once __DIR__ . '/../../includes/functions.php';
-
-if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    echo json_encode(['success' => false, 'message' => 'Only POST method allowed']);
-    exit;
-}
+require_once __DIR__ . '/_bootstrap.php';
+apiRequireMethod('POST');
 
 // Get input
 $data = json_decode(file_get_contents("php://input"), true);
-$username = sanitize($data['username'] ?? ($_POST['username'] ?? ''));
-$password = $data['password'] ?? ($_POST['password'] ?? '');
+$data = is_array($data) ? $data : $_POST;
+
+$username = sanitize((string)($data['username'] ?? ''));
+$password = (string)($data['password'] ?? '');
 
 if (empty($username) || empty($password)) {
-    echo json_encode(['success' => false, 'message' => 'Username and password are required']);
-    exit;
+    apiJson(400, 'Username and password are required', new stdClass(), 400);
 }
 
 try {
@@ -56,23 +40,24 @@ try {
         // Update last login
         $pdo->prepare("UPDATE users SET last_login = NOW() WHERE id = ?")->execute([$user['id']]);
 
-        echo json_encode([
-            'success' => true,
-            'message' => 'Login successful',
-            'token'   => $token,
-            'user'    => [
-                'id'            => $user['id'],
-                'username'      => $user['username'],
-                'name'          => $user['name'],
-                'role'          => $user['role_slug'],
-                'role_name'     => $user['role_name'],
-                'profile_photo' => $user['profile_photo'] ? BASE_URL . 'assets/uploads/profiles/' . $user['profile_photo'] : null
-            ]
-        ]);
+        // Standardize data (No Nulls)
+        $profilePhoto = (string)($user['profile_photo'] ?? '');
+        $userData = [
+            'id'            => (int)$user['id'],
+            'username'      => (string)($user['username'] ?? ''),
+            'name'          => (string)($user['name'] ?? ''),
+            'role'          => (string)($user['role_slug'] ?? ''),
+            'role_name'     => (string)($user['role_name'] ?? ''),
+            'profile_photo' => $profilePhoto !== '' ? BASE_URL . 'assets/uploads/profiles/' . $profilePhoto : ''
+        ];
+
+        apiJson(200, 'Login successful', [
+            'token' => $token,
+            'user'  => $userData,
+        ], 200);
     } else {
-        echo json_encode(['success' => false, 'message' => 'Invalid credentials']);
+        apiJson(401, 'Invalid credentials', new stdClass(), 401);
     }
 } catch (Exception $e) {
-    http_response_code(500);
-    echo json_encode(['success' => false, 'message' => 'Internal Server Error: ' . $e->getMessage()]);
+    apiJson(500, 'Internal Server Error', new stdClass(), 500);
 }

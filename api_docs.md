@@ -5,6 +5,8 @@ This documentation is for the Flutter mobile application developer.
 ## General Information
 - **Base URL**: `https://your-domain.com/api/v1/` (Replace with your actual server URL)
 - **Response Format**: All responses are returned in JSON format.
+- **Strict Format**: `{ "status": 200, "message": "...", "data": { ... } }`
+- **No Nulls**: All fields return empty strings `""` instead of `null`.
 - **Authentication**: Token-based. After login, all protected endpoints require the header:
   `Authorization: Bearer <your_token>`
 
@@ -26,17 +28,32 @@ Authenticates a user and returns a session token.
 **Success Response (200 OK):**
 ```json
 {
-  "success": true,
+  "status": 200,
   "message": "Login successful",
-  "token": "7b30666e02fd...",
-  "user": {
-    "id": 1,
-    "username": "admin",
-    "name": "Super Admin",
-    "role": "super_admin",
-    "role_name": "Super Admin",
-    "profile_photo": "https://your-domain.com/assets/uploads/profiles/..."
+  "data": {
+    "token": "7b30666e02fd...",
+    "user": {
+      "id": 1,
+      "username": "admin",
+      "name": "Super Admin",
+      "role": "super_admin",
+      "role_name": "Super Admin",
+      "profile_photo": "https://your-domain.com/assets/uploads/profiles/..."
+    }
   }
+}
+```
+
+### POST /logout.php
+Invalidates the current session token.
+*Requires Authorization Header*
+
+**Success Response (200 OK):**
+```json
+{
+  "status": 200,
+  "message": "Logout successful",
+  "data": {}
 }
 ```
 
@@ -51,16 +68,19 @@ Retrieves the logged-in user's profile details.
 **Success Response (200 OK):**
 ```json
 {
-  "success": true,
-  "user": {
-    "id": 1,
-    "username": "admin",
-    "name": "Super Admin",
-    "email": "admin@dowerasystems.com",
-    "phone": "1234567890",
-    "role": "super_admin",
-    "role_name": "Super Admin",
-    "profile_photo": "..."
+  "status": 200,
+  "message": "Profile retrieved",
+  "data": {
+    "user": {
+      "id": 1,
+      "username": "admin",
+      "name": "Super Admin",
+      "email": "admin@dowerasystems.com",
+      "phone": "1234567890",
+      "role": "super_admin",
+      "role_name": "Super Admin",
+      "profile_photo": "..."
+    }
   }
 }
 ```
@@ -79,13 +99,133 @@ Updates the logged-in user's profile.
 **Success Response (200 OK):**
 ```json
 {
-  "success": true,
+  "status": 200,
   "message": "Profile updated successfully",
-  "user": {
-    "name": "New Name",
-    "email": "new@email.com",
-    "phone": "...",
-    "profile_photo": "..."
+  "data": {
+    "user": {
+      "name": "New Name",
+      "email": "new@email.com",
+      "phone": "...",
+      "profile_photo": "..."
+    }
   }
 }
 ```
+
+---
+
+## 📍 Locations
+
+### GET /locations.php?action=states&country_id=1
+Returns states for a country.
+
+**Success Response (200 OK):**
+```json
+{
+  "status": 200,
+  "message": "OK",
+  "data": [
+    { "id": 1, "name": "Gujarat" }
+  ]
+}
+```
+
+### GET /locations.php?action=cities&state_id=1
+Returns cities for a state.
+
+---
+
+## 🔔 Notifications
+
+### GET /notifications.php?action=list&limit=12
+Returns notifications list.
+*Requires Authorization Header*
+
+**Success Response (200 OK):**
+```json
+{
+  "status": 200,
+  "message": "OK",
+  "data": {
+    "unread": 3,
+    "notifications": []
+  }
+}
+```
+
+### POST /notifications.php?action=mark_read&id=123
+Marks a single notification as read.
+*Requires Authorization Header*
+
+### POST /notifications.php?action=mark_all_read
+Marks all notifications as read.
+*Requires Authorization Header*
+
+### GET /notifications.php?action=unread_count
+Returns unread count only.
+*Requires Authorization Header*
+
+---
+
+## 📊 UI Counts
+
+### GET /ui_counts.php
+Counts for dashboard badges.
+*Requires Authorization Header*
+
+---
+
+## 🏢 Masters — Dealers
+
+### GET /dealers.php?action=list
+*Requires Authorization Header*
+
+### GET /dealers.php?action=get&id=123
+*Requires Authorization Header*
+
+### POST /dealers.php (action=create)
+*Requires Authorization Header*
+
+### POST /dealers.php (action=update&id=123)
+*Requires Authorization Header*
+
+### POST /dealers.php (action=delete&id=123)
+*Requires Authorization Header*
+
+---
+
+## 🏛️ Masters — Architects
+
+### GET /architects.php?action=list
+*Requires Authorization Header*
+
+### GET /architects.php?action=get&id=123
+*Requires Authorization Header*
+
+### POST /architects.php (action=create)
+*Requires Authorization Header*
+
+### POST /architects.php (action=update&id=123)
+*Requires Authorization Header*
+
+### POST /architects.php (action=delete&id=123)
+*Requires Authorization Header*
+
+---
+
+## 👥 Masters — Customers
+
+### GET /customers.php?action=list
+*Requires Authorization Header*
+
+### GET /customers.php?action=get&id=123
+*Requires Authorization Header*
+
+### POST /customers.php (action=create)
+*Requires Authorization Header*
+
+### POST /customers.php (action=update&id=123)
+*Requires Authorization Header*
+
+### POST /customers.php (action=delete&id=123)
+*Requires Authorization Header*
