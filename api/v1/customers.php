@@ -150,7 +150,8 @@ try {
         $rows = $listSt->fetchAll(PDO::FETCH_ASSOC);
         $items = array_map(fn($r) => customersRow($r, $hasReferenceName), $rows);
 
-        apiJson(200, 'OK', [
+        $msg = count($items) > 0 ? 'Data fetched' : 'No data found';
+        apiJson(200, $msg, [
             'items' => $items,
             'pagination' => [
                 'page' => $page,
@@ -394,4 +395,3 @@ try {
 } catch (Throwable $e) {
     apiJson(500, 'Internal Server Error', new stdClass(), 500);
 }
-

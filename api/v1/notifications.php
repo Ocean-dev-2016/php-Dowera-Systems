@@ -82,11 +82,11 @@ try {
         ];
     }
 
-    apiJson(200, 'OK', [
+    $msg = count($items) > 0 ? 'Data fetched' : 'No data found';
+    apiJson(200, $msg, [
         'unread' => $unread,
         'notifications' => $items,
     ], 200);
 } catch (Throwable $e) {
     apiJson(500, 'Failed to load notifications', new stdClass(), 500);
 }
-
