@@ -45,6 +45,34 @@ function isLoggedIn(): bool {
     return isset($_SESSION['user_id']);
 }
 
+/**
+ * Validate API Token from Bearer Header
+ */
+function validateApiToken($pdo) {
+    $headers = getallheaders();
+    $authHeader = $headers['Authorization'] ?? '';
+    
+    if (preg_match('/Bearer\s(\S+)/', $authHeader, $matches)) {
+        $token = $matches[1];
+        $stmt = $pdo->prepare("
+            SELECT u.*, r.role_name, r.role_slug 
+            FROM users u
+            JOIN roles r ON u.role_id = r.id
+            JOIN users_tokens ut ON u.id = ut.user_id
+            WHERE ut.token = ? AND (ut.expires_at IS NULL OR ut.expires_at > NOW())
+            AND u.is_active = 1
+        ");
+        $stmt->execute([$token]);
+        $user = $stmt->fetch();
+        
+        if ($user) return $user;
+    }
+    
+    http_response_code(401);
+    echo json_encode(['success' => false, 'message' => 'Unauthorized']);
+    exit;
+}
+
 // ─── Require Authentication ─────────────────────────────────
 function requireAuth(): void {
     if (!isLoggedIn()) {

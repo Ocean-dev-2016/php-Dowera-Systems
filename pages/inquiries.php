@@ -713,11 +713,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_action'])) {
             SELECT i.*,
                 d.dealer_name, d.contact_person AS dealer_contact_person, d.phone AS dealer_phone, d.email AS dealer_email, d.address AS dealer_address,
                 a.architect_name, a.contact_person AS architect_contact_person, a.phone AS architect_phone, a.email AS architect_email, a.address AS architect_address,
-                c.customer_name, c.contact_person AS customer_contact_person, c.phone AS customer_phone, c.email AS customer_email, c.address AS customer_address
+                c.customer_name, c.contact_person AS customer_contact_person, c.phone AS customer_phone, c.email AS customer_email, c.address AS customer_address,
+                u.name AS assigned_name
             FROM inquiries i
             LEFT JOIN dealers d ON i.dealer_id = d.id
             LEFT JOIN architects a ON i.architect_id = a.id
             LEFT JOIN customers c ON i.customer_id = c.id
+            LEFT JOIN users u ON i.assigned_to = u.id
             WHERE i.id=?
             LIMIT 1
         ");
@@ -1193,7 +1195,7 @@ require_once __DIR__ . '/../includes/header.php';
 
 /* Action buttons */
 .inq-actions { display:flex; gap:0.4rem; align-items:center; }
-.inq-btn-edit, .inq-btn-del, .inq-btn-fu {
+.inq-btn-edit, .inq-btn-del, .inq-btn-fu, .inq-btn-share {
     width: 30px; height: 30px;
     border-radius: 7px;
     border: 1px solid transparent;
@@ -1209,6 +1211,8 @@ require_once __DIR__ . '/../includes/header.php';
 .inq-btn-del:hover  { background:rgba(239,68,68,0.15);  border-color:#ef4444; }
 .inq-btn-fu   { border-color: rgba(16,185,129,0.3); color:#34d399; text-decoration:none; }
 .inq-btn-fu:hover  { background:rgba(16,185,129,0.15); border-color:#10b981; color:#34d399; }
+.inq-btn-share { border-color: rgba(99, 102, 241, 0.3); color:#6366f1; }
+.inq-btn-share:hover { background:rgba(99, 102, 241, 0.15); border-color:#4f46e5; color:#4f46e5; }
 
 /* Modal for Add/Edit */
 .inq-modal-overlay {
@@ -1393,6 +1397,7 @@ require_once __DIR__ . '/../includes/header.php';
     transform: translateY(-1px);
     box-shadow: 0 4px 12px rgba(16, 185, 129, 0.25);
 }
+.inq-table .inq-btn-convert { width: 30px; padding: 0; }
 
 .conv-choice-grid {
     display: grid;
@@ -1674,6 +1679,9 @@ require_once __DIR__ . '/../includes/header.php';
                         </a>
                         <?php endif; ?>
                         <?php if ($canEdit): ?>
+                        <button class="inq-btn-share" title="Share/Copy Details" onclick="openShareInq(<?= $inq['id'] ?>)">
+                            <i class="bi bi-share-fill"></i>
+                        </button>
                         <button class="inq-btn-edit" title="Edit" onclick="openEdit(<?= $inq['id'] ?>)">
                             <i class="bi bi-pencil-fill"></i>
                         </button>
@@ -1820,6 +1828,7 @@ require_once __DIR__ . '/../includes/header.php';
                 <a class="inq-btn-fu" title="Follow-ups" href="<?= BASE_URL ?>pages/followups.php?inquiry_id=<?= (int)$inq['id'] ?>"><i class="bi bi-telephone-fill"></i></a>
                 <?php endif; ?>
                 <?php if ($canEdit): ?>
+                <button class="inq-btn-share" title="Share/Copy Details" onclick="openShareInq(<?= (int)$inq['id'] ?>)"><i class="bi bi-share-fill"></i></button>
                 <button class="inq-btn-edit" title="Edit" onclick="openEdit(<?= (int)$inq['id'] ?>)"><i class="bi bi-pencil-fill"></i></button>
                 <?php endif; ?>
                 <?php if ($canDelete): ?>
@@ -1913,6 +1922,7 @@ require_once __DIR__ . '/../includes/header.php';
                             <a class="inq-btn-fu" title="Follow-ups" href="<?= BASE_URL ?>pages/followups.php?inquiry_id=<?= (int)$inq['id'] ?>"><i class="bi bi-telephone-fill"></i></a>
                             <?php endif; ?>
                             <?php if ($canEdit): ?>
+                            <button class="inq-btn-share" title="Share/Copy Details" onclick="openShareInq(<?= (int)$inq['id'] ?>)"><i class="bi bi-share-fill"></i></button>
                             <button class="inq-btn-edit" title="Edit" onclick="openEdit(<?= (int)$inq['id'] ?>)"><i class="bi bi-pencil-fill"></i></button>
                             <?php endif; ?>
                             <?php if ($canDelete): ?>
@@ -2393,6 +2403,64 @@ require_once __DIR__ . '/../includes/header.php';
     </div>
     <div class="inq-modal-footer">
         <button class="btn-lms btn-lms-ghost" onclick="closeConvertChoice()">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<!-- Share Details Modal -->
+<div class="inq-modal-overlay" id="shareInqModal">
+  <div class="inq-modal" style="max-width:480px;">
+    <div class="inq-modal-top-bar"></div>
+    <div class="inq-modal-header">
+        <div class="inq-modal-title"><i class="bi bi-share"></i> Share Inquiry Details</div>
+        <button class="inq-modal-close" onclick="closeShareModal()"><i class="bi bi-x-lg"></i></button>
+    </div>
+    <div class="inq-modal-body">
+        <p class="text-muted mb-3" style="font-size:0.8rem;">Select the fields you want to share/copy:</p>
+        <div id="shareChoices" style="display:grid; grid-template-columns:1fr 1fr; gap:0.6rem;">
+            <label class="d-flex align-items-center gap-2" style="font-size:0.84rem; cursor:pointer;">
+                <input type="checkbox" checked data-field="inquiry_no"> Inquiry No
+            </label>
+            <label class="d-flex align-items-center gap-2" style="font-size:0.84rem; cursor:pointer;">
+                <input type="checkbox" checked data-field="lead_name"> Lead Name
+            </label>
+            <label class="d-flex align-items-center gap-2" style="font-size:0.84rem; cursor:pointer;">
+                <input type="checkbox" checked data-field="lead_type"> Lead Type
+            </label>
+            <label class="d-flex align-items-center gap-2" style="font-size:0.84rem; cursor:pointer;">
+                <input type="checkbox" checked data-field="contact_person"> Contact Person
+            </label>
+            <label class="d-flex align-items-center gap-2" style="font-size:0.84rem; cursor:pointer;">
+                <input type="checkbox" checked data-field="mobile"> Mobile Number
+            </label>
+            <label class="d-flex align-items-center gap-2" style="font-size:0.84rem; cursor:pointer;">
+                <input type="checkbox" checked data-field="email"> Email Address
+            </label>
+            <label class="d-flex align-items-center gap-2" style="font-size:0.84rem; cursor:pointer;">
+                <input type="checkbox" data-field="address"> Full Address
+            </label>
+            <label class="d-flex align-items-center gap-2" style="font-size:0.84rem; cursor:pointer;">
+                <input type="checkbox" checked data-field="status"> Status
+            </label>
+            <label class="d-flex align-items-center gap-2" style="font-size:0.84rem; cursor:pointer;">
+                <input type="checkbox" checked data-field="assigned_to"> Assigned To
+            </label>
+            <label class="d-flex align-items-center gap-2" style="font-size:0.84rem; cursor:pointer;">
+                <input type="checkbox" data-field="notes"> Remarks/Notes
+            </label>
+        </div>
+        
+        <div class="mt-4">
+            <label class="lms-label">Preview</label>
+            <textarea id="sharePreview" class="lms-control" rows="6" readonly 
+                      style="font-family:monospace; font-size:0.78rem; background:rgba(0,0,0,0.05); border-color:var(--border); color:var(--text-primary);"></textarea>
+        </div>
+    </div>
+    <div class="inq-modal-footer">
+        <button class="btn-lms btn-lms-ghost" onclick="closeShareModal()">Cancel</button>
+        <button class="btn-lms btn-lms-primary" id="btnCopyShare" onclick="copyShareText()">
+            <i class="bi bi-clipboard2-check"></i> Copy to Clipboard
+        </button>
     </div>
   </div>
 </div>
@@ -3081,6 +3149,149 @@ document.getElementById('searchInput').addEventListener('input', function() {
 });
 
 initKanbanDnD();
+
+// ── Share Logic ──────────────────────────────────────────────
+const shareModal = document.getElementById('shareInqModal');
+let currentShareData = null;
+
+async function openShareInq(id) {
+    const fd = new FormData();
+    fd.append('ajax_action', 'get_inquiry');
+    fd.append('id', id);
+    
+    try {
+        const r = await fetch('', { method:'POST', body:fd });
+        const d = await r.json();
+        currentShareData = d;
+        
+        // Modal is opened
+        shareModal.classList.add('open');
+        updateSharePreview();
+        
+        // Attach listeners to checkboxes
+        const checks = document.querySelectorAll('#shareChoices input');
+        checks.forEach(c => {
+            c.onchange = updateSharePreview;
+        });
+        
+    } catch(e) {
+        showToast('Failed to fetch details', 'err');
+    }
+}
+
+function updateSharePreview() {
+    if(!currentShareData) return;
+    const d = currentShareData;
+    const checks = document.querySelectorAll('#shareChoices input:checked');
+    let text = `📋 *Inquiry Details* \n`;
+    text += `──────────────────\n`;
+    
+    checks.forEach(c => {
+        const field = c.getAttribute('data-field');
+        if(field === 'inquiry_no') text += `🔖 *Inq No:* ${d.inquiry_no}\n`;
+        if(field === 'lead_name') {
+            let name = 'Direct';
+            if(d.lead_type === 'Dealer') name = d.dealer_name;
+            else if(d.lead_type === 'Architect') name = d.architect_name;
+            else if(d.lead_type === 'Customer') name = d.customer_name;
+            else name = d.basic_customer_name || 'Direct';
+            text += `👤 *Lead:* ${name}\n`;
+        }
+        if(field === 'lead_type') text += `🏢 *Type:* ${d.lead_type || 'Direct'}\n`;
+        if(field === 'contact_person') {
+            let cp = d.basic_contact_person;
+            if(!cp) {
+                if(d.lead_type === 'Dealer') cp = d.dealer_contact_person;
+                else if(d.lead_type === 'Architect') cp = d.architect_contact_person;
+                else if(d.lead_type === 'Customer') cp = d.customer_contact_person;
+            }
+            if(cp) text += `📞 *Contact:* ${cp}\n`;
+        }
+        if(field === 'mobile') {
+            let p = d.basic_mobile;
+            if(!p) {
+                if(d.lead_type === 'Dealer') p = d.dealer_phone;
+                else if(d.lead_type === 'Architect') p = d.architect_phone;
+                else if(d.lead_type === 'Customer') p = d.customer_phone;
+            }
+            if(p) text += `📱 *Phone:* ${p}\n`;
+        }
+        if(field === 'email') {
+            let e = d.basic_email;
+            if(!e) {
+                if(d.lead_type === 'Dealer') e = d.dealer_email;
+                else if(d.lead_type === 'Architect') e = d.architect_email;
+                else if(d.lead_type === 'Customer') e = d.customer_email;
+            }
+            if(e) text += `📧 *Email:* ${e}\n`;
+        }
+        if(field === 'address') {
+            let addr = d.basic_address;
+            if(!addr) {
+                if(d.lead_type === 'Dealer') addr = d.dealer_address;
+                else if(d.lead_type === 'Architect') addr = d.architect_address;
+                else if(d.lead_type === 'Customer') addr = d.customer_address;
+            }
+            if(addr) text += `📍 *Addr:* ${addr}\n`;
+        }
+        if(field === 'status') text += `🚥 *Status:* ${d.status}\n`;
+        if(field === 'assigned_to') {
+            if(d.assigned_name) text += `👷 *Assigned:* ${d.assigned_name}\n`;
+        }
+        if(field === 'notes' && d.notes) text += `📝 *Notes:* ${d.notes}\n`;
+    });
+    
+    text += `──────────────────`;
+    document.getElementById('sharePreview').value = text;
+}
+
+function closeShareModal() {
+    shareModal.classList.remove('open');
+    currentShareData = null;
+}
+
+function copyShareText() {
+    const txt = document.getElementById('sharePreview');
+    if (!txt.value.trim()) {
+        showToast('Nothing to copy', 'err');
+        return;
+    }
+    
+    // Copy using Clipboard API if available, else fallback
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(txt.value).then(() => {
+            handleCopySuccess();
+        }).catch(() => {
+            fallbackCopyText(txt);
+        });
+    } else {
+        fallbackCopyText(txt);
+    }
+}
+
+function fallbackCopyText(textArea) {
+    textArea.select();
+    try {
+        document.execCommand('copy');
+        handleCopySuccess();
+    } catch (err) {
+        showToast('Failed to copy', 'err');
+    }
+}
+
+function handleCopySuccess() {
+    const btn = document.getElementById('btnCopyShare');
+    const oldHtml = btn.innerHTML;
+    btn.innerHTML = '<i class="bi bi-check-all"></i> Copied!';
+    btn.classList.add('btn-success');
+    
+    showToast('Details copied to clipboard', 'ok');
+    
+    setTimeout(() => {
+        btn.innerHTML = oldHtml;
+        btn.classList.remove('btn-success');
+    }, 2000);
+}
 
 // ── Toast ─────────────────────────────────────────────────────
 function showToast(msg, type='ok') {
