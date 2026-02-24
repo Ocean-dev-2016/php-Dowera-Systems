@@ -69,6 +69,7 @@ Default headers for JSON requests:
 ### Protected APIs (Bearer token required)
 - `POST login.php` (gets token)
 - `POST logout.php`
+- `GET permissions.php`
 - `GET/POST profile.php`
 - `GET ui_counts.php`
 - `GET/POST notifications.php`
@@ -109,7 +110,11 @@ Default headers for JSON requests:
       "role": "admin",
       "role_name": "Admin",
       "profile_photo": ""
-    }
+    },
+    "permissions": {
+      "dealers": { "view": true, "add": true, "edit": true, "delete": true }
+    },
+    "permissions_flat": ["dealers.view", "dealers.add"]
   }
 }
 ```
@@ -211,6 +216,30 @@ Default headers for JSON requests:
 
 ---
 
+# 2.3 GET `permissions.php`
+
+**Purpose**: Fetch current user-wise permissions (role based). Use this to control UI visibility (show/hide screens, buttons).
+
+**Request**
+- Method: `GET`
+- URL: `{{baseUrl}}permissions.php`
+- Header: `Authorization: Bearer {{token}}`
+
+**Success Response (Example)**
+```json
+{
+  "status": 200,
+  "message": "Data fetched",
+  "data": {
+    "user": { "id": 1, "role_id": 2, "role_name": "Admin" },
+    "permissions": { "dealers": { "view": true } },
+    "permissions_flat": ["dealers.view"]
+  }
+}
+```
+
+---
+
 # 3) Locations API (Public)
 
 ## 3.1 GET `locations.php?action=states&country_id=ID`
@@ -225,7 +254,7 @@ Default headers for JSON requests:
 ```json
 {
   "status": 200,
-  "message": "OK",
+  "message": "Data fetched",
   "data": [
     { "id": 1, "name": "Gujarat" }
   ]

@@ -88,3 +88,44 @@ function apiRequirePermission(PDO $pdo, array $user, string $module, string $act
         apiJson(403, 'Forbidden', new stdClass(), 403);
     }
 }
+
+function apiUserPermissions(PDO $pdo, array $user): array {
+    $roleSlug = (string)($user['role_slug'] ?? '');
+    $roleId = (int)($user['role_id'] ?? 0);
+
+    if ($roleSlug === 'super_admin') {
+        $rows = $pdo->query("SELECT module, permission_key FROM permissions")->fetchAll(PDO::FETCH_ASSOC);
+    } elseif ($roleId > 0) {
+        $stmt = $pdo->prepare("
+            SELECT p.module, p.permission_key
+            FROM role_permissions rp
+            JOIN permissions p ON rp.permission_id = p.id
+            WHERE rp.role_id = ?
+        ");
+        $stmt->execute([$roleId]);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    } else {
+        $rows = [];
+    }
+
+    $map = [];
+    foreach ($rows as $row) {
+        $module = strtolower(trim((string)($row['module'] ?? '')));
+        $key = strtolower(trim((string)($row['permission_key'] ?? '')));
+        if ($module === '' || $key === '') continue;
+        $map[$module][$key] = true;
+    }
+    return $map;
+}
+
+function apiUserPermissionsFlat(array $permMap): array {
+    $flat = [];
+    foreach ($permMap as $module => $keys) {
+        if (!is_array($keys)) continue;
+        foreach ($keys as $key => $v) {
+            if ($v) $flat[] = $module . '.' . $key;
+        }
+    }
+    sort($flat);
+    return $flat;
+}

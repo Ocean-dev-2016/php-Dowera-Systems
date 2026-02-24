@@ -51,9 +51,14 @@ try {
             'profile_photo' => $profilePhoto !== '' ? BASE_URL . 'assets/uploads/profiles/' . $profilePhoto : ''
         ];
 
+        $permMap = apiUserPermissions($pdo, $user);
+        $permFlat = apiUserPermissionsFlat($permMap);
+
         apiJson(200, 'Login successful', [
             'token' => $token,
             'user'  => $userData,
+            'permissions' => $permMap,
+            'permissions_flat' => $permFlat,
         ], 200);
     } else {
         apiJson(401, 'Invalid credentials', new stdClass(), 401);

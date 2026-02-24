@@ -39,7 +39,9 @@ Authenticates a user and returns a session token.
       "role": "super_admin",
       "role_name": "Super Admin",
       "profile_photo": "https://your-domain.com/assets/uploads/profiles/..."
-    }
+    },
+    "permissions": {},
+    "permissions_flat": []
   }
 }
 ```
@@ -111,6 +113,14 @@ Updates the logged-in user's profile.
   }
 }
 ```
+
+---
+
+## 🔑 Permissions
+
+### GET /permissions.php
+Returns user-wise permissions (role based).
+*Requires Authorization Header*
 
 ---
 
