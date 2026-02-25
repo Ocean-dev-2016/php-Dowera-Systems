@@ -1053,8 +1053,10 @@ require_once __DIR__ . '/../includes/header.php';
     display: flex;
     flex-direction: column;
     gap: 0.65rem;
-    overflow: auto;
+    overflow-y: auto;
+    overflow-x: hidden;
     max-height: 68vh;
+    scrollbar-gutter: stable;
 }
 .inq-k-card {
     background: rgba(255,255,255,0.02);
@@ -1088,9 +1090,16 @@ require_once __DIR__ . '/../includes/header.php';
     margin-top: 0.55rem;
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    justify-content: flex-start;
     gap: 0.45rem;
+    flex-wrap: wrap;
 }
+.inq-k-foot .inq-actions {
+    margin-left: auto;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+}
+.inq-k-title { word-break: break-word; }
 
 /* Table */
 .inq-table-wrap { overflow-x: auto; }
@@ -1383,27 +1392,24 @@ require_once __DIR__ . '/../includes/header.php';
 .bulk-count { font-family: 'Poppins', sans-serif; font-weight: 800; color: var(--red-primary); border-right: 1px solid var(--border); padding-right: 1.5rem; font-size: 0.9rem; }
 .bulk-actions { display: flex; gap: 0.75rem; }
 .inq-btn-convert {
+    width: 30px;
     height: 30px;
-    padding: 0 10px;
+    padding: 0;
     border-radius: 7px;
     border: 1px solid rgba(16, 185, 129, 0.3);
     color: #10b981;
     display: inline-flex;
     align-items: center; justify-content: center;
-    gap: 4px;
     cursor: pointer;
-    font-size: 0.78rem;
-    font-weight: 700;
-    transition: all 0.2s;
+    font-size: 0.85rem;
+    transition: all 0.18s;
     background: none;
+    line-height: 1;
     white-space: nowrap;
 }
 .inq-btn-convert:hover {
-    background: #10b981;
-    color: #fff;
+    background: rgba(16, 185, 129, 0.15);
     border-color: #10b981;
-    transform: translateY(-1px);
-    box-shadow: 0 4px 12px rgba(16, 185, 129, 0.25);
 }
 .inq-table .inq-btn-convert { width: 30px; padding: 0; }
 
@@ -1622,8 +1628,8 @@ require_once __DIR__ . '/../includes/header.php';
                     <div class="inq-lead-block">
                         <div class="inq-lead-name"><?= htmlspecialchars($leadContact !== '' ? $leadContact : $leadName) ?></div>
                     <div class="inq-lead-sub"><i class="bi bi-broadcast me-1"></i><?= htmlspecialchars($inq['source_name'] ?? '—') ?></div>
-                    <?php if ($leadContact !== ''): ?>
-                    <div class="inq-lead-sub"><i class="bi bi-person me-1"></i><?= htmlspecialchars($leadName) ?></div>
+                    <?php if ($leadContact !== '' && $leadContact !== $leadName): ?>
+                    <div class="inq-lead-sub"><i class="bi bi-building me-1"></i><?= htmlspecialchars($leadName) ?></div>
                     <?php endif; ?>
                     <?php if ($leadPhone !== ''): ?>
                     <div class="inq-lead-sub"><i class="bi bi-telephone me-1"></i><?= htmlspecialchars($leadPhone) ?></div>
@@ -1782,8 +1788,8 @@ require_once __DIR__ . '/../includes/header.php';
             <div class="inq-lead-block">
                 <div class="inq-lead-name"><?= htmlspecialchars($leadContact !== '' ? $leadContact : $leadName) ?></div>
                 <div class="inq-lead-sub"><i class="bi bi-broadcast me-1"></i><?= htmlspecialchars($inq['source_name'] ?? '—') ?></div>
-                <?php if ($leadContact !== ''): ?>
-                <div class="inq-lead-sub"><i class="bi bi-person me-1"></i><?= htmlspecialchars($leadName) ?></div>
+                <?php if ($leadContact !== '' && $leadContact !== $leadName): ?>
+                <div class="inq-lead-sub"><i class="bi bi-building me-1"></i><?= htmlspecialchars($leadName) ?></div>
                 <?php endif; ?>
                 <?php if ($leadPhone !== ''): ?>
                 <div class="inq-lead-sub"><i class="bi bi-telephone me-1"></i><?= htmlspecialchars($leadPhone) ?></div>
@@ -1829,7 +1835,7 @@ require_once __DIR__ . '/../includes/header.php';
             <div class="inq-card-actions">
                 <?php if ($canEdit): ?>
                 <button class="inq-btn-convert" title="Convert to Master" onclick="openConvertModal(<?= (int)$inq['id'] ?>)">
-                    <i class="bi bi-person-plus-fill"></i> Convert
+                    <i class="bi bi-person-plus-fill"></i>
                 </button>
                 <?php endif; ?>
                 <?php if ($canFollowups): ?>
@@ -1890,6 +1896,15 @@ require_once __DIR__ . '/../includes/header.php';
                         'Customer'  => $inq['customer_name']  ?? '—',
                         default     => ($inq['basic_customer_name'] ?? '—')
                     };
+                    $leadContactMaster = match($leadType) {
+                        'Dealer'    => $inq['dealer_contact_person']    ?? '',
+                        'Architect' => $inq['architect_contact_person'] ?? '',
+                        'Customer'  => $inq['customer_contact_person']  ?? '',
+                        default     => ($inq['basic_contact_person'] ?? '')
+                    };
+                    $leadContact = trim((string)($inq['basic_contact_person'] ?? '')) !== ''
+                        ? (string)$inq['basic_contact_person']
+                        : $leadContactMaster;
                     $typeClass = match($leadType) {
                         'Dealer'    => 'lt-dealer',
                         'Architect' => 'lt-architect',
@@ -1903,7 +1918,10 @@ require_once __DIR__ . '/../includes/header.php';
                      data-id="<?= (int)$inq['id'] ?>"
                      data-status="<?= htmlspecialchars($statusName) ?>"
                      <?= $canEdit ? 'draggable="true"' : '' ?>>
-                    <div class="inq-k-title"><?= htmlspecialchars($leadName) ?></div>
+                    <div class="inq-k-title"><?= htmlspecialchars($leadContact !== '' ? $leadContact : $leadName) ?></div>
+                    <?php if ($leadContact !== '' && $leadContact !== $leadName): ?>
+                        <div class="inq-k-sub"><i class="bi bi-building me-1"></i><?= htmlspecialchars($leadName) ?></div>
+                    <?php endif; ?>
                     <div class="inq-k-sub"><?= htmlspecialchars($displayInquiryNo) ?></div>
                     <div class="inq-k-sub"><?= date('d M Y', strtotime((string)$inq['inquiry_date'])) ?></div>
                     <div class="inq-k-foot">
@@ -1923,7 +1941,7 @@ require_once __DIR__ . '/../includes/header.php';
                         <div class="inq-actions">
                             <?php if ($canEdit): ?>
                             <button class="inq-btn-convert" title="Convert to Master" onclick="openConvertModal(<?= (int)$inq['id'] ?>)">
-                                <i class="bi bi-person-plus-fill"></i> Convert
+                                <i class="bi bi-person-plus-fill"></i>
                             </button>
                             <?php endif; ?>
                             <?php if ($canFollowups): ?>
