@@ -81,9 +81,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         apiJson(200, 'Profile updated successfully', [
             'user' => [
-                'name' => (string)$name,
-                'email' => (string)$email,
-                'phone' => (string)$phone,
+                'id'            => (int)$user['id'],
+                'username'      => (string)($user['username'] ?? ''),
+                'name'          => (string)$name,
+                'email'         => (string)$email,
+                'phone'         => (string)$phone,
+                'role'          => (string)($user['role_slug'] ?? ''),
+                'role_name'     => (string)($user['role_name'] ?? ''),
                 'profile_photo' => $profilePhoto ? BASE_URL . 'assets/uploads/profiles/' . $profilePhoto : ''
             ]
         ], 200);

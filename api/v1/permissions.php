@@ -13,8 +13,7 @@ apiRequireMethod('GET');
 $user = validateApiToken($pdo);
 
 try {
-    $permMap = apiUserPermissions($pdo, $user);
-    $flat = apiUserPermissionsFlat($permMap);
+    $permissions = apiUserPermissionsStructured($pdo, $user);
 
     apiJson(200, 'Data fetched', [
         'user' => [
@@ -22,8 +21,7 @@ try {
             'role_id' => (int)($user['role_id'] ?? 0),
             'role_name' => (string)($user['role_name'] ?? ''),
         ],
-        'permissions' => $permMap,
-        'permissions_flat' => $flat,
+        'permissions' => $permissions
     ], 200);
 } catch (Throwable $e) {
     apiJson(500, 'Internal Server Error', new stdClass(), 500);

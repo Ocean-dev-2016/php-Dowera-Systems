@@ -53,9 +53,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             requirePermission('countries', 'add');
             try {
-                $stmt = $pdo->prepare("INSERT INTO countries (country_name, is_active, created_by) VALUES (?, 1, ?)");
-                $stmt->execute([sanitize($name), (int)($_SESSION['user_id'] ?? 0)]);
-                setFlash('ok', 'Country added');
+                // Check if already exists (active or inactive)
+                $check = $pdo->prepare("SELECT id, is_active FROM countries WHERE country_name = ?");
+                $check->execute([sanitize($name)]);
+                $existing = $check->fetch(PDO::FETCH_ASSOC);
+
+                if ($existing) {
+                    if ($existing['is_active'] == 0) {
+                        // Reactivate inactive country
+                        $stmt = $pdo->prepare("UPDATE countries SET is_active=1 WHERE id=?");
+                        $stmt->execute([$existing['id']]);
+                        setFlash('ok', 'Country reactivated');
+                    } else {
+                        setFlash('err', 'Country already exists');
+                    }
+                } else {
+                    $stmt = $pdo->prepare("INSERT INTO countries (country_name, is_active, created_by) VALUES (?, 1, ?)");
+                    $stmt->execute([sanitize($name), (int)($_SESSION['user_id'] ?? 0)]);
+                    setFlash('ok', 'Country added');
+                }
             } catch (PDOException $e) {
                 if (dbIsDuplicateKey($e)) {
                     setFlash('err', 'Country already exists');
@@ -87,7 +103,7 @@ if ($editId > 0 && $canEdit) {
     $editRow = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
 }
 
-$rows = $pdo->query("SELECT * FROM countries ORDER BY is_active DESC, country_name")->fetchAll(PDO::FETCH_ASSOC);
+$rows = $pdo->query("SELECT * FROM countries WHERE is_active=1 ORDER BY country_name")->fetchAll(PDO::FETCH_ASSOC);
 
 require_once __DIR__ . '/../includes/header.php';
 ?>

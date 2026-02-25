@@ -92,9 +92,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             requirePermission('cities', 'add');
             try {
-                $stmt = $pdo->prepare("INSERT INTO cities (state_id, city_name, is_active, created_by) VALUES (?, ?, 1, ?)");
-                $stmt->execute([$stateId, sanitize($name), (int)($_SESSION['user_id'] ?? 0)]);
-                setFlash('ok', 'City added');
+                // Check if already exists (active or inactive)
+                $check = $pdo->prepare("SELECT id, is_active FROM cities WHERE state_id = ? AND city_name = ?");
+                $check->execute([$stateId, sanitize($name)]);
+                $existing = $check->fetch(PDO::FETCH_ASSOC);
+
+                if ($existing) {
+                    if ($existing['is_active'] == 0) {
+                        // Reactivate inactive city
+                        $stmt = $pdo->prepare("UPDATE cities SET is_active=1 WHERE id=?");
+                        $stmt->execute([$existing['id']]);
+                        setFlash('ok', 'City reactivated');
+                    } else {
+                        setFlash('err', 'City already exists in selected state');
+                    }
+                } else {
+                    $stmt = $pdo->prepare("INSERT INTO cities (state_id, city_name, is_active, created_by) VALUES (?, ?, 1, ?)");
+                    $stmt->execute([$stateId, sanitize($name), (int)($_SESSION['user_id'] ?? 0)]);
+                    setFlash('ok', 'City added');
+                }
             } catch (PDOException $e) {
                 if (dbIsDuplicateKey($e)) {
                     setFlash('err', 'City already exists in selected state');
@@ -131,7 +147,8 @@ $rows = $pdo->query("
     FROM cities ci
     JOIN states s ON ci.state_id = s.id
     JOIN countries c ON s.country_id = c.id
-    ORDER BY ci.is_active DESC, c.country_name, s.state_name, ci.city_name
+    WHERE ci.is_active=1
+    ORDER BY c.country_name, s.state_name, ci.city_name
 ")->fetchAll(PDO::FETCH_ASSOC);
 
 require_once __DIR__ . '/../includes/header.php';

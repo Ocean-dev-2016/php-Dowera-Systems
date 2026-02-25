@@ -148,13 +148,13 @@ include '../includes/header.php';
                                     <span class="text-primary fw-bold" style="font-size: 0.8rem;"><?= strtoupper(substr($u['name'], 0, 1)) ?></span>
                                 <?php endif; ?>
                             </div>
-                            <span class="fw-bold"><?php echo htmlspecialchars($u['name']); ?></span>
+                            <span class="fw-bold"><?php echo ucwords(htmlspecialchars($u['name'])); ?></span>
                         </div>
                     </td>
-                    <td><?php echo htmlspecialchars($u['username']); ?></td>
+                    <td class="small text-muted">@<?php echo htmlspecialchars($u['username']); ?></td>
                     <td>
-                        <span class="badge bg-secondary">
-                            <?php echo htmlspecialchars($u['role_name']); ?>
+                        <span class="badge bg-secondary opacity-75 fw-medium">
+                            <?php echo ucwords(htmlspecialchars($u['role_name'])); ?>
                         </span>
                     </td>
                     <td>

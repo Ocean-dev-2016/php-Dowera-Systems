@@ -160,3 +160,51 @@ function apiUserPermissionsFlat(array $permMap): array {
     sort($flat);
     return $flat;
 }
+
+/**
+ * Returns permissions as an array of objects:
+ * [ { "module_name": "architects", "view": true, "add": true, "edit": true, "delete": true, "assign": false }, ... ]
+ */
+function apiUserPermissionsStructured(PDO $pdo, array $user): array {
+    $roleSlug = (string)($user['role_slug'] ?? '');
+    $roleId = (int)($user['role_id'] ?? 0);
+
+    // 1. Get all available modules and permission keys from master table
+    $allPerms = $pdo->query("SELECT module, permission_key FROM permissions ORDER BY module, CASE permission_key WHEN 'view' THEN 1 WHEN 'add' THEN 2 WHEN 'edit' THEN 3 WHEN 'delete' THEN 4 ELSE 5 END")->fetchAll(PDO::FETCH_ASSOC);
+
+    // 2. Identify all possible modules and ensure standard keys are present
+    $structure = [];
+    $standardKeys = ['view', 'add', 'edit', 'delete', 'assign'];
+
+    foreach ($allPerms as $p) {
+        $mod = strtolower(trim($p['module']));
+        $key = strtolower(trim($p['permission_key']));
+        if ($mod === '') continue;
+
+        // Ensure module exists in structure
+        if (!isset($structure[$mod])) {
+            foreach ($standardKeys as $sk) {
+                $structure[$mod][$sk] = false;
+            }
+        }
+
+        if ($key !== '') {
+            $structure[$mod][$key] = false;
+        }
+    }
+
+    // 3. Fetch user's actual permissions
+    $userMap = apiUserPermissions($pdo, $user);
+
+    // 4. Fill the structure
+    $result = [];
+    foreach ($structure as $moduleName => $keys) {
+        $moduleObj = ['module_name' => $moduleName];
+        foreach ($keys as $key => $val) {
+            $moduleObj[$key] = isset($userMap[$moduleName][$key]) ? (bool)$userMap[$moduleName][$key] : false;
+        }
+        $result[] = $moduleObj;
+    }
+
+    return $result;
+}
