@@ -147,13 +147,22 @@ include '../includes/header.php';
                             <input type="file" name="profile_photo" id="profile_photo" class="d-none" accept="image/*" onchange="previewImage(this)">
                         </div>
                         <h5 class="mt-3 mb-1 fw-bold"><?= htmlspecialchars($user['name']) ?></h5>
+                        <p class="text-primary small mb-1 fw-medium">@<?= htmlspecialchars($user['username']) ?></p>
                         <p class="text-muted small mb-0"><?= htmlspecialchars($_SESSION['role_name'] ?? 'User') ?></p>
                     </div>
 
                     <div class="row g-4">
-                        <div class="col-12">
+                        <div class="col-md-6">
+                            <label class="form-label small text-uppercase fw-bold text-muted tracking-wide mb-2">Username (Login ID)</label>
+                            <div class="input-group">
+                                <span class="input-group-text bg-light border-0"><i class="bi bi-shield-lock text-primary"></i></span>
+                                <input type="text" class="form-control bg-light border-0" value="<?= htmlspecialchars($user['username'] ?? '') ?>" readonly disabled>
+                            </div>
+                        </div>
+
+                        <div class="col-md-6">
                             <label class="form-label small text-uppercase fw-bold text-muted tracking-wide mb-2">Full Name</label>
-                            <div class="input-group input-group-lg">
+                            <div class="input-group">
                                 <span class="input-group-text bg-light border-0"><i class="bi bi-person text-primary"></i></span>
                                 <input type="text" name="name" class="form-control bg-light border-0" value="<?= htmlspecialchars($user['name'] ?? '') ?>" required>
                             </div>

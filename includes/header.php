@@ -266,8 +266,8 @@ $activeNav = $activeNav ?? '';
             <?php endif; ?>
         </div>
         <div class="user-info">
-            <div class="user-name"><?= htmlspecialchars($currentUser['name']) ?></div>
-            <div class="user-role"><?= htmlspecialchars($currentUser['role_name']) ?></div>
+            <div class="user-name fw-bold" style="font-size: 0.85rem;"><?= ucwords(htmlspecialchars($currentUser['name'])) ?></div>
+            <div class="user-role opacity-50" style="font-size: 0.7rem;">@<?= htmlspecialchars($currentUser['username']) ?> • <?= ucwords(htmlspecialchars($currentUser['role_name'])) ?></div>
         </div>
         <a href="<?= BASE_URL ?>logout.php" title="Logout" style="color:rgba(255,255,255,0.3); font-size:1rem; transition:color 0.2s;" onmouseover="this.style.color='#CC0000'" onmouseout="this.style.color='rgba(255,255,255,0.3)'">
             <i class="bi bi-box-arrow-right"></i>
@@ -341,8 +341,9 @@ $activeNav = $activeNav ?? '';
                             <?php endif; ?>
                         </div>
                         <div>
-                            <div class="sd-uname"><?= htmlspecialchars($currentUser['name']) ?></div>
-                            <div class="sd-urole"><?= htmlspecialchars($currentUser['role_name']) ?></div>
+                            <div class="sd-uname fw-bold"><?= ucwords(htmlspecialchars($currentUser['name'])) ?></div>
+                            <div class="sd-uinfo small opacity-50">@<?= htmlspecialchars($currentUser['username']) ?></div>
+                            <div class="sd-urole small" style="color: var(--text-primary); opacity: 0.6;"><?= ucwords(htmlspecialchars($currentUser['role_name'])) ?></div>
                         </div>
                     </div>
                     <div class="sd-divider"></div>

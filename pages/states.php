@@ -73,9 +73,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             requirePermission('states', 'add');
             try {
-                $stmt = $pdo->prepare("INSERT INTO states (country_id, state_name, is_active, created_by) VALUES (?, ?, 1, ?)");
-                $stmt->execute([$countryId, sanitize($name), (int)($_SESSION['user_id'] ?? 0)]);
-                setFlash('ok', 'State added');
+                // Check if already exists (active or inactive)
+                $check = $pdo->prepare("SELECT id, is_active FROM states WHERE country_id = ? AND state_name = ?");
+                $check->execute([$countryId, sanitize($name)]);
+                $existing = $check->fetch(PDO::FETCH_ASSOC);
+
+                if ($existing) {
+                    if ($existing['is_active'] == 0) {
+                        // Reactivate inactive state
+                        $stmt = $pdo->prepare("UPDATE states SET is_active=1 WHERE id=?");
+                        $stmt->execute([$existing['id']]);
+                        setFlash('ok', 'State reactivated');
+                    } else {
+                        setFlash('err', 'State already exists in selected country');
+                    }
+                } else {
+                    $stmt = $pdo->prepare("INSERT INTO states (country_id, state_name, is_active, created_by) VALUES (?, ?, 1, ?)");
+                    $stmt->execute([$countryId, sanitize($name), (int)($_SESSION['user_id'] ?? 0)]);
+                    setFlash('ok', 'State added');
+                }
             } catch (PDOException $e) {
                 if (dbIsDuplicateKey($e)) {
                     setFlash('err', 'State already exists in selected country');
@@ -111,7 +127,8 @@ $rows = $pdo->query("
     SELECT s.*, c.country_name
     FROM states s
     JOIN countries c ON s.country_id = c.id
-    ORDER BY s.is_active DESC, c.country_name, s.state_name
+    WHERE s.is_active=1
+    ORDER BY c.country_name, s.state_name
 ")->fetchAll(PDO::FETCH_ASSOC);
 
 require_once __DIR__ . '/../includes/header.php';

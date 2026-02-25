@@ -46,6 +46,8 @@ try {
             'id'            => (int)$user['id'],
             'username'      => (string)($user['username'] ?? ''),
             'name'          => (string)($user['name'] ?? ''),
+            'email'         => (string)($user['email'] ?? ''),
+            'phone'         => (string)($user['phone'] ?? ''),
             'role'          => (string)($user['role_slug'] ?? ''),
             'role_name'     => (string)($user['role_name'] ?? ''),
             'profile_photo' => $profilePhoto !== '' ? BASE_URL . 'assets/uploads/profiles/' . $profilePhoto : ''
