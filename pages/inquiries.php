@@ -228,7 +228,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_action'])) {
         }
         $id         = (int)($_POST['inq_id'] ?? 0);
         $lead_type  = trim((string)($_POST['lead_type'] ?? ''));
-        $lead_type  = ($lead_type !== '') ? $lead_type : null;
+        if ($lead_type === '') {
+            echo json_encode(['ok'=>false,'msg'=>'Lead Type is required']);
+            exit;
+        }
         $dealer_id  = (int)($_POST['dealer_id']   ?? 0) ?: null;
         $arch_id    = (int)($_POST['architect_id'] ?? 0) ?: null;
         $cust_id    = (int)($_POST['customer_id']  ?? 0) ?: null;
@@ -252,8 +255,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_action'])) {
         $basic_pincode        = trim((string)($_POST['basic_pincode'] ?? ''));
         $currentUserId        = (int)($_SESSION['user_id'] ?? 0);
 
-        if ($lead_type === null) {
-            // "Direct" inquiry: Lead Type not selected, store basic details instead.
+        if (!$source_id) {
+            echo json_encode(['ok'=>false,'msg'=>'Inquiry Source is required']);
+            exit;
+        }
+
+        if ($lead_type === 'Other') {
+            // "Other" inquiry: store basic details (no master selected)
             if ($basic_customer_name === '') {
                 echo json_encode(['ok'=>false,'msg'=>'Customer Name is required']);
                 exit;
@@ -1612,10 +1620,10 @@ require_once __DIR__ . '/../includes/header.php';
                 <td><span class="inq-no"><?= htmlspecialchars($displayInquiryNo) ?></span></td>
                 <td>
                     <div class="inq-lead-block">
-                        <div class="inq-lead-name"><?= htmlspecialchars($leadName) ?></div>
+                        <div class="inq-lead-name"><?= htmlspecialchars($leadContact !== '' ? $leadContact : $leadName) ?></div>
                     <div class="inq-lead-sub"><i class="bi bi-broadcast me-1"></i><?= htmlspecialchars($inq['source_name'] ?? '—') ?></div>
                     <?php if ($leadContact !== ''): ?>
-                    <div class="inq-lead-sub"><i class="bi bi-person me-1"></i><?= htmlspecialchars($leadContact) ?></div>
+                    <div class="inq-lead-sub"><i class="bi bi-person me-1"></i><?= htmlspecialchars($leadName) ?></div>
                     <?php endif; ?>
                     <?php if ($leadPhone !== ''): ?>
                     <div class="inq-lead-sub"><i class="bi bi-telephone me-1"></i><?= htmlspecialchars($leadPhone) ?></div>
@@ -1772,10 +1780,10 @@ require_once __DIR__ . '/../includes/header.php';
                 <span class="<?= $typeClass ?>"><?= htmlspecialchars($typeLabel) ?></span>
             </div>
             <div class="inq-lead-block">
-                <div class="inq-lead-name"><?= htmlspecialchars($leadName) ?></div>
+                <div class="inq-lead-name"><?= htmlspecialchars($leadContact !== '' ? $leadContact : $leadName) ?></div>
                 <div class="inq-lead-sub"><i class="bi bi-broadcast me-1"></i><?= htmlspecialchars($inq['source_name'] ?? '—') ?></div>
                 <?php if ($leadContact !== ''): ?>
-                <div class="inq-lead-sub"><i class="bi bi-person me-1"></i><?= htmlspecialchars($leadContact) ?></div>
+                <div class="inq-lead-sub"><i class="bi bi-person me-1"></i><?= htmlspecialchars($leadName) ?></div>
                 <?php endif; ?>
                 <?php if ($leadPhone !== ''): ?>
                 <div class="inq-lead-sub"><i class="bi bi-telephone me-1"></i><?= htmlspecialchars($leadPhone) ?></div>
@@ -1970,15 +1978,16 @@ require_once __DIR__ . '/../includes/header.php';
         <div class="form-section-title"><i class="bi bi-person-lines-fill"></i> Lead Information</div>
         <div class="form-grid-2">
             <div>
-                <label class="lms-label">Lead Type</label>
-                <select class="lms-control" id="lead_type" name="lead_type" onchange="toggleLeadFields()">
+                <label class="lms-label">Lead Type <span class="required">*</span></label>
+                <select class="lms-control" id="lead_type" name="lead_type" onchange="toggleLeadFields()" required>
                     <option value="">— Select Type —</option>
                     <option value="Dealer">Dealer</option>
                     <option value="Architect">Architect</option>
                     <option value="Customer">Customer</option>
+                    <option value="Other">Other</option>
                 </select>
             </div>
-            <!-- Direct Inquiry (no Lead Type selected) -->
+            <!-- Other Lead (basic fields) -->
             <div id="field_basic" class="lead-basic-row" style="display:none;">
                 <div class="form-grid-2">
                     <div>
@@ -2288,8 +2297,8 @@ require_once __DIR__ . '/../includes/header.php';
         </div>
         <div class="form-grid-2" style="margin-top:1rem;">
             <div>
-                <label class="lms-label">Inquiry Source</label>
-                <select class="lms-control" name="source_id">
+                <label class="lms-label">Inquiry Source <span class="required">*</span></label>
+                <select class="lms-control" name="source_id" id="source_id" required>
                     <option value="">— Select Source —</option>
                     <?php foreach ($sources as $s): ?>
                     <option value="<?= $s['id'] ?>"><?= htmlspecialchars($s['source_name']) ?></option>
@@ -2761,10 +2770,20 @@ function showLeadAddress(kind) {
 function toggleLeadFields() {
     const type = document.getElementById('lead_type').value;
     const basic = document.getElementById('field_basic');
-    if (basic) basic.style.display = type ? 'none' : '';
+    if (basic) basic.style.display = type === 'Other' ? '' : 'none';
     document.getElementById('field_dealer').style.display    = type === 'Dealer'    ? '' : 'none';
     document.getElementById('field_architect').style.display = type === 'Architect' ? '' : 'none';
     document.getElementById('field_customer').style.display  = type === 'Customer'  ? '' : 'none';
+
+    // Basic fields required only for "Other"
+    const nm = document.getElementById('basic_customer_name');
+    const mb = document.getElementById('basic_mobile');
+    if (nm) { nm.required = (type === 'Other'); }
+    if (mb) { mb.required = (type === 'Other'); }
+
+    // Prevent filling other fields until Lead Type is selected.
+    const saveBtn = document.getElementById('btnSaveInq');
+    if (saveBtn) saveBtn.disabled = (type === '');
     // Reset to "select" view when switching lead type for less confusion.
     if (type !== 'Dealer') {
         setLeadMode('dealer', 'select');
@@ -2785,6 +2804,31 @@ function toggleLeadFields() {
 }
 toggleLeadFields();
 
+// Block interaction with other fields until Lead Type is selected.
+(function setupLeadTypeGuard() {
+    const leadTypeEl = document.getElementById('lead_type');
+    if (!form || !leadTypeEl) return;
+    let lastToastAt = 0;
+    function guard(e) {
+        if (leadTypeEl.value) return;
+        const t = e && e.target ? e.target : null;
+        if (!t) return;
+        if (t === leadTypeEl || t.id === 'lead_type') return;
+        const tag = (t.tagName || '').toUpperCase();
+        if (tag !== 'INPUT' && tag !== 'SELECT' && tag !== 'TEXTAREA') return;
+        const now = Date.now();
+        if (now - lastToastAt > 900) {
+            showToast('Please select Lead Type first', 'err');
+            lastToastAt = now;
+        }
+        try { t.blur(); } catch (e2) {}
+        e.preventDefault();
+        e.stopPropagation();
+    }
+    form.addEventListener('focusin', guard, true);
+    form.addEventListener('mousedown', guard, true);
+})();
+
 // Sync contact-person and address display when changing the selected lead.
 ['dealer', 'architect', 'customer'].forEach(function (k) {
     const sel = document.getElementById(k + '_id');
@@ -2802,9 +2846,9 @@ function openEdit(id) {
             if (!d) return;
             form.reset();
             document.getElementById('inq_id').value              = d.id;
-            document.getElementById('lead_type').value           = d.lead_type     || '';
+            document.getElementById('lead_type').value           = d.lead_type     || 'Other';
             document.getElementById('inquiry_date').value        = d.inquiry_date  || '';
-            // Direct inquiry fields (when Lead Type is empty)
+            // Basic fields (used for "Other")
             if (document.getElementById('basic_customer_name'))  document.getElementById('basic_customer_name').value  = d.basic_customer_name  || '';
             if (document.getElementById('basic_contact_person')) document.getElementById('basic_contact_person').value = d.basic_contact_person || '';
             if (document.getElementById('basic_mobile'))         document.getElementById('basic_mobile').value         = d.basic_mobile         || '';
@@ -2873,7 +2917,10 @@ function saveInquiry() {
     const btn = document.getElementById('btnSaveInq');
     btn.disabled = true;
     const type = document.getElementById('lead_type') ? document.getElementById('lead_type').value : '';
-    if (!type) {
+    if (!type) { btn.disabled = false; showToast('Lead Type is required', 'err'); return; }
+    const src = document.getElementById('source_id') ? document.getElementById('source_id').value : '';
+    if (!src) { btn.disabled = false; showToast('Inquiry Source is required', 'err'); return; }
+    if (type === 'Other') {
         const nm = document.getElementById('basic_customer_name') ? document.getElementById('basic_customer_name').value.trim() : '';
         const mb = document.getElementById('basic_mobile') ? document.getElementById('basic_mobile').value.trim() : '';
         if (!nm) { btn.disabled = false; showToast('Customer Name is required', 'err'); return; }
