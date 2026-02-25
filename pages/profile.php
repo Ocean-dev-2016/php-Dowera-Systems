@@ -47,6 +47,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (in_array($fileExtension, $allowedExtensions)) {
                 $newFileName = 'profile_' . $userId . '_' . time() . '.' . $fileExtension;
                 $uploadFileDir = dirname(__DIR__) . '/assets/uploads/profiles/';
+                if (!is_dir($uploadFileDir)) {
+                    mkdir($uploadFileDir, 0777, true);
+                }
+                
+                // Add index.html to prevent directory listing if folder was just created
+                if (!file_exists($uploadFileDir . 'index.html')) {
+                    file_put_contents($uploadFileDir . 'index.html', '');
+                }
+
                 $destPath = $uploadFileDir . $newFileName;
 
                 if (move_uploaded_file($fileTmpPath, $destPath)) {

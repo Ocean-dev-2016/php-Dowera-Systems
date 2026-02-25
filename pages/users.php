@@ -56,6 +56,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['action'])) {
                     $newFileName = 'profile_' . time() . '_' . rand(1000,9999) . '.' . $fileExtension;
                     $uploadFileDir = dirname(__DIR__) . '/assets/uploads/profiles/';
                     if (!is_dir($uploadFileDir)) mkdir($uploadFileDir, 0777, true);
+                    if (!file_exists($uploadFileDir . 'index.html')) file_put_contents($uploadFileDir . 'index.html', '');
                     $destPath = $uploadFileDir . $newFileName;
 
                     if (move_uploaded_file($fileTmpPath, $destPath)) {

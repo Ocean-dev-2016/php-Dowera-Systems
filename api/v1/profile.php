@@ -49,6 +49,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (in_array($fileExtension, $allowed)) {
                 $newFileName = 'profile_' . $user['id'] . '_' . time() . '.' . $fileExtension;
                 $uploadDir = __DIR__ . '/../../assets/uploads/profiles/';
+                if (!is_dir($uploadDir)) {
+                    mkdir($uploadDir, 0777, true);
+                }
+                if (!file_exists($uploadDir . 'index.html')) {
+                    file_put_contents($uploadDir . 'index.html', '');
+                }
                 
                 if (move_uploaded_file($_FILES['profile_photo']['tmp_name'], $uploadDir . $newFileName)) {
                     // Delete old photo
