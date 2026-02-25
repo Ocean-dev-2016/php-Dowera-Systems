@@ -65,9 +65,9 @@ Default headers for JSON requests:
 
 ### Public APIs
 - `GET locations.php`
+- `POST login.php` (gets token)
 
 ### Protected APIs (Bearer token required)
-- `POST login.php` (gets token)
 - `POST logout.php`
 - `GET permissions.php`
 - `GET/POST profile.php`
@@ -76,6 +76,18 @@ Default headers for JSON requests:
 - `GET/POST dealers.php`
 - `GET/POST architects.php`
 - `GET/POST customers.php`
+- `GET dealer_list.php`
+- `POST add_dealer.php`
+- `POST update_dealer.php`
+- `POST delete_dealer.php`
+- `GET architect_list.php`
+- `POST add_architect.php`
+- `POST update_architect.php`
+- `POST delete_architect.php`
+- `GET customer_list.php`
+- `POST add_customer.php`
+- `POST update_customer.php`
+- `POST delete_customer.php`
 
 ---
 
@@ -110,14 +122,12 @@ Default headers for JSON requests:
       "role": "admin",
       "role_name": "Admin",
       "profile_photo": ""
-    },
-    "permissions": {
-      "dealers": { "view": true, "add": true, "edit": true, "delete": true }
-    },
-    "permissions_flat": ["dealers.view", "dealers.add"]
+    }
   }
 }
 ```
+
+After login, call `GET permissions.php` (with Bearer token) to fetch role-based permissions.
 
 **Failure Response (Example)**
 ```json
@@ -391,6 +401,10 @@ Default headers for JSON requests:
 
 **Purpose**: Dealer master CRUD for mobile app.
 
+You can use either:
+- **Single endpoint style**: `dealers.php` with `"action"` in JSON (`list/get/create/update/delete`)
+- **Separate endpoint style**: `dealer_list.php`, `add_dealer.php`, `update_dealer.php`, `delete_dealer.php` (no `"action"` required)
+
 ## 6.1 GET `dealers.php?action=list`
 
 **Request**
@@ -481,10 +495,12 @@ Default headers for JSON requests:
 - Method: `POST`
 - URL: `{{baseUrl}}dealers.php?id=10`
 - Header: `Authorization: Bearer {{token}}`
+- Note: Send only the fields you want to change (missing fields are not cleared)
 - Body (raw JSON):
 ```json
 {
   "action": "update",
+  "id": 10,
   "dealer_name": "ABC Dealer Updated",
   "is_active": 1
 }
@@ -503,7 +519,7 @@ Default headers for JSON requests:
 - Header: `Authorization: Bearer {{token}}`
 - Body (raw JSON):
 ```json
-{ "action": "delete" }
+{ "action": "delete", "id": 10 }
 ```
 
 **Success Response (Example)**

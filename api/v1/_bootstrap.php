@@ -54,6 +54,37 @@ function apiBearerToken(): ?string {
     return null;
 }
 
+/**
+ * Read raw request body once (php://input is not reliably re-readable).
+ */
+function apiRawBody(): string {
+    static $raw = null;
+    if ($raw === null) {
+        $raw = (string)file_get_contents('php://input');
+    }
+    return $raw;
+}
+
+/**
+ * Decode request JSON body (array only).
+ */
+function apiJsonBody(): ?array {
+    $raw = apiRawBody();
+    if ($raw === '') return null;
+    $data = json_decode($raw, true);
+    return is_array($data) ? $data : null;
+}
+
+/**
+ * Unified request input for POST APIs.
+ * - If JSON body is present, returns decoded JSON array
+ * - Else returns $_POST
+ */
+function apiRequestData(): array {
+    $json = apiJsonBody();
+    return is_array($json) ? $json : $_POST;
+}
+
 function apiCan(PDO $pdo, array $user, string $module, string $action): bool {
     $roleSlug = (string)($user['role_slug'] ?? '');
     if ($roleSlug === 'super_admin') return true;

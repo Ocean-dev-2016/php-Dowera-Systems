@@ -21,8 +21,7 @@ $user = validateApiToken($pdo);
 apiRequirePermission($pdo, $user, 'architects', 'view');
 
 function architectsInput(): array {
-    $data = json_decode(file_get_contents('php://input'), true);
-    return is_array($data) ? $data : $_POST;
+    return apiRequestData();
 }
 
 function architectsResolveLocation(PDO $pdo, int $countryId, int $stateId, int $cityId): array {
@@ -75,7 +74,7 @@ function architectsRow(array $r): array {
     ];
 }
 
-$action = (string)($_POST['action'] ?? $_GET['action'] ?? 'list');
+$action = (string)((architectsInput()['action'] ?? null) ?? ($_GET['action'] ?? 'list'));
 $roleSlug = (string)($user['role_slug'] ?? '');
 $userId = (int)($user['id'] ?? 0);
 
@@ -208,62 +207,123 @@ try {
     if ($action === 'update') {
         apiRequirePermission($pdo, $user, 'architects', 'edit');
 
-        $id = (int)($_POST['id'] ?? $_GET['id'] ?? 0);
-        if ($id <= 0) apiJson(400, 'Invalid id', new stdClass(), 400);
-
         $in = architectsInput();
-        $architectName = sanitize((string)($in['architect_name'] ?? ''));
-        if ($architectName === '') apiJson(400, 'Architect name is required', new stdClass(), 400);
+        $id = (int)($in['id'] ?? ($_POST['id'] ?? $_GET['id'] ?? 0));
+        if ($id <= 0) apiJson(400, 'Invalid id', new stdClass(), 400);
+        $set = [];
+        $params = [];
 
-        $architectCodeRaw = trim((string)($in['architect_code'] ?? ''));
-        $countryId = (int)($in['country_id'] ?? 0);
-        $stateId = (int)($in['state_id'] ?? 0);
-        $cityId = (int)($in['city_id'] ?? 0);
-        [$countryName, $stateName, $cityName] = architectsResolveLocation($pdo, $countryId, $stateId, $cityId);
+        if (array_key_exists('architect_code', $in)) {
+            $architectCodeRaw = trim((string)$in['architect_code']);
+            $set[] = "architect_code=?";
+            $params[] = $architectCodeRaw === '' ? null : sanitize($architectCodeRaw);
+        }
+        if (array_key_exists('architect_name', $in)) {
+            $architectName = sanitize((string)$in['architect_name']);
+            if ($architectName === '') apiJson(400, 'Architect name is required', new stdClass(), 400);
+            $set[] = "architect_name=?";
+            $params[] = $architectName;
+        }
+        if (array_key_exists('firm_name', $in)) {
+            $set[] = "firm_name=?";
+            $params[] = sanitize((string)$in['firm_name']);
+        }
+        if (array_key_exists('contact_person', $in)) {
+            $set[] = "contact_person=?";
+            $params[] = sanitize((string)$in['contact_person']);
+        }
+        if (array_key_exists('phone', $in)) {
+            $set[] = "phone=?";
+            $params[] = sanitize((string)$in['phone']);
+        }
+        if (array_key_exists('alternate_phone', $in)) {
+            $set[] = "alternate_phone=?";
+            $params[] = sanitize((string)$in['alternate_phone']);
+        }
+        if (array_key_exists('email', $in)) {
+            $set[] = "email=?";
+            $params[] = sanitize((string)$in['email']);
+        }
+        if (array_key_exists('address', $in)) {
+            $set[] = "address=?";
+            $params[] = sanitize((string)$in['address']);
+        }
+        if (array_key_exists('pincode', $in)) {
+            $set[] = "pincode=?";
+            $params[] = sanitize((string)$in['pincode']);
+        }
+        if (array_key_exists('remarks', $in)) {
+            $set[] = "remarks=?";
+            $params[] = sanitize((string)$in['remarks']);
+        }
+        if (array_key_exists('assigned_to', $in)) {
+            $set[] = "assigned_to=?";
+            $v = $in['assigned_to'];
+            $params[] = ($v === '' || $v === null) ? null : (int)$v;
+        }
+        if (array_key_exists('is_active', $in)) {
+            $set[] = "is_active=?";
+            $params[] = (int)$in['is_active'] ? 1 : 0;
+        }
 
-        $sql = "
-            UPDATE architects SET
-                architect_code=?,
-                architect_name=?,
-                firm_name=?,
-                contact_person=?,
-                phone=?,
-                alternate_phone=?,
-                email=?,
-                address=?,
-                country=?,
-                country_id=?,
-                state_id=?,
-                city_id=?,
-                city=?,
-                state=?,
-                pincode=?,
-                assigned_to=?,
-                remarks=?,
-                is_active=?
-            WHERE id=?
-        ";
-        $params = [
-            $architectCodeRaw === '' ? null : sanitize($architectCodeRaw),
-            $architectName,
-            sanitize((string)($in['firm_name'] ?? '')),
-            sanitize((string)($in['contact_person'] ?? '')),
-            sanitize((string)($in['phone'] ?? '')),
-            sanitize((string)($in['alternate_phone'] ?? '')),
-            sanitize((string)($in['email'] ?? '')),
-            sanitize((string)($in['address'] ?? '')),
-            sanitize($countryName),
-            $countryId > 0 ? $countryId : null,
-            $stateId > 0 ? $stateId : null,
-            $cityId > 0 ? $cityId : null,
-            sanitize($cityName ?: (string)($in['city'] ?? '')),
-            sanitize($stateName ?: (string)($in['state'] ?? '')),
-            sanitize((string)($in['pincode'] ?? '')),
-            ($in['assigned_to'] ?? '') !== '' ? (int)$in['assigned_to'] : null,
-            sanitize((string)($in['remarks'] ?? '')),
-            (int)($in['is_active'] ?? 1) ? 1 : 0,
-            $id,
-        ];
+        // Locations: update only fields provided (avoid clearing other fields).
+        if (array_key_exists('country_id', $in)) {
+            $countryId = (int)$in['country_id'];
+            $countryName = '';
+            if ($countryId > 0) {
+                $st = $pdo->prepare("SELECT country_name FROM countries WHERE id=?");
+                $st->execute([$countryId]);
+                $countryName = (string)($st->fetchColumn() ?: '');
+            }
+            $set[] = "country_id=?";
+            $params[] = $countryId > 0 ? $countryId : null;
+            $set[] = "country=?";
+            $params[] = sanitize($countryName);
+        } elseif (array_key_exists('country', $in)) {
+            $set[] = "country=?";
+            $params[] = sanitize((string)$in['country']);
+        }
+
+        if (array_key_exists('state_id', $in)) {
+            $stateId = (int)$in['state_id'];
+            $stateName = '';
+            if ($stateId > 0) {
+                $st = $pdo->prepare("SELECT state_name FROM states WHERE id=?");
+                $st->execute([$stateId]);
+                $stateName = (string)($st->fetchColumn() ?: '');
+            }
+            $set[] = "state_id=?";
+            $params[] = $stateId > 0 ? $stateId : null;
+            $set[] = "state=?";
+            $params[] = sanitize($stateName);
+        } elseif (array_key_exists('state', $in)) {
+            $set[] = "state=?";
+            $params[] = sanitize((string)$in['state']);
+        }
+
+        if (array_key_exists('city_id', $in)) {
+            $cityId = (int)$in['city_id'];
+            $cityName = '';
+            if ($cityId > 0) {
+                $st = $pdo->prepare("SELECT city_name FROM cities WHERE id=?");
+                $st->execute([$cityId]);
+                $cityName = (string)($st->fetchColumn() ?: '');
+            }
+            $set[] = "city_id=?";
+            $params[] = $cityId > 0 ? $cityId : null;
+            $set[] = "city=?";
+            $params[] = sanitize($cityName);
+        } elseif (array_key_exists('city', $in)) {
+            $set[] = "city=?";
+            $params[] = sanitize((string)$in['city']);
+        }
+
+        if (count($set) < 1) {
+            apiJson(400, 'No fields to update', new stdClass(), 400);
+        }
+
+        $sql = "UPDATE architects SET " . implode(", ", $set) . " WHERE id=?";
+        $params[] = $id;
 
         if ($roleSlug !== 'super_admin') {
             $sql .= " AND assigned_to = ?";
@@ -280,7 +340,8 @@ try {
     if ($action === 'delete') {
         apiRequirePermission($pdo, $user, 'architects', 'delete');
 
-        $id = (int)($_POST['id'] ?? $_GET['id'] ?? 0);
+        $in = architectsInput();
+        $id = (int)($in['id'] ?? ($_POST['id'] ?? $_GET['id'] ?? 0));
         if ($id <= 0) apiJson(400, 'Invalid id', new stdClass(), 400);
 
         $sql = "DELETE FROM architects WHERE id=?";

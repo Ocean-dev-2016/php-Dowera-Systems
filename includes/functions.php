@@ -50,7 +50,7 @@ function isLoggedIn(): bool {
  */
 function validateApiToken($pdo) {
     $headers = getallheaders();
-    $authHeader = $headers['Authorization'] ?? '';
+    $authHeader = (string)($headers['Authorization'] ?? $headers['authorization'] ?? '');
     
     if (preg_match('/Bearer\s(\S+)/', $authHeader, $matches)) {
         $token = $matches[1];
