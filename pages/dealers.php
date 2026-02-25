@@ -418,6 +418,8 @@ include '../includes/header.php';
 </div>
 
 <script>
+const CURRENT_USER_ID = '<?= $_SESSION['user_id'] ?? ''; ?>';
+
 function resetDealerForm() {
     document.getElementById('dealerModalTitle').innerText = 'Add Dealer';
     document.getElementById('dealerAction').value = 'add';
@@ -432,7 +434,7 @@ function resetDealerForm() {
     if (country) country.value = '';
     if (state) { state.innerHTML = '<option value=\"\">-- Select State --</option>'; state.disabled = true; }
     if (city)  { city.innerHTML  = '<option value=\"\">-- Select City --</option>'; city.disabled = true; }
-    document.getElementById('assigned_to').value = '';
+    document.getElementById('assigned_to').value = CURRENT_USER_ID;
     document.getElementById('dealer_is_active').checked = true;
     document.getElementById('converted_from_inq_id').value = '';
 }
