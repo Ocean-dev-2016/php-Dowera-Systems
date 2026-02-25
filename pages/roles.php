@@ -16,13 +16,14 @@ try {
         ['cities','view','View Cities'],       ['cities','add','Add City'],      ['cities','edit','Edit City'],      ['cities','delete','Delete City'],
         ['sources','view','View Inquiry Sources'], ['sources','add','Add Inquiry Source'], ['sources','edit','Edit Inquiry Source'], ['sources','delete','Delete Inquiry Source'],
         ['followups','view','View Follow-ups'], ['followups','add','Add Follow-up'], ['followups','edit','Edit Follow-up'],
+        ['attendance','view','Mark Attendance'],
     ];
     $ins = $pdo->prepare("INSERT IGNORE INTO permissions (module, permission_key, label) VALUES (?,?,?)");
     foreach ($permSeed as $p) $ins->execute($p);
 } catch (Throwable $e) {}
 
 // Fetch roles list
-$roles = $pdo->query("SELECT * FROM roles ORDER BY id")->fetchAll();
+$roles = $pdo->query("SELECT * FROM roles WHERE deleted_at IS NULL ORDER BY id")->fetchAll();
 $currentRoleId = isset($_GET['role']) ? (int)$_GET['role'] : ($roles[0]['id'] ?? 0);
 $currentRole = null;
 foreach ($roles as $r) {
@@ -141,13 +142,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $role = $stmt->fetch();
             if (!$role) throw new Exception('Role not found.');
             if ($role['role_slug'] === 'super_admin') throw new Exception('Cannot delete the Super Admin role.');
-            $u = $pdo->prepare("SELECT COUNT(*) FROM users WHERE role_id = ?");
+            $u = $pdo->prepare("SELECT COUNT(*) FROM users WHERE role_id = ? AND deleted_at IS NULL");
             $u->execute([$roleId]);
             if ($u->fetchColumn() > 0) throw new Exception('Cannot delete a role that is assigned to users.');
-            $pdo->beginTransaction();
-            $pdo->prepare("DELETE FROM role_permissions WHERE role_id = ?")->execute([$roleId]);
-            $pdo->prepare("DELETE FROM roles WHERE id = ?")->execute([$roleId]);
-            $pdo->commit();
+            
+            $pdo->prepare("UPDATE roles SET deleted_at = NOW(), is_active = 0 WHERE id = ?")->execute([$roleId]);
             setFlash('success', 'Role deleted successfully.');
             // After deletion, move selection to the first available role
             $currentRoleId = (int)($pdo->query("SELECT id FROM roles ORDER BY id LIMIT 1")->fetchColumn() ?? 0);

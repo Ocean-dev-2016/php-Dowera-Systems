@@ -188,7 +188,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             setFlash('success', 'Dealer updated successfully!');
         } elseif ($_POST['action'] === 'delete') {
             requirePermission('dealers', 'delete');
-            $stmt = $pdo->prepare("DELETE FROM dealers WHERE id=?");
+            $stmt = $pdo->prepare("UPDATE dealers SET deleted_at=NOW(), is_active=0 WHERE id=?");
             $stmt->execute([(int)$_POST['id']]);
             setFlash('success', 'Dealer deleted successfully!');
         }
@@ -200,9 +200,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
 
 $roleSlug = $_SESSION['role_slug'] ?? ($_SESSION['role'] ?? null);
 if ($roleSlug === 'super_admin') {
-    $dealers = $pdo->query("SELECT * FROM dealers ORDER BY id DESC")->fetchAll();
+    $dealers = $pdo->query("SELECT * FROM dealers WHERE deleted_at IS NULL ORDER BY id DESC")->fetchAll();
 } else {
-    $stmt = $pdo->prepare("SELECT * FROM dealers WHERE assigned_to = ? ORDER BY id DESC");
+    $stmt = $pdo->prepare("SELECT * FROM dealers WHERE assigned_to = ? AND deleted_at IS NULL ORDER BY id DESC");
     $stmt->execute([(int)$_SESSION['user_id']]);
     $dealers = $stmt->fetchAll();
 }

@@ -144,12 +144,12 @@ try {
     foreach ($permSeed as $p) $ins->execute($p);
 } catch (Throwable $e) {}
 
-$dealers   = $pdo->query("SELECT id, dealer_name, contact_person, address, country, country_id, state_id, city_id, city, state, pincode FROM dealers WHERE is_active=1 ORDER BY dealer_name")->fetchAll();
-$architects= $pdo->query("SELECT id, architect_name, contact_person, address, country, country_id, state_id, city_id, city, state, pincode FROM architects WHERE is_active=1 ORDER BY architect_name")->fetchAll();
-$customers = $pdo->query("SELECT id, customer_name, contact_person, address, country, country_id, state_id, city_id, city, state, pincode FROM customers WHERE is_active=1 ORDER BY customer_name")->fetchAll();
-$sources   = $pdo->query("SELECT id, source_name FROM inquiry_sources WHERE is_active=1 ORDER BY source_name")->fetchAll();
-$users     = $pdo->query("SELECT id, name FROM users WHERE is_active=1 ORDER BY name")->fetchAll();
-$countries = $pdo->query("SELECT id, country_name FROM countries WHERE is_active=1 ORDER BY country_name")->fetchAll();
+$dealers   = $pdo->query("SELECT id, dealer_name, contact_person, address, country, country_id, state_id, city_id, city, state, pincode FROM dealers WHERE deleted_at IS NULL AND is_active=1 ORDER BY dealer_name")->fetchAll();
+$architects= $pdo->query("SELECT id, architect_name, contact_person, address, country, country_id, state_id, city_id, city, state, pincode FROM architects WHERE deleted_at IS NULL AND is_active=1 ORDER BY architect_name")->fetchAll();
+$customers = $pdo->query("SELECT id, customer_name, contact_person, address, country, country_id, state_id, city_id, city, state, pincode FROM customers WHERE deleted_at IS NULL AND is_active=1 ORDER BY customer_name")->fetchAll();
+$sources   = $pdo->query("SELECT id, source_name FROM inquiry_sources WHERE deleted_at IS NULL AND is_active=1 ORDER BY source_name")->fetchAll();
+$users     = $pdo->query("SELECT id, name FROM users WHERE deleted_at IS NULL AND is_active=1 ORDER BY name")->fetchAll();
+$countries = $pdo->query("SELECT id, country_name FROM countries WHERE deleted_at IS NULL AND is_active=1 ORDER BY country_name")->fetchAll();
 
 // ── Load dynamic status colors from master ─────────────────────
 $pdo->exec("
@@ -182,7 +182,7 @@ if ($cnt === 0) {
     $ins = $pdo->prepare("INSERT INTO inquiry_statuses (type,status_name,display_order,color1,color2,text_color,is_default) VALUES (?,?,?,?,?,?,?)");
     foreach ($seeds as $s) $ins->execute($s);
 }
-$statusMasterRows = $pdo->query("SELECT * FROM inquiry_statuses WHERE type='Inquiry' AND is_active=1 ORDER BY display_order ASC")->fetchAll();
+$statusMasterRows = $pdo->query("SELECT * FROM inquiry_statuses WHERE type='Inquiry' AND deleted_at IS NULL AND is_active=1 ORDER BY display_order ASC")->fetchAll();
 // Build map: status_name => [color1, color2, text_color]
 $statusStyles = [];
 foreach ($statusMasterRows as $sm) {
@@ -610,7 +610,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_action'])) {
     if ($action === 'delete_inquiry') {
         requirePermission('inquiries', 'delete');
         $id = (int)($_POST['id'] ?? 0);
-        $pdo->prepare("UPDATE inquiries SET is_active=0 WHERE id=?")->execute([$id]);
+        $pdo->prepare("UPDATE inquiries SET deleted_at=NOW(), is_active=0 WHERE id=?")->execute([$id]);
         echo json_encode(['ok'=>true,'msg'=>'Inquiry deleted']);
         exit;
     }
@@ -749,7 +749,7 @@ if (!in_array($viewMode, ['grid', 'card', 'kanban'], true)) $viewMode = 'grid';
 $viewQueryStart = ($viewMode !== 'grid') ? ('?view=' . urlencode($viewMode)) : '';
 $viewQueryJoin  = ($viewMode !== 'grid') ? ('&view=' . urlencode($viewMode)) : '';
 
-$where = ["i.is_active = 1"];
+$where = ["i.deleted_at IS NULL"];
 $params = [];
 
 // User-wise filter: regular users see only their inquiries. Managers see all.

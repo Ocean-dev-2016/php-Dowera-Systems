@@ -79,7 +79,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $id = (int)($_POST['id'] ?? 0);
         if ($id > 0) {
             // Soft-delete so historical inquiries can still resolve source text.
-            $pdo->prepare("UPDATE inquiry_sources SET is_active=0 WHERE id=?")->execute([$id]);
+            $pdo->prepare("UPDATE inquiry_sources SET deleted_at=NOW(), is_active=0 WHERE id=?")->execute([$id]);
             setFlash('success', 'Inquiry Source deleted');
         }
         redirect('pages/sources.php');
@@ -104,11 +104,12 @@ try {
             WHERE source_id IS NOT NULL
             GROUP BY source_id
         ) x ON x.source_id = s.id
+        WHERE s.deleted_at IS NULL
         ORDER BY s.is_active DESC, s.source_name
     ")->fetchAll(PDO::FETCH_ASSOC);
 } catch (Throwable $e) {
     // Fallback when inquiry table is not yet available.
-    $rows = $pdo->query("SELECT *, 0 AS used_count FROM inquiry_sources ORDER BY is_active DESC, source_name")->fetchAll(PDO::FETCH_ASSOC);
+    $rows = $pdo->query("SELECT *, 0 AS used_count FROM inquiry_sources WHERE deleted_at IS NULL ORDER BY is_active DESC, source_name")->fetchAll(PDO::FETCH_ASSOC);
 }
 
 require_once __DIR__ . '/../includes/header.php';

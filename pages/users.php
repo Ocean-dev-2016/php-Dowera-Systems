@@ -26,6 +26,12 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['action'])) {
             $roleId = (int)$_POST['role_id'];
             $isActive = isset($_POST['is_active']) ? 1 : ($isEdit ? 0 : 1);
             $password = (string)($_POST['password'] ?? '');
+            
+            $shiftIn = sanitize($_POST['shift_in_time'] ?? '09:00:00');
+            $shiftMax = sanitize($_POST['shift_max_in_time'] ?? '09:15:00');
+            $shiftOut = sanitize($_POST['shift_out_time'] ?? '18:00:00');
+            $shiftMaxOut = sanitize($_POST['shift_max_out_time'] ?? '18:15:00');
+            $workingHrs = (float)($_POST['working_hours'] ?? 8.0);
 
             // Uniqueness checks
             $chkSql = "SELECT COUNT(*) FROM users WHERE (username = ? OR (email <> '' AND email = ?))";
@@ -69,8 +75,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['action'])) {
             }
 
             if ($isEdit) {
-                $sql = "UPDATE users SET name=?, username=?, email=?, phone=?, role_id=?, is_active=?, profile_photo=?";
-                $params = [$name, $username, $email, $phone, $roleId, $isActive, $profilePhoto];
+                $sql = "UPDATE users SET name=?, username=?, email=?, phone=?, role_id=?, is_active=?, profile_photo=?, shift_in_time=?, shift_max_in_time=?, shift_out_time=?, shift_max_out_time=?, working_hours=?";
+                $params = [$name, $username, $email, $phone, $roleId, $isActive, $profilePhoto, $shiftIn, $shiftMax, $shiftOut, $shiftMaxOut, $workingHrs];
                 if (trim($password) !== '') {
                     $sql .= ", password=?";
                     $params[] = password_hash($password, PASSWORD_DEFAULT);
@@ -81,8 +87,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['action'])) {
                 $stmt->execute($params);
                 setFlash('success', 'User updated successfully!');
             } else {
-                $stmt = $pdo->prepare("INSERT INTO users (name, username, email, phone, password, role_id, is_active, profile_photo) VALUES (?, ?, ?, ?, ?, ?, 1, ?)");
-                $stmt->execute([$name, $username, $email, $phone, password_hash($password, PASSWORD_DEFAULT), $roleId, $profilePhoto]);
+                $stmt = $pdo->prepare("INSERT INTO users (name, username, email, phone, password, role_id, is_active, profile_photo, shift_in_time, shift_max_in_time, shift_out_time, shift_max_out_time, working_hours) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?)");
+                $stmt->execute([$name, $username, $email, $phone, password_hash($password, PASSWORD_DEFAULT), $roleId, $profilePhoto, $shiftIn, $shiftMax, $shiftOut, $shiftMaxOut, $workingHrs]);
                 setFlash('success', 'User added successfully!');
             }
         } elseif ($_POST['action'] == 'delete') {
@@ -90,7 +96,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['action'])) {
             if ((int)$_POST['id'] === (int)$_SESSION['user_id']) {
                 throw new Exception("You cannot delete yourself.");
             }
-            $stmt = $pdo->prepare("DELETE FROM users WHERE id=?");
+            $stmt = $pdo->prepare("UPDATE users SET deleted_at = NOW() WHERE id=?");
             $stmt->execute([(int)$_POST['id']]);
             setFlash('success', 'User deleted successfully!');
         }
@@ -106,6 +112,7 @@ $users = $pdo->query("
     SELECT u.*, r.role_name, r.role_slug
     FROM users u
     JOIN roles r ON u.role_id = r.id
+    WHERE u.deleted_at IS NULL
     ORDER BY u.id DESC
 ")->fetchAll();
 
@@ -178,7 +185,12 @@ include '../includes/header.php';
                                     data-phone="<?= htmlspecialchars($u['phone'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"
                                     data-role-id="<?= (int)$u['role_id']; ?>"
                                     data-is-active="<?= (int)$u['is_active']; ?>"
-                                    data-photo="<?= htmlspecialchars($u['profile_photo'] ?? '', ENT_QUOTES, 'UTF-8'); ?>">
+                                    data-photo="<?= htmlspecialchars($u['profile_photo'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"
+                                    data-shift-in="<?= htmlspecialchars($u['shift_in_time'] ?? '09:00:00'); ?>"
+                                    data-shift-max="<?= htmlspecialchars($u['shift_max_in_time'] ?? '09:15:00'); ?>"
+                                    data-working-hrs="<?= htmlspecialchars($u['working_hours'] ?? '8.00'); ?>"
+                                    data-shift-out="<?= htmlspecialchars($u['shift_out_time'] ?? '18:00:00'); ?>"
+                                    data-shift-max-out="<?= htmlspecialchars($u['shift_max_out_time'] ?? '18:15:00'); ?>">
                                 <i class="bi bi-pencil"></i>
                             </button>
                         <?php endif; ?>
@@ -248,6 +260,29 @@ include '../includes/header.php';
                         <?php endforeach; ?>
                     </select>
                 </div>
+                <!-- Shift Settings -->
+                <div class="row g-2">
+                    <div class="col-md-6">
+                        <label class="form-label fw-bold small">Shift In</label>
+                        <input type="time" name="shift_in_time" class="form-control" value="09:00">
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label fw-bold small">Max In (Late Mark)</label>
+                        <input type="time" name="shift_max_in_time" class="form-control" value="09:15">
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label fw-bold small">Shift Out</label>
+                        <input type="time" name="shift_out_time" class="form-control" value="18:00">
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label fw-bold small">Max Out</label>
+                        <input type="time" name="shift_max_out_time" class="form-control" value="18:15">
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label fw-bold small">Working Hours (Req)</label>
+                        <input type="number" name="working_hours" class="form-control" value="8.0" step="0.5">
+                    </div>
+                </div>
             </div>
             <div class="modal-footer border-0">
                 <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
@@ -305,6 +340,29 @@ include '../includes/header.php';
                         <?php endforeach; ?>
                     </select>
                 </div>
+                <!-- Shift Settings -->
+                <div class="row g-2 mb-3">
+                    <div class="col-md-6">
+                        <label class="form-label fw-bold small">Shift In</label>
+                        <input type="time" name="shift_in_time" id="editShiftIn" class="form-control">
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label fw-bold small">Max In</label>
+                        <input type="time" name="shift_max_in_time" id="editShiftMax" class="form-control">
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label fw-bold small">Shift Out</label>
+                        <input type="time" name="shift_out_time" id="editShiftOut" class="form-control">
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label fw-bold small">Max Out</label>
+                        <input type="time" name="shift_max_out_time" id="editShiftMaxOut" class="form-control">
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label fw-bold small">Work Hrs</label>
+                        <input type="number" name="working_hours" id="editWorkingHrs" class="form-control" step="0.5">
+                    </div>
+                </div>
                 <div class="form-check">
                     <input class="form-check-input" type="checkbox" name="is_active" id="editIsActive" value="1">
                     <label class="form-check-label fw-bold" for="editIsActive">Active</label>
@@ -334,6 +392,11 @@ document.addEventListener('DOMContentLoaded', function () {
         document.getElementById('editPhone').value = button.getAttribute('data-phone') || '';
         document.getElementById('editRoleId').value = button.getAttribute('data-role-id') || '';
         document.getElementById('editIsActive').checked = (button.getAttribute('data-is-active') === '1');
+        document.getElementById('editShiftIn').value = button.getAttribute('data-shift-in') || '';
+        document.getElementById('editShiftMax').value = button.getAttribute('data-shift-max') || '';
+        document.getElementById('editShiftOut').value = button.getAttribute('data-shift-out') || '';
+        document.getElementById('editShiftMaxOut').value = button.getAttribute('data-shift-max-out') || '';
+        document.getElementById('editWorkingHrs').value = button.getAttribute('data-working-hrs') || '8.0';
 
         const photo = button.getAttribute('data-photo');
         const preview = document.getElementById('editPhotoPreview');

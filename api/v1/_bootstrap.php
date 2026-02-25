@@ -140,10 +140,16 @@ function apiUserPermissions(PDO $pdo, array $user): array {
     }
 
     $map = [];
+    $standardActions = ['view', 'add', 'edit', 'delete', 'assign'];
+
     foreach ($rows as $row) {
         $module = strtolower(trim((string)($row['module'] ?? '')));
         $key = strtolower(trim((string)($row['permission_key'] ?? '')));
         if ($module === '' || $key === '') continue;
+
+        if (!isset($map[$module])) {
+            $map[$module] = array_fill_keys($standardActions, false);
+        }
         $map[$module][$key] = true;
     }
     return $map;

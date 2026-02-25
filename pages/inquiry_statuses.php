@@ -89,7 +89,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_action'])) {
         $id = (int)($_POST['id'] ?? 0);
         $def = (int)$pdo->query("SELECT is_default FROM inquiry_statuses WHERE id=$id")->fetchColumn();
         if ($def) { echo json_encode(['ok'=>false,'msg'=>'Cannot delete a default status']); exit; }
-        $pdo->prepare("DELETE FROM inquiry_statuses WHERE id=?")->execute([$id]);
+        $pdo->prepare("UPDATE inquiry_statuses SET deleted_at=NOW(), is_active=0 WHERE id=?")->execute([$id]);
         echo json_encode(['ok'=>true,'msg'=>'Status deleted']);
         exit;
     }
@@ -115,7 +115,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_action'])) {
 }
 
 // ── Fetch all statuses ────────────────────────────────────────
-$statuses = $pdo->query("SELECT * FROM inquiry_statuses ORDER BY type, display_order ASC")->fetchAll();
+$statuses = $pdo->query("SELECT * FROM inquiry_statuses WHERE deleted_at IS NULL ORDER BY type, display_order ASC")->fetchAll();
 
 require_once __DIR__ . '/../includes/header.php';
 ?>

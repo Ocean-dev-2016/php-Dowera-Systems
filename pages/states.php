@@ -72,17 +72,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         } else {
             requirePermission('states', 'add');
-            try {
-                $stmt = $pdo->prepare("INSERT INTO states (country_id, state_name, is_active, created_by) VALUES (?, ?, 1, ?)");
-                $stmt->execute([$countryId, sanitize($name), (int)($_SESSION['user_id'] ?? 0)]);
-                setFlash('ok', 'State added');
-            } catch (PDOException $e) {
-                if (dbIsDuplicateKey($e)) {
-                    setFlash('err', 'State already exists in selected country');
+            // Check if state exists (even soft-deleted)
+            $stmt = $pdo->prepare("SELECT id, is_active, deleted_at FROM states WHERE country_id = ? AND state_name = ?");
+            $stmt->execute([$countryId, $name]);
+            $existing = $stmt->fetch(PDO::FETCH_ASSOC);
+
+            if ($existing) {
+                if ($existing['deleted_at'] !== null || (int)$existing['is_active'] === 0) {
+                    // Restore or Activate
+                    $stmt = $pdo->prepare("UPDATE states SET deleted_at = NULL, is_active = 1 WHERE id = ?");
+                    $stmt->execute([$existing['id']]);
+                    setFlash('ok', 'State restored / activated successfully');
                 } else {
-                    setFlash('err', 'Failed to add state');
+                    setFlash('err', 'State already exists in selected country and is active');
+                    redirect('pages/states.php');
                 }
-                redirect('pages/states.php');
+            } else {
+                try {
+                    $stmt = $pdo->prepare("INSERT INTO states (country_id, state_name, is_active, created_by) VALUES (?, ?, 1, ?)");
+                    $stmt->execute([$countryId, sanitize($name), (int)($_SESSION['user_id'] ?? 0)]);
+                    setFlash('ok', 'State added');
+                } catch (PDOException $e) {
+                    if (dbIsDuplicateKey($e)) {
+                        setFlash('err', 'State already exists in selected country');
+                    } else {
+                        setFlash('err', 'Failed to add state');
+                    }
+                    redirect('pages/states.php');
+                }
             }
         }
         redirect('pages/states.php');
@@ -92,7 +109,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         requirePermission('states', 'delete');
         $id = (int)($_POST['id'] ?? 0);
         if ($id > 0) {
-            $pdo->prepare("UPDATE states SET is_active=0 WHERE id=?")->execute([$id]);
+            $pdo->prepare("UPDATE states SET deleted_at=NOW() WHERE id=?")->execute([$id]);
             setFlash('ok', 'State deleted');
         }
         redirect('pages/states.php');
@@ -111,6 +128,7 @@ $rows = $pdo->query("
     SELECT s.*, c.country_name
     FROM states s
     JOIN countries c ON s.country_id = c.id
+    WHERE s.deleted_at IS NULL
     ORDER BY s.is_active DESC, c.country_name, s.state_name
 ")->fetchAll(PDO::FETCH_ASSOC);
 

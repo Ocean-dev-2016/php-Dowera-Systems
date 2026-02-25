@@ -280,7 +280,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             setFlash('success', 'Customer updated successfully!');
         } elseif ($_POST['action'] === 'delete') {
             requirePermission('customers', 'delete');
-            $stmt = $pdo->prepare("DELETE FROM customers WHERE id=?");
+            $stmt = $pdo->prepare("UPDATE customers SET deleted_at=NOW(), is_active=0 WHERE id=?");
             $stmt->execute([(int)$_POST['id']]);
             setFlash('success', 'Customer deleted successfully!');
         }
@@ -292,9 +292,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
 
 $roleSlug = $_SESSION['role_slug'] ?? ($_SESSION['role'] ?? null);
 if ($roleSlug === 'super_admin') {
-    $customers = $pdo->query("SELECT * FROM customers ORDER BY id DESC")->fetchAll();
+    $customers = $pdo->query("SELECT * FROM customers WHERE deleted_at IS NULL ORDER BY id DESC")->fetchAll();
 } else {
-    $stmt = $pdo->prepare("SELECT * FROM customers WHERE assigned_to = ? ORDER BY id DESC");
+    $stmt = $pdo->prepare("SELECT * FROM customers WHERE assigned_to = ? AND deleted_at IS NULL ORDER BY id DESC");
     $stmt->execute([(int)$_SESSION['user_id']]);
     $customers = $stmt->fetchAll();
 }

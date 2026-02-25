@@ -5,7 +5,7 @@ defined('BASEPATH') or define('BASEPATH', true);
 $host = 'localhost';
 
 // Detect environment
-$isLocal = ($_SERVER['HTTP_HOST'] === 'localhost' || $_SERVER['SERVER_ADDR'] === '127.0.0.1' || $_SERVER['SERVER_ADDR'] === '::1');
+$isLocal = (php_sapi_name() === 'cli' || ($_SERVER['HTTP_HOST'] ?? '') === 'localhost' || ($_SERVER['SERVER_ADDR'] ?? '') === '127.0.0.1' || ($_SERVER['SERVER_ADDR'] ?? '') === '::1');
 
 if ($isLocal) {
     $db_name  = 'dowera_lms';

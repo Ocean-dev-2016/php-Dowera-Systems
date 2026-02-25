@@ -57,7 +57,7 @@ $states = $pdo->query("
     SELECT s.id, s.state_name, c.country_name
     FROM states s
     JOIN countries c ON s.country_id = c.id
-    WHERE s.is_active=1
+    WHERE s.deleted_at IS NULL AND c.deleted_at IS NULL AND s.is_active=1
     ORDER BY c.country_name, s.state_name
 ")->fetchAll(PDO::FETCH_ASSOC);
 
@@ -91,17 +91,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         } else {
             requirePermission('cities', 'add');
-            try {
-                $stmt = $pdo->prepare("INSERT INTO cities (state_id, city_name, is_active, created_by) VALUES (?, ?, 1, ?)");
-                $stmt->execute([$stateId, sanitize($name), (int)($_SESSION['user_id'] ?? 0)]);
-                setFlash('ok', 'City added');
-            } catch (PDOException $e) {
-                if (dbIsDuplicateKey($e)) {
-                    setFlash('err', 'City already exists in selected state');
+            // Check if city exists (even soft-deleted)
+            $stmt = $pdo->prepare("SELECT id, is_active, deleted_at FROM cities WHERE state_id = ? AND city_name = ?");
+            $stmt->execute([$stateId, $name]);
+            $existing = $stmt->fetch(PDO::FETCH_ASSOC);
+
+            if ($existing) {
+                if ($existing['deleted_at'] !== null || (int)$existing['is_active'] === 0) {
+                    // Restore or Activate
+                    $stmt = $pdo->prepare("UPDATE cities SET deleted_at = NULL, is_active = 1 WHERE id = ?");
+                    $stmt->execute([$existing['id']]);
+                    setFlash('ok', 'City restored / activated successfully');
                 } else {
-                    setFlash('err', 'Failed to add city');
+                    setFlash('err', 'City already exists in selected state and is active');
+                    redirect('pages/cities.php');
                 }
-                redirect('pages/cities.php');
+            } else {
+                try {
+                    $stmt = $pdo->prepare("INSERT INTO cities (state_id, city_name, is_active, created_by) VALUES (?, ?, 1, ?)");
+                    $stmt->execute([$stateId, sanitize($name), (int)($_SESSION['user_id'] ?? 0)]);
+                    setFlash('ok', 'City added');
+                } catch (PDOException $e) {
+                    if (dbIsDuplicateKey($e)) {
+                        setFlash('err', 'City already exists in selected state');
+                    } else {
+                        setFlash('err', 'Failed to add city');
+                    }
+                    redirect('pages/cities.php');
+                }
             }
         }
         redirect('pages/cities.php');
@@ -111,7 +128,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         requirePermission('cities', 'delete');
         $id = (int)($_POST['id'] ?? 0);
         if ($id > 0) {
-            $pdo->prepare("UPDATE cities SET is_active=0 WHERE id=?")->execute([$id]);
+            $pdo->prepare("UPDATE cities SET deleted_at=NOW() WHERE id=?")->execute([$id]);
             setFlash('ok', 'City deleted');
         }
         redirect('pages/cities.php');
@@ -131,6 +148,7 @@ $rows = $pdo->query("
     FROM cities ci
     JOIN states s ON ci.state_id = s.id
     JOIN countries c ON s.country_id = c.id
+    WHERE ci.deleted_at IS NULL
     ORDER BY ci.is_active DESC, c.country_name, s.state_name, ci.city_name
 ")->fetchAll(PDO::FETCH_ASSOC);
 
