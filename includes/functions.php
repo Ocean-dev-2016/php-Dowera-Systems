@@ -29,6 +29,15 @@ function sanitize(string $input): string {
     return htmlspecialchars(trim($input), ENT_QUOTES, 'UTF-8');
 }
 
+// Detect MySQL duplicate key errors (e.g., UNIQUE constraint violations).
+function dbIsDuplicateKey(Throwable $e): bool {
+    if (!($e instanceof PDOException)) return false;
+    $info = $e->errorInfo ?? null;
+    if (is_array($info) && isset($info[1]) && (int)$info[1] === 1062) return true;
+    $msg = (string)$e->getMessage();
+    return str_contains($msg, 'SQLSTATE[23000]') && str_contains($msg, '1062');
+}
+
 // Flash messaging
 function setFlash(string $type, string $message): void {
     $_SESSION['flash'][] = ['type' => $type, 'message' => $message];
@@ -281,6 +290,67 @@ function ensureNotificationsSchema(PDO $pdo): void {
     $ready = true;
 }
 
+// Ensure followups table exists for reminder generation and counts.
+function ensureFollowupsSchema(PDO $pdo): void {
+    static $ready = false;
+    if ($ready) return;
+
+    try {
+        $pdo->query("SELECT id FROM followups LIMIT 1");
+        $ready = true;
+        return;
+    } catch (Throwable $e) {
+        // continue
+    }
+
+    // Create a compatible followups table (without foreign keys for legacy DB safety).
+    try {
+        $pdo->exec("
+            CREATE TABLE IF NOT EXISTS `followups` (
+              `id` int(11) NOT NULL AUTO_INCREMENT,
+              `inquiry_id` int(11) NOT NULL,
+              `followup_date` date NOT NULL,
+              `followup_time` time DEFAULT NULL,
+              `followup_type` varchar(30) DEFAULT 'Call',
+              `remarks` text DEFAULT NULL,
+              `outcome` text DEFAULT NULL,
+              `followup_status_id` int(11) DEFAULT NULL,
+              `status` varchar(30) DEFAULT 'Scheduled',
+              `next_followup_date` date DEFAULT NULL,
+              `next_followup_time` time DEFAULT NULL,
+              `reminder_sent` tinyint(1) DEFAULT 0,
+              `done_by` int(11) DEFAULT NULL,
+              `created_by` int(11) DEFAULT NULL,
+              `created_at` timestamp DEFAULT CURRENT_TIMESTAMP,
+              `updated_at` timestamp DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+              PRIMARY KEY (`id`),
+              KEY `idx_followups_inquiry` (`inquiry_id`),
+              KEY `idx_followups_status` (`status`),
+              KEY `idx_followups_date` (`followup_date`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+        ");
+    } catch (Throwable $e) {
+        // If DB doesn't allow, stop trying.
+        $ready = true;
+        return;
+    }
+
+    // Ensure commonly used columns exist (safe on older DBs).
+    $cols = [
+        'followup_status_id' => "ALTER TABLE followups ADD COLUMN followup_status_id INT(11) NULL AFTER outcome",
+        'reminder_sent'      => "ALTER TABLE followups ADD COLUMN reminder_sent tinyint(1) DEFAULT 0 AFTER next_followup_time",
+        'created_by'         => "ALTER TABLE followups ADD COLUMN created_by INT(11) NULL AFTER done_by",
+        'created_at'         => "ALTER TABLE followups ADD COLUMN created_at timestamp DEFAULT CURRENT_TIMESTAMP",
+        'updated_at'         => "ALTER TABLE followups ADD COLUMN updated_at timestamp DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP",
+    ];
+    foreach ($cols as $col => $ddl) {
+        try { $pdo->query("SELECT $col FROM followups LIMIT 1"); }
+        catch (Throwable $e) { try { $pdo->exec($ddl); } catch (Throwable $e2) {} }
+    }
+
+    $ready = true;
+}
+
 // Create a notification for one user. Returns true when inserted.
 function pushNotification(
     PDO $pdo,
@@ -330,6 +400,7 @@ function pushNotification(
 function generateDueFollowupNotificationsForUser(PDO $pdo, int $userId): int {
     if ($userId <= 0) return 0;
     ensureNotificationsSchema($pdo);
+    ensureFollowupsSchema($pdo);
 
     $sql = "
         SELECT
@@ -361,7 +432,6 @@ function generateDueFollowupNotificationsForUser(PDO $pdo, int $userId): int {
           AND i.is_active = 1
           AND f.status IN ('Scheduled','Rescheduled')
           AND f.followup_date <= CURDATE()
-          AND (f.followup_time IS NULL OR f.followup_time <= CURTIME())
           AND n.id IS NULL
         ORDER BY f.followup_date ASC, COALESCE(f.followup_time, '00:00:00') ASC, f.id ASC
         LIMIT 50
@@ -406,7 +476,7 @@ function generateDueFollowupNotificationsForUser(PDO $pdo, int $userId): int {
             'Followup Reminder',
             'followup',
             $followupId,
-            '/Dowera_Systems/pages/followups.php?inquiry_id=' . (int)$r['inquiry_id'],
+            BASE_URL . 'pages/followups.php?edit=' . $followupId,
             null
         );
         if ($ok) $created++;

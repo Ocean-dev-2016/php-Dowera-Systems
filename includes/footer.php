@@ -572,10 +572,11 @@ function showToast(message, type = 'success', duration = 3500) {
 (function () {
     const msgs = <?php echo json_encode($flashMessages, JSON_UNESCAPED_SLASHES); ?>;
     if (!Array.isArray(msgs) || msgs.length === 0) return;
-    const map = { success: 'success', danger: 'error', warning: 'warning', info: 'info' };
     msgs.forEach(m => {
         if (!m || !m.message) return;
-        showToast(String(m.message), map[m.type] || 'info');
+        const t = (m.type !== undefined && m.type !== null && String(m.type).trim() !== '') ? String(m.type) : 'info';
+        // Let showToast() handle aliases (ok/err/danger -> success/error)
+        showToast(String(m.message), t);
     });
 })();
 

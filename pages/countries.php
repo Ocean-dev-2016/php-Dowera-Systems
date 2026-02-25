@@ -38,14 +38,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         if ($id > 0) {
             requirePermission('countries', 'edit');
-            $stmt = $pdo->prepare("UPDATE countries SET country_name=?, is_active=? WHERE id=?");
-            $stmt->execute([sanitize($name), !empty($_POST['is_active']) ? 1 : 0, $id]);
-            setFlash('ok', 'Country updated');
+            try {
+                $stmt = $pdo->prepare("UPDATE countries SET country_name=?, is_active=? WHERE id=?");
+                $stmt->execute([sanitize($name), !empty($_POST['is_active']) ? 1 : 0, $id]);
+                setFlash('ok', 'Country updated');
+            } catch (PDOException $e) {
+                if (dbIsDuplicateKey($e)) {
+                    setFlash('err', 'Country already exists');
+                } else {
+                    setFlash('err', 'Failed to update country');
+                }
+                redirect('pages/countries.php?edit=' . $id);
+            }
         } else {
             requirePermission('countries', 'add');
-            $stmt = $pdo->prepare("INSERT INTO countries (country_name, is_active, created_by) VALUES (?, 1, ?)");
-            $stmt->execute([sanitize($name), (int)($_SESSION['user_id'] ?? 0)]);
-            setFlash('ok', 'Country added');
+            try {
+                $stmt = $pdo->prepare("INSERT INTO countries (country_name, is_active, created_by) VALUES (?, 1, ?)");
+                $stmt->execute([sanitize($name), (int)($_SESSION['user_id'] ?? 0)]);
+                setFlash('ok', 'Country added');
+            } catch (PDOException $e) {
+                if (dbIsDuplicateKey($e)) {
+                    setFlash('err', 'Country already exists');
+                } else {
+                    setFlash('err', 'Failed to add country');
+                }
+                redirect('pages/countries.php');
+            }
         }
         redirect('pages/countries.php');
     }

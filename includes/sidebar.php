@@ -21,30 +21,55 @@ $current_page = basename($_SERVER['PHP_SELF']);
             <i class="bi bi-speedometer2"></i> <span>Dashboard</span>
         </a>
 
+        <?php if (can('inquiries','view') || can('followups','view') || can('visits','view')): ?>
         <div class="text-uppercase text-muted fs-7 fw-bold px-4 mt-3 mb-2"><span>Lead Management</span></div>
+        <?php endif; ?>
+
+        <?php if (can('inquiries','view')): ?>
         <a href="inquiries.php" class="nav-link <?php echo $current_page == 'inquiries.php' ? 'active' : ''; ?>">
             <i class="bi bi-diagram-3-fill"></i> <span>All Inquiries</span>
         </a>
+        <?php endif; ?>
+
+        <?php if (can('followups','view')): ?>
         <a href="followups.php" class="nav-link <?php echo $current_page == 'followups.php' ? 'active' : ''; ?>">
             <i class="bi bi-telephone-fill"></i> <span>Follow-ups</span>
         </a>
+        <?php endif; ?>
+
+        <?php if (can('visits','view')): ?>
         <a href="visits.php" class="nav-link <?php echo $current_page == 'visits.php' ? 'active' : ''; ?>">
             <i class="bi bi-geo-alt-fill"></i> <span>Visits</span>
         </a>
+        <?php endif; ?>
 
+        <?php if (can('dealers','view') || can('architects','view') || can('customers','view') || can('sources','view')): ?>
         <div class="text-uppercase text-muted fs-7 fw-bold px-4 mt-3 mb-2"><span>Masters</span></div>
+        <?php endif; ?>
+
+        <?php if (can('dealers','view')): ?>
         <a href="dealers.php" class="nav-link <?php echo $current_page == 'dealers.php' ? 'active' : ''; ?>">
             <i class="bi bi-shop"></i> <span>Dealers</span>
         </a>
+        <?php endif; ?>
+
+        <?php if (can('architects','view')): ?>
         <a href="architects.php" class="nav-link <?php echo $current_page == 'architects.php' ? 'active' : ''; ?>">
             <i class="bi bi-building"></i> <span>Architects</span>
         </a>
+        <?php endif; ?>
+
+        <?php if (can('customers','view')): ?>
         <a href="customers.php" class="nav-link <?php echo $current_page == 'customers.php' ? 'active' : ''; ?>">
             <i class="bi bi-people"></i> <span>Customers</span>
         </a>
+        <?php endif; ?>
+
+        <?php if (can('sources','view')): ?>
         <a href="sources.php" class="nav-link <?php echo in_array($current_page, ['sources.php', 'inquiry_sources.php'], true) ? 'active' : ''; ?>">
             <i class="bi bi-funnel-fill"></i> <span>Inquiry Sources</span>
         </a>
+        <?php endif; ?>
 
         <div class="text-uppercase text-muted fs-7 fw-bold px-4 mt-3 mb-2"><span>HR &amp; Attendance</span></div>
         <a href="attendance.php" class="nav-link <?php echo $current_page == 'attendance.php' ? 'active' : ''; ?>">

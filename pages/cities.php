@@ -77,14 +77,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         if ($id > 0) {
             requirePermission('cities', 'edit');
-            $stmt = $pdo->prepare("UPDATE cities SET state_id=?, city_name=?, is_active=? WHERE id=?");
-            $stmt->execute([$stateId, sanitize($name), !empty($_POST['is_active']) ? 1 : 0, $id]);
-            setFlash('ok', 'City updated');
+            try {
+                $stmt = $pdo->prepare("UPDATE cities SET state_id=?, city_name=?, is_active=? WHERE id=?");
+                $stmt->execute([$stateId, sanitize($name), !empty($_POST['is_active']) ? 1 : 0, $id]);
+                setFlash('ok', 'City updated');
+            } catch (PDOException $e) {
+                if (dbIsDuplicateKey($e)) {
+                    setFlash('err', 'City already exists in selected state');
+                } else {
+                    setFlash('err', 'Failed to update city');
+                }
+                redirect('pages/cities.php?edit=' . $id);
+            }
         } else {
             requirePermission('cities', 'add');
-            $stmt = $pdo->prepare("INSERT INTO cities (state_id, city_name, is_active, created_by) VALUES (?, ?, 1, ?)");
-            $stmt->execute([$stateId, sanitize($name), (int)($_SESSION['user_id'] ?? 0)]);
-            setFlash('ok', 'City added');
+            try {
+                $stmt = $pdo->prepare("INSERT INTO cities (state_id, city_name, is_active, created_by) VALUES (?, ?, 1, ?)");
+                $stmt->execute([$stateId, sanitize($name), (int)($_SESSION['user_id'] ?? 0)]);
+                setFlash('ok', 'City added');
+            } catch (PDOException $e) {
+                if (dbIsDuplicateKey($e)) {
+                    setFlash('err', 'City already exists in selected state');
+                } else {
+                    setFlash('err', 'Failed to add city');
+                }
+                redirect('pages/cities.php');
+            }
         }
         redirect('pages/cities.php');
     }

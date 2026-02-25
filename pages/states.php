@@ -58,14 +58,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         if ($id > 0) {
             requirePermission('states', 'edit');
-            $stmt = $pdo->prepare("UPDATE states SET country_id=?, state_name=?, is_active=? WHERE id=?");
-            $stmt->execute([$countryId, sanitize($name), !empty($_POST['is_active']) ? 1 : 0, $id]);
-            setFlash('ok', 'State updated');
+            try {
+                $stmt = $pdo->prepare("UPDATE states SET country_id=?, state_name=?, is_active=? WHERE id=?");
+                $stmt->execute([$countryId, sanitize($name), !empty($_POST['is_active']) ? 1 : 0, $id]);
+                setFlash('ok', 'State updated');
+            } catch (PDOException $e) {
+                if (dbIsDuplicateKey($e)) {
+                    setFlash('err', 'State already exists in selected country');
+                } else {
+                    setFlash('err', 'Failed to update state');
+                }
+                redirect('pages/states.php?edit=' . $id);
+            }
         } else {
             requirePermission('states', 'add');
-            $stmt = $pdo->prepare("INSERT INTO states (country_id, state_name, is_active, created_by) VALUES (?, ?, 1, ?)");
-            $stmt->execute([$countryId, sanitize($name), (int)($_SESSION['user_id'] ?? 0)]);
-            setFlash('ok', 'State added');
+            try {
+                $stmt = $pdo->prepare("INSERT INTO states (country_id, state_name, is_active, created_by) VALUES (?, ?, 1, ?)");
+                $stmt->execute([$countryId, sanitize($name), (int)($_SESSION['user_id'] ?? 0)]);
+                setFlash('ok', 'State added');
+            } catch (PDOException $e) {
+                if (dbIsDuplicateKey($e)) {
+                    setFlash('err', 'State already exists in selected country');
+                } else {
+                    setFlash('err', 'Failed to add state');
+                }
+                redirect('pages/states.php');
+            }
         }
         redirect('pages/states.php');
     }
