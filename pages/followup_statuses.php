@@ -154,7 +154,7 @@ require_once __DIR__ . '/../includes/header.php';
 <div class="page-content">
     <div class="d-flex align-items-center justify-content-between mb-3 flex-wrap gap-2">
         <h5 class="mb-0">Follow-up Status Master</h5>
-        <a class="btn btn-sm btn-outline-secondary" href="/Dowera_Systems/pages/followups.php">Back to Follow-ups</a>
+        <a class="btn btn-sm btn-outline-secondary" href="<?= BASE_URL ?>pages/followups.php">Back to Follow-ups</a>
     </div>
 
     <div class="row g-3">
@@ -201,7 +201,7 @@ require_once __DIR__ . '/../includes/header.php';
                     <div class="d-flex gap-2 mt-3">
                         <button class="btn btn-danger" type="submit"><?= $editRow ? 'Update' : 'Create' ?></button>
                         <?php if ($editRow): ?>
-                            <a class="btn btn-outline-secondary" href="/Dowera_Systems/pages/followup_statuses.php">Cancel</a>
+                            <a class="btn btn-outline-secondary" href="<?= BASE_URL ?>pages/followup_statuses.php">Cancel</a>
                         <?php endif; ?>
                     </div>
                 </form>
@@ -247,7 +247,7 @@ require_once __DIR__ . '/../includes/header.php';
                                 </td>
                                 <td class="d-flex gap-2">
                                     <?php if ($canManage): ?>
-                                        <a class="btn btn-sm btn-outline-primary" href="/Dowera_Systems/pages/followup_statuses.php?edit=<?= (int)$r['id'] ?>">Edit</a>
+                                        <a class="btn btn-sm btn-outline-primary" href="<?= BASE_URL ?>pages/followup_statuses.php?edit=<?= (int)$r['id'] ?>">Edit</a>
                                         <?php if (empty($r['is_default'])): ?>
                                             <form method="post" data-confirm="Deactivate this follow-up status?">
                                                 <input type="hidden" name="action" value="delete">

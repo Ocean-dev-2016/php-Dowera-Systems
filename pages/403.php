@@ -13,7 +13,7 @@ http_response_code(403);
     <div class="text-center px-4">
         <h1 class="display-5 fw-bold mb-3">Access Denied</h1>
         <p class="text-muted">You don't have permission to view this page.</p>
-        <a href="/Dowera_Systems/pages/dashboard.php" class="btn btn-outline-light mt-3">
+        <a href="<?= BASE_URL ?>pages/dashboard.php" class="btn btn-outline-light mt-3">
             <i class="bi bi-house-door"></i> Back to Dashboard
         </a>
     </div>

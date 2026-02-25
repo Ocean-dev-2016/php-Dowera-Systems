@@ -497,7 +497,7 @@ function loadStates(countryId, selectedStateId) {
         if (st) { st.disabled = true; fillSelect(st, [], '-- Select State --'); }
         return Promise.resolve();
     }
-    return fetch('/Dowera_Systems/pages/api/locations.php?action=states&country_id=' + encodeURIComponent(countryId))
+    return fetch('<?= BASE_URL ?>pages/api/locations.php?action=states&country_id=' + encodeURIComponent(countryId))
         .then(function (r) { return r.json(); })
         .then(function (d) {
             var rows = (d && d.rows) ? d.rows : [];
@@ -517,7 +517,7 @@ function loadCities(stateId, selectedCityId) {
         if (ct) { ct.disabled = true; fillSelect(ct, [], '-- Select City --'); }
         return Promise.resolve();
     }
-    return fetch('/Dowera_Systems/pages/api/locations.php?action=cities&state_id=' + encodeURIComponent(stateId))
+    return fetch('<?= BASE_URL ?>pages/api/locations.php?action=cities&state_id=' + encodeURIComponent(stateId))
         .then(function (r) { return r.json(); })
         .then(function (d) {
             var rows = (d && d.rows) ? d.rows : [];

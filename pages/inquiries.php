@@ -573,7 +573,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_action'])) {
             $newId = (int)$pdo->lastInsertId();
             $displayNo = normalizeInquiryNo($inq_no, $newId);
             $leadName = $getLeadNameForInquiry($newId);
-            $inquiryUrl = '/Dowera_Systems/pages/inquiries.php#row-' . $newId;
+            $inquiryUrl = BASE_URL . 'pages/inquiries.php#row-' . $newId;
             try {
                 if ($currentUserId > 0) {
                     pushNotification(

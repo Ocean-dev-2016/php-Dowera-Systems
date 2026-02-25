@@ -342,7 +342,7 @@ require_once __DIR__ . '/../includes/header.php';
 <!-- Info banner -->
 <div style="background:rgba(204,0,0,0.06);border:1px solid rgba(204,0,0,0.15);border-radius:10px;padding:0.75rem 1.1rem;margin-bottom:1.25rem;display:flex;align-items:center;gap:0.75rem;font-size:0.82rem;color:var(--text-muted);">
     <i class="bi bi-info-circle-fill text-red"></i>
-    Colors set here are applied directly to badges on the <a href="/Dowera_Systems/pages/inquiries.php" style="color:#CC0000;font-weight:600;">Inquiries</a> page. Changes reflect immediately.
+    Colors set here are applied directly to badges on the <a href="<?= BASE_URL ?>pages/inquiries.php" style="color:#CC0000;font-weight:600;">Inquiries</a> page. Changes reflect immediately.
 </div>
 
 <!-- Table Card -->

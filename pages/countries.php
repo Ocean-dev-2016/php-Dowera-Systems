@@ -95,7 +95,7 @@ require_once __DIR__ . '/../includes/header.php';
 <div class="page-content">
     <div class="d-flex align-items-center justify-content-between mb-3">
         <h5 class="mb-0">Countries</h5>
-        <a class="btn btn-sm btn-outline-secondary" href="/Dowera_Systems/pages/states.php">Manage States</a>
+        <a class="btn btn-sm btn-outline-secondary" href="<?= BASE_URL ?>pages/states.php">Manage States</a>
     </div>
 
     <div class="row g-3">
@@ -121,7 +121,7 @@ require_once __DIR__ . '/../includes/header.php';
                     <div class="d-flex gap-2">
                         <button class="btn btn-danger" type="submit"><?= $editRow ? 'Update' : 'Create' ?></button>
                         <?php if ($editRow): ?>
-                            <a class="btn btn-outline-secondary" href="/Dowera_Systems/pages/countries.php">Cancel</a>
+                            <a class="btn btn-outline-secondary" href="<?= BASE_URL ?>pages/countries.php">Cancel</a>
                         <?php endif; ?>
                     </div>
                 </form>
@@ -153,7 +153,7 @@ require_once __DIR__ . '/../includes/header.php';
                                 </td>
                                 <td class="d-flex gap-2">
                                     <?php if ($canEdit): ?>
-                                        <a class="btn btn-sm btn-outline-primary" href="/Dowera_Systems/pages/countries.php?edit=<?= (int)$r['id'] ?>">Edit</a>
+                                        <a class="btn btn-sm btn-outline-primary" href="<?= BASE_URL ?>pages/countries.php?edit=<?= (int)$r['id'] ?>">Edit</a>
                                     <?php endif; ?>
                                     <?php if ($canDelete): ?>
                                         <form method="post" data-confirm="Delete this country?">
