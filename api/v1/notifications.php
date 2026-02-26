@@ -51,16 +51,28 @@ try {
     if ($limit < 1) $limit = 12;
     if ($limit > 50) $limit = 50;
 
+    // Pagination parameters
+    $page = max(1, (int)($_GET['page'] ?? 1));
+    $perPage = (int)($_GET['per_page'] ?? $limit);
+    if ($perPage < 1) $perPage = $limit;
+    if ($perPage > 50) $perPage = 50;
+    $offset = ($page - 1) * $perPage;
+
     $countStmt = $pdo->prepare("SELECT COUNT(*) FROM notifications WHERE user_id=? AND is_read=0");
     $countStmt->execute([$userId]);
     $unread = (int)$countStmt->fetchColumn();
+
+    // Get total count for all notifications
+    $totalCountStmt = $pdo->prepare("SELECT COUNT(*) FROM notifications WHERE user_id=?");
+    $totalCountStmt->execute([$userId]);
+    $total = (int)$totalCountStmt->fetchColumn();
 
     $listStmt = $pdo->prepare("
         SELECT id, title, message, type, reference_type, reference_id, link_url, is_read, created_at
         FROM notifications
         WHERE user_id=?
         ORDER BY id DESC
-        LIMIT $limit
+        LIMIT $perPage OFFSET $offset
     ");
     $listStmt->execute([$userId]);
     $rows = $listStmt->fetchAll(PDO::FETCH_ASSOC);
@@ -86,6 +98,11 @@ try {
     apiJson(200, $msg, [
         'unread' => $unread,
         'notifications' => $items,
+        'pagination' => [
+            'page' => $page,
+            'per_page' => $perPage,
+            'total' => $total
+        ]
     ], 200);
 } catch (Throwable $e) {
     apiJson(500, 'Failed to load notifications', new stdClass(), 500);

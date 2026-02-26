@@ -1,7 +1,12 @@
 <?php
 /**
  * Users List API
- * Returns a list of active users (id, name) for "Assigned To" dropdowns.
+ * Returns a paginated list of active users.
+ * 
+ * Query Params:
+ *   - page: Page number (default: 1)
+ *   - per_page: Items per page (default: 20, max: 50)
+ *   - q: Search by name or username
  */
 
 require_once __DIR__ . '/_bootstrap.php';
@@ -17,20 +22,64 @@ if (!$user) {
     apiJson(401, 'Invalid or expired token', new stdClass(), 401);
 }
 
-// Logic to fetch users
+// Pagination parameters
+$page = max(1, (int)($_GET['page'] ?? 1));
+$perPage = (int)($_GET['per_page'] ?? 20);
+if ($perPage < 1) $perPage = 20;
+if ($perPage > 50) $perPage = 50;
+$offset = ($page - 1) * $perPage;
+
+// Search parameter
+$search = trim((string)($_GET['q'] ?? ''));
+
+// Build query
 try {
-    $stmt = $pdo->query("SELECT id, name FROM users WHERE is_active = 1 ORDER BY name ASC");
+    $where = "is_active = 1";
+    $params = [];
+    
+    if ($search !== '') {
+        $where .= " AND (name LIKE ? OR username LIKE ?)";
+        $params[] = '%' . $search . '%';
+        $params[] = '%' . $search . '%';
+    }
+    
+    // Get total count
+    $countStmt = $pdo->prepare("SELECT COUNT(*) FROM users WHERE $where");
+    $countStmt->execute($params);
+    $total = (int)$countStmt->fetchColumn();
+    
+    // Get paginated users
+    $stmt = $pdo->prepare("
+        SELECT id, name, username, email, phone, role_id 
+        FROM users 
+        WHERE $where 
+        ORDER BY name ASC 
+        LIMIT $perPage OFFSET $offset
+    ");
+    $stmt->execute($params);
     $users = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
     // Normalize output
     $result = array_map(function($u) {
         return [
             'id'   => (int)$u['id'],
-            'name' => (string)($u['name'] ?? '')
+            'name' => (string)($u['name'] ?? ''),
+            'username' => (string)($u['username'] ?? ''),
+            'email' => (string)($u['email'] ?? ''),
+            'phone' => (string)($u['phone'] ?? '')
         ];
     }, $users);
 
-    apiJson(200, 'Users fetched successfully', $result, 200);
+    $message = count($result) > 0 ? 'Users fetched successfully' : 'No users found';
+    apiJson(200, $message, [
+        'items' => $result,
+        'pagination' => [
+            'page' => $page,
+            'per_page' => $perPage,
+            'total' => $total,
+            'total_pages' => ceil($total / $perPage)
+        ]
+    ], 200);
 
 } catch (PDOException $e) {
     apiJson(500, 'Database error: ' . $e->getMessage(), new stdClass(), 500);
