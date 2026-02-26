@@ -155,6 +155,7 @@ try {
                 'page' => $page,
                 'per_page' => $perPage,
                 'total' => $total,
+                'total_pages' => ceil($total / $perPage),
             ],
         ], 200);
     }
@@ -378,5 +379,5 @@ try {
 
     apiJson(400, 'Unknown action', new stdClass(), 400);
 } catch (Throwable $e) {
-    apiJson(500, 'Internal Server Error', new stdClass(), 500);
+    apiJson(500, 'Error: ' . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine(), new stdClass(), 500);
 }
