@@ -153,6 +153,7 @@ try {
                 'page' => $page,
                 'per_page' => $perPage,
                 'total' => $total,
+                'total_pages' => ceil($total / $perPage),
             ],
         ], 200);
     }
