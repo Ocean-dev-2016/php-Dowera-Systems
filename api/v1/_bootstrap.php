@@ -208,3 +208,34 @@ function apiUserPermissionsStructured(PDO $pdo, array $user): array {
 
     return $result;
 }
+
+/**
+ * Require attendance check before accessing any module
+ * Call this in protected APIs after validateApiToken()
+ * Skip for: super_admin role, attendance API itself
+ */
+function apiRequireAttendance(PDO $pdo, array $user, string $currentApi = ''): void {
+    // Skip attendance check for certain APIs
+    $skipApis = ['attendance', 'login', 'logout', 'profile', 'permissions'];
+    if (in_array($currentApi, $skipApis)) {
+        return;
+    }
+    
+    // Skip for super_admin
+    $roleSlug = (string)($user['role_slug'] ?? '');
+    if ($roleSlug === 'super_admin') {
+        return;
+    }
+    
+    $today = date('Y-m-d');
+    $lastPunchDate = $user['last_punch_date'] ?? null;
+    $hasPunchedIn = !empty($user['punch_in_datetime']) && $lastPunchDate === $today;
+    
+    if (!$hasPunchedIn) {
+        apiJson(403, 'Please mark your attendance (punch in) first to access other modules', [
+            'requires_attendance' => true,
+            'attendance_required' => true,
+            'action_required' => 'punch_in'
+        ], 403);
+    }
+}

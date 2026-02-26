@@ -3,6 +3,8 @@
  * Dowera API v1 — Login
  * Method: POST
  * Params: username, password
+ * 
+ * Returns attendance status after successful login
  */
 
 require_once __DIR__ . '/_bootstrap.php';
@@ -42,6 +44,29 @@ try {
 
         // Standardize data (No Nulls)
         $profilePhoto = (string)($user['profile_photo'] ?? '');
+        
+        // Get user's punch times
+        $punchInTime = (string)($user['punch_in_time'] ?? '09:00:00');
+        $punchOutTime = (string)($user['punch_out_time'] ?? '18:00:00');
+        
+        // Check today's attendance status
+        $today = date('Y-m-d');
+        $lastPunchDate = $user['last_punch_date'] ?? null;
+        
+        $hasPunchedIn = !empty($user['punch_in_datetime']) && $lastPunchDate === $today;
+        $hasPunchedOut = !empty($user['punch_out_datetime']) && $lastPunchDate === $today;
+        
+        // Determine attendance status
+        $attendanceStatus = 'absent';
+        if ($hasPunchedIn && $hasPunchedOut) {
+            $attendanceStatus = 'completed';
+        } elseif ($hasPunchedIn) {
+            $attendanceStatus = 'punched_in';
+        }
+        
+        // Check if attendance is required (force punch if not done)
+        $attendanceRequired = ($lastPunchDate !== $today);
+        
         $userData = [
             'id'            => (int)$user['id'],
             'username'      => (string)($user['username'] ?? ''),
@@ -50,12 +75,29 @@ try {
             'phone'         => (string)($user['phone'] ?? ''),
             'role'          => (string)($user['role_slug'] ?? ''),
             'role_name'     => (string)($user['role_name'] ?? ''),
-            'profile_photo' => $profilePhoto !== '' ? BASE_URL . 'assets/uploads/profiles/' . $profilePhoto : ''
+            'profile_photo' => $profilePhoto !== '' ? BASE_URL . 'assets/uploads/profiles/' . $profilePhoto : '',
+            'punch_in_time' => $punchInTime,
+            'punch_out_time' => $punchOutTime
+        ];
+        
+        // Attendance info
+        $attendanceInfo = [
+            'attendance_required' => $attendanceRequired,
+            'status' => $attendanceStatus,
+            'punch_in_time' => $punchInTime,
+            'punch_out_time' => $punchOutTime,
+            'has_punched_in' => $hasPunchedIn,
+            'has_punched_out' => $hasPunchedOut,
+            'punch_in_datetime' => $user['punch_in_datetime'] ?? null,
+            'punch_out_datetime' => $user['punch_out_datetime'] ?? null,
+            'punch_in_photo' => !empty($user['punch_in_photo']) ? BASE_URL . 'assets/uploads/attendance/' . $user['punch_in_photo'] : null,
+            'punch_out_photo' => !empty($user['punch_out_photo']) ? BASE_URL . 'assets/uploads/attendance/' . $user['punch_out_photo'] : null
         ];
 
         apiJson(200, 'Login successful', [
             'token' => $token,
-            'user'  => $userData,
+            'user' => $userData,
+            'attendance' => $attendanceInfo
         ], 200);
     } else {
         apiJson(401, 'Invalid credentials', new stdClass(), 401);
