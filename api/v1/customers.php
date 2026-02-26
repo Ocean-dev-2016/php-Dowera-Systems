@@ -117,10 +117,13 @@ try {
     }
 
     if ($action === 'list') {
-        $q = trim((string)($_GET['q'] ?? ''));
-        $active = (string)($_GET['active'] ?? '');
-        $page = max(1, (int)($_GET['page'] ?? 1));
-        $perPage = (int)($_GET['per_page'] ?? 20);
+        $in = customersInput();
+        $q = trim((string)($in['q'] ?? $_GET['q'] ?? ''));
+        $active = (string)($in['active'] ?? $_GET['active'] ?? '');
+        $page = max(1, (int)($in['page'] ?? $_GET['page'] ?? 1));
+        $perPage = (int)($in['per_page'] ?? $_GET['per_page'] ?? 20);
+        $reqUserId = (int)($in['user_id'] ?? $in['id'] ?? $_GET['user_id'] ?? $_GET['id'] ?? 0);
+
         if ($perPage < 1) $perPage = 20;
         if ($perPage > 50) $perPage = 50;
         $offset = ($page - 1) * $perPage;
@@ -130,6 +133,9 @@ try {
         if ($roleSlug !== 'super_admin') {
             $where[] = "assigned_to = ?";
             $params[] = $userId;
+        } elseif ($reqUserId > 0) {
+            $where[] = "assigned_to = ?";
+            $params[] = $reqUserId;
         }
         if ($q !== '') {
             $where[] = "(customer_name LIKE ? OR customer_code LIKE ? OR phone LIKE ?)";
