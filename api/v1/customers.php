@@ -18,6 +18,10 @@ require_once __DIR__ . '/_bootstrap.php';
 apiRequireMethod('GET', 'POST');
 
 $user = validateApiToken($pdo);
+
+// Require attendance check before accessing any module
+apiRequireAttendance($pdo, $user, 'customers');
+
 apiRequirePermission($pdo, $user, 'customers', 'view');
 
 function customersInput(): array {
