@@ -74,6 +74,7 @@ function dealersRow(array $r): array {
         'gst_no' => (string)($r['gst_no'] ?? ''),
         'territory' => (string)($r['territory'] ?? ''),
         'assigned_to' => (int)($r['assigned_to'] ?? 0),
+        'assigned_to_name' => (string)($r['assigned_to_name'] ?? ''),
         'remarks' => (string)($r['remarks'] ?? ''),
         'is_active' => (int)($r['is_active'] ?? 0) === 1,
         'created_by' => (int)($r['created_by'] ?? 0),
@@ -90,7 +91,13 @@ try {
         $id = (int)($_GET['id'] ?? 0);
         if ($id <= 0) apiJson(400, 'Invalid id', new stdClass(), 400);
 
-        $sql = "SELECT * FROM dealers WHERE id=?";
+        // $sql = "SELECT * FROM dealers WHERE id=?";
+        $sql = "
+    SELECT d.*, u.name AS assigned_to_name
+    FROM dealers d
+    LEFT JOIN users u ON u.id = d.assigned_to
+    WHERE d.id=?
+";
         $params = [$id];
         if ($roleSlug !== 'super_admin') {
             $sql .= " AND assigned_to = ?";
@@ -143,7 +150,15 @@ try {
         $countSt->execute($params);
         $total = (int)$countSt->fetchColumn();
 
-        $listSt = $pdo->prepare("SELECT * FROM dealers $whereSql ORDER BY id DESC LIMIT $perPage OFFSET $offset");
+        // $listSt = $pdo->prepare("SELECT * FROM dealers $whereSql ORDER BY id DESC LIMIT $perPage OFFSET $offset");
+        $listSt = $pdo->prepare("
+    SELECT d.*, u.name AS assigned_to_name
+    FROM dealers d
+    LEFT JOIN users u ON u.id = d.assigned_to
+    $whereSql
+    ORDER BY d.id DESC
+    LIMIT $perPage OFFSET $offset
+");
         $listSt->execute($params);
         $rows = $listSt->fetchAll(PDO::FETCH_ASSOC);
         $items = array_map('dealersRow', $rows);
