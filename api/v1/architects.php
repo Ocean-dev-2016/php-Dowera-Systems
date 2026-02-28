@@ -71,6 +71,7 @@ function architectsRow(array $r): array {
         'city' => (string)($r['city'] ?? ''),
         'pincode' => (string)($r['pincode'] ?? ''),
         'assigned_to' => (int)($r['assigned_to'] ?? 0),
+        'assigned_to_name' => (string)($r['assigned_to_name'] ?? ''),
         'remarks' => (string)($r['remarks'] ?? ''),
         'is_active' => (int)($r['is_active'] ?? 0) === 1,
         'created_by' => (int)($r['created_by'] ?? 0),
@@ -87,7 +88,10 @@ try {
         $id = (int)($_GET['id'] ?? 0);
         if ($id <= 0) apiJson(400, 'Invalid id', new stdClass(), 400);
 
-        $sql = "SELECT * FROM architects WHERE id=?";
+        $sql = "SELECT a.*, u.name AS assigned_to_name 
+                FROM architects a 
+                LEFT JOIN users u ON u.id = a.assigned_to 
+                WHERE a.id=?";
         $params = [$id];
         if ($roleSlug !== 'super_admin') {
             $sql .= " AND assigned_to = ?";
@@ -141,7 +145,14 @@ try {
         $countSt->execute($params);
         $total = (int)$countSt->fetchColumn();
 
-        $listSt = $pdo->prepare("SELECT * FROM architects $whereSql ORDER BY id DESC LIMIT $perPage OFFSET $offset");
+        $listSt = $pdo->prepare("
+            SELECT a.*, u.name AS assigned_to_name
+            FROM architects a
+            LEFT JOIN users u ON u.id = a.assigned_to
+            $whereSql
+            ORDER BY a.id DESC
+            LIMIT $perPage OFFSET $offset
+        ");
         $listSt->execute($params);
         $rows = $listSt->fetchAll(PDO::FETCH_ASSOC);
         $items = array_map('architectsRow', $rows);
