@@ -421,5 +421,5 @@ try {
 
     apiJson(400, 'Unknown action', new stdClass(), 400);
 } catch (Throwable $e) {
-    apiJson(500, 'Internal Server Error', new stdClass(), 500);
+    apiJson(500, $e->getMessage(), new stdClass(), 500);
 }
