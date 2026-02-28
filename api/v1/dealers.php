@@ -183,28 +183,35 @@ try {
             VALUES
                 (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ");
-        $stmt->execute([
-            $dealerCodeRaw === '' ? null : sanitize($dealerCodeRaw),
-            $dealerName,
-            sanitize((string)($in['contact_person'] ?? '')),
-            sanitize((string)($in['phone'] ?? '')),
-            sanitize((string)($in['alternate_phone'] ?? '')),
-            sanitize((string)($in['email'] ?? '')),
-            sanitize((string)($in['address'] ?? '')),
-            sanitize($countryName),
-            $countryId > 0 ? $countryId : null,
-            $stateId > 0 ? $stateId : null,
-            $cityId > 0 ? $cityId : null,
-            sanitize($cityName ?: (string)($in['city'] ?? '')),
-            sanitize($stateName ?: (string)($in['state'] ?? '')),
-            sanitize((string)($in['pincode'] ?? '')),
-            sanitize((string)($in['gst_no'] ?? '')),
-            sanitize((string)($in['territory'] ?? '')),
-            ($in['assigned_to'] ?? '') !== '' ? (int)$in['assigned_to'] : null,
-            sanitize((string)($in['remarks'] ?? '')),
-            (int)($in['is_active'] ?? 1) ? 1 : 0,
-            $userId,
-        ]);
+        try {
+            $stmt->execute([
+                $dealerCodeRaw === '' ? null : sanitize($dealerCodeRaw),
+                $dealerName,
+                sanitize((string)($in['contact_person'] ?? '')),
+                sanitize((string)($in['phone'] ?? '')),
+                sanitize((string)($in['alternate_phone'] ?? '')),
+                sanitize((string)($in['email'] ?? '')),
+                sanitize((string)($in['address'] ?? '')),
+                sanitize($countryName),
+                $countryId > 0 ? $countryId : null,
+                $stateId > 0 ? $stateId : null,
+                $cityId > 0 ? $cityId : null,
+                sanitize($cityName ?: (string)($in['city'] ?? '')),
+                sanitize($stateName ?: (string)($in['state'] ?? '')),
+                sanitize((string)($in['pincode'] ?? '')),
+                sanitize((string)($in['gst_no'] ?? '')),
+                sanitize((string)($in['territory'] ?? '')),
+                ($in['assigned_to'] ?? '') !== '' ? (int)$in['assigned_to'] : null,
+                sanitize((string)($in['remarks'] ?? '')),
+                (int)($in['is_active'] ?? 1) ? 1 : 0,
+                $userId,
+            ]);
+        } catch (PDOException $e) {
+            if (dbIsDuplicateKey($e) && str_contains($e->getMessage(), 'dealer_code')) {
+                apiJson(400, 'Dealer code already exists', new stdClass(), 400);
+            }
+            throw $e;
+        }
 
         $newId = (int)$pdo->lastInsertId();
         if (!empty($in['converted_from_inq_id'])) {
@@ -341,17 +348,36 @@ try {
             apiJson(400, 'No fields to update', new stdClass(), 400);
         }
 
+        // Check if the record exists first to distinguish between "not found" and "no changes"
+        $checkSql = "SELECT id FROM dealers WHERE id=?";
+        $checkParams = [$id];
+        if ($roleSlug !== 'super_admin') {
+            $checkSql .= " AND assigned_to = ?";
+            $checkParams[] = $userId;
+        }
+        $checkSt = $pdo->prepare($checkSql);
+        $checkSt->execute($checkParams);
+        if (!$checkSt->fetch()) {
+            apiJson(404, 'Dealer not found', new stdClass(), 404);
+        }
+
         $sql = "UPDATE dealers SET " . implode(", ", $set) . " WHERE id=?";
-        $params[] = $id;
+        $updateParams = array_merge($params, [$id]);
 
         if ($roleSlug !== 'super_admin') {
             $sql .= " AND assigned_to = ?";
-            $params[] = $userId;
+            $updateParams[] = $userId;
         }
 
-        $st = $pdo->prepare($sql);
-        $st->execute($params);
-        if ($st->rowCount() < 1) apiJson(404, 'Dealer not found', new stdClass(), 404);
+        try {
+            $st = $pdo->prepare($sql);
+            $st->execute($updateParams);
+        } catch (PDOException $e) {
+            if (dbIsDuplicateKey($e) && str_contains($e->getMessage(), 'dealer_code')) {
+                apiJson(400, 'Dealer code already exists', new stdClass(), 400);
+            }
+            throw $e;
+        }
 
         apiJson(200, 'Dealer updated', new stdClass(), 200);
     }
@@ -379,5 +405,5 @@ try {
 
     apiJson(400, 'Unknown action', new stdClass(), 400);
 } catch (Throwable $e) {
-    apiJson(500, 'Error: ' . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine(), new stdClass(), 500);
+    apiJson(500, 'Internal Server Error', new stdClass(), 500);
 }
