@@ -48,14 +48,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $desc = trim((string)($_POST['description'] ?? ''));
 
         if ($name === '') {
-            setFlash('danger', 'Source Name is required');
+            setFlash('danger', 'Inquiry Source Name is required');
             redirect('pages/sources.php' . ($id > 0 ? '?edit=' . $id : ''));
         }
 
         $dup = $pdo->prepare("SELECT id FROM inquiry_sources WHERE LOWER(source_name) = LOWER(?) AND id <> ? LIMIT 1");
         $dup->execute([sanitize($name), $id]);
         if ($dup->fetchColumn()) {
-            setFlash('danger', 'Source Name already exists');
+            setFlash('danger', 'Inquiry Source Name already exists');
             redirect('pages/sources.php' . ($id > 0 ? '?edit=' . $id : ''));
         }
 

@@ -8,7 +8,7 @@
  */
 
 require_once __DIR__ . '/_bootstrap.php';
-apiRequireMethod('GET');
+apiRequireMethod('GET', 'POST');
 
 $_GET['action'] = 'list';
 require __DIR__ . '/architects.php';

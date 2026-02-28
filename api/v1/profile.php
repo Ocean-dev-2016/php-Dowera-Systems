@@ -30,6 +30,17 @@ function profileRow(array $u, string $today): array {
     $hasPunchedIn = !empty($u['punch_in_datetime']) && $lastPunchDate === $today;
     $hasPunchedOut = !empty($u['punch_out_datetime']) && $lastPunchDate === $today;
     
+    // Determine attendance status
+    $attendanceStatus = 'absent';
+    if ($hasPunchedIn && $hasPunchedOut) {
+        $attendanceStatus = 'completed';
+    } elseif ($hasPunchedIn) {
+        $attendanceStatus = 'punched_in';
+    }
+    
+    // Check if attendance is required (force punch if not done)
+    $attendanceRequired = ($lastPunchDate !== $today);
+    
     return [
         'user' => [
             'id'            => (int)$u['id'],
@@ -43,11 +54,17 @@ function profileRow(array $u, string $today): array {
             'punch_in_time' => $punchInTime,
             'punch_out_time' => $punchOutTime
         ],
-        'attendance_today' => [
+        'attendance' => [
+            'attendance_required' => $attendanceRequired,
+            'status' => $attendanceStatus,
+            'punch_in_time' => $punchInTime,
+            'punch_out_time' => $punchOutTime,
             'has_punched_in' => $hasPunchedIn,
             'has_punched_out' => $hasPunchedOut,
             'punch_in_datetime' => $u['punch_in_datetime'] ?? null,
-            'punch_out_datetime' => $u['punch_out_datetime'] ?? null
+            'punch_out_datetime' => $u['punch_out_datetime'] ?? null,
+            'punch_in_photo' => !empty($u['punch_in_photo']) ? BASE_URL . 'assets/uploads/attendance/' . $u['punch_in_photo'] : null,
+            'punch_out_photo' => !empty($u['punch_out_photo']) ? BASE_URL . 'assets/uploads/attendance/' . $u['punch_out_photo'] : null
         ]
     ];
 }
@@ -202,9 +219,7 @@ try {
         $updatedUser = $st->fetch(PDO::FETCH_ASSOC);
 
         $final = profileRow($updatedUser, $today);
-        apiJson(200, 'Profile updated successfully', [
-            'user' => $final['user']
-        ], 200);
+        apiJson(200, 'Profile updated successfully', $final, 200);
     }
 
     apiJson(400, 'Unknown action', new stdClass(), 400);
