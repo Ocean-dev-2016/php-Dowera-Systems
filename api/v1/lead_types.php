@@ -8,7 +8,7 @@
  */
 
 require_once __DIR__ . '/_bootstrap.php';
-apiRequireMethod('GET');
+apiRequireMethod('POST');
 
 // Authenticate Token
 $user = validateApiToken($pdo);

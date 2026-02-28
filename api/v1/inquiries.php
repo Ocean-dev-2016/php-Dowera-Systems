@@ -1,0 +1,441 @@
+<?php
+/**
+ * Dowera API v1 — Inquiries (Master)
+ * Methods: GET, POST
+ * Requires: Authorization: Bearer <token>
+ *
+ * GET actions:
+ * - action=list (default) : ?q=&page=1&per_page=20&status=&type=
+ * - action=get&id=123
+ *
+ * POST actions:
+ * - action=create
+ * - action=update&id=123
+ * - action=delete&id=123
+ */
+
+require_once __DIR__ . '/_bootstrap.php';
+apiRequireMethod('GET', 'POST');
+
+$user = validateApiToken($pdo);
+
+// Require attendance check
+apiRequireAttendance($pdo, $user, 'inquiries');
+
+apiRequirePermission($pdo, $user, 'inquiries', 'view');
+
+function inquiriesInput(): array {
+    return apiRequestData();
+}
+
+/**
+ * Determine dynamic column names for budget and notes (compatibility with various schemas)
+ */
+function inquiriesResolveDynamicCols(PDO $pdo): array {
+    static $cols = null;
+    if ($cols !== null) return $cols;
+
+    $budget = 'budget';
+    try { $pdo->query("SELECT budget FROM inquiries LIMIT 1"); } catch (Throwable $e) { $budget = 'estimated_value'; }
+    $notes = 'notes';
+    try { $pdo->query("SELECT notes FROM inquiries LIMIT 1"); } catch (Throwable $e) { $notes = 'remarks'; }
+
+    $cols = ['budget' => $budget, 'notes' => $notes];
+    return $cols;
+}
+
+function inquiriesRow(array $r): array {
+    $dynamic = inquiriesResolveDynamicCols($GLOBALS['pdo'] ?? null);
+    
+    return [
+        'id'          => (int)($r['id'] ?? 0),
+        'inquiry_no'  => (string)($r['inquiry_no'] ?? ''),
+        'lead_type'   => (string)($r['lead_type'] ?? ''),
+        'dealer_id'   => (int)($r['dealer_id'] ?? 0),
+        'dealer_name' => (string)($r['dealer_name'] ?? ''),
+        'architect_id'   => (int)($r['architect_id'] ?? 0),
+        'architect_name' => (string)($r['architect_name'] ?? ''),
+        'customer_id'   => (int)($r['customer_id'] ?? 0),
+        'customer_name' => (string)($r['customer_name'] ?? ''),
+        'source_id'     => (int)($r['source_id'] ?? 0),
+        'source_name'   => (string)($r['source_name'] ?? ''),
+        'assigned_to'   => (int)($r['assigned_to'] ?? 0),
+        'assigned_name' => (string)($r['assigned_name'] ?? ''),
+        'status'        => (string)($r['status'] ?? ''),
+        'priority'      => (string)($r['priority'] ?? 'Medium'),
+        'budget'        => (float)($r[$dynamic['budget']] ?? 0),
+        'notes'         => (string)($r[$dynamic['notes']] ?? ''),
+        'inquiry_date'  => (string)($r['inquiry_date'] ?? ''),
+        'basic_customer_name'  => (string)($r['basic_customer_name'] ?? ''),
+        'basic_contact_person' => (string)($r['basic_contact_person'] ?? ''),
+        'basic_mobile'         => (string)($r['basic_mobile'] ?? ''),
+        'basic_alt_mobile'     => (string)($r['basic_alt_mobile'] ?? ''),
+        'basic_email'          => (string)($r['basic_email'] ?? ''),
+        'basic_address'        => (string)($r['basic_address'] ?? ''),
+        'basic_country_id'     => (int)($r['basic_country_id'] ?? 0),
+        'basic_state_id'       => (int)($r['basic_state_id'] ?? 0),
+        'basic_city_id'        => (int)($r['basic_city_id'] ?? 0),
+        'basic_pincode'        => (string)($r['basic_pincode'] ?? ''),
+        'is_active'            => (int)($r['is_active'] ?? 0) === 1,
+        'created_by'           => (int)($r['created_by'] ?? 0),
+        'created_at'           => (string)($r['created_at'] ?? ''),
+    ];
+}
+
+$input = inquiriesInput();
+$action = (string)($input['action'] ?? ($_GET['action'] ?? 'list'));
+$roleSlug = (string)($user['role_slug'] ?? '');
+$userId = (int)($user['id'] ?? 0);
+$dynamicCols = inquiriesResolveDynamicCols($pdo);
+
+try {
+    if ($action === 'get') {
+        $id = (int)($input['id'] ?? ($_GET['id'] ?? 0));
+        if ($id <= 0) apiJson(400, 'Invalid id', new stdClass(), 400);
+
+        $sql = "
+            SELECT i.*, 
+                   d.dealer_name, a.architect_name, c.customer_name, 
+                   u.name AS assigned_name, src.source_name
+            FROM inquiries i
+            LEFT JOIN dealers d ON i.dealer_id = d.id
+            LEFT JOIN architects a ON i.architect_id = a.id
+            LEFT JOIN customers c ON i.customer_id = c.id
+            LEFT JOIN users u ON i.assigned_to = u.id
+            LEFT JOIN inquiry_sources src ON i.source_id = src.id
+            WHERE i.id = ?
+        ";
+        $params = [$id];
+        
+        // If not admin, verify ownership (assigned_to)
+        if ($roleSlug !== 'super_admin' && $roleSlug !== 'admin') {
+            $sql .= " AND i.assigned_to = ?";
+            $params[] = $userId;
+        }
+
+        $st = $pdo->prepare($sql);
+        $st->execute($params);
+        $row = $st->fetch(PDO::FETCH_ASSOC);
+        if (!$row) apiJson(404, 'Inquiry not found', new stdClass(), 404);
+
+        apiJson(200, 'OK', inquiriesRow($row), 200);
+    }
+
+    if ($action === 'list') {
+        $search = trim((string)($input['search'] ?? $input['q'] ?? $_GET['search'] ?? $_GET['q'] ?? ''));
+        $status = trim((string)($input['status'] ?? $_GET['status'] ?? ''));
+        $type   = trim((string)($input['type'] ?? $_GET['type'] ?? ''));
+        $page   = max(1, (int)($input['page'] ?? $_GET['page'] ?? 1));
+        $perPage = (int)($input['per_page'] ?? $_GET['per_page'] ?? 20);
+
+        if ($perPage < 1) $perPage = 20;
+        if ($perPage > 50) $perPage = 50;
+        $offset = ($page - 1) * $perPage;
+
+        $where = ["i.is_active = 1"];
+        $params = [];
+
+        if ($roleSlug !== 'super_admin' && $roleSlug !== 'admin') {
+            $where[] = "i.assigned_to = ?";
+            $params[] = $userId;
+        }
+
+        if ($status !== '') {
+            $resolvedStatus = $status;
+            if (is_numeric($status)) {
+                $st = $pdo->prepare("SELECT status_name FROM inquiry_statuses WHERE id = ?");
+                $st->execute([$status]);
+                $found = $st->fetchColumn();
+                if ($found) {
+                    $resolvedStatus = (string)$found;
+                    // Compatibility mapping: if master is "New Lead" but enum in inquiries is "New"
+                    if ($resolvedStatus === 'New Lead') {
+                        // Check if "New Lead" exists in inquiries, if not use "New"
+                        $check = $pdo->prepare("SELECT COUNT(*) FROM inquiries WHERE status = 'New Lead'");
+                        $check->execute();
+                        if ((int)$check->fetchColumn() === 0) {
+                            $resolvedStatus = 'New';
+                        }
+                    }
+                }
+            }
+            $where[] = "i.status = ?";
+            $params[] = $resolvedStatus;
+        }
+        if ($type !== '') {
+            $where[] = "i.lead_type = ?";
+            $params[] = $type;
+        }
+        if ($search !== '') {
+            $where[] = "(
+                i.inquiry_no LIKE ?
+                OR d.dealer_name LIKE ? OR d.contact_person LIKE ? OR d.phone LIKE ? OR d.email LIKE ? OR d.address LIKE ?
+                OR a.architect_name LIKE ? OR a.contact_person LIKE ? OR a.phone LIKE ? OR a.email LIKE ? OR a.address LIKE ?
+                OR c.customer_name LIKE ? OR c.contact_person LIKE ? OR i.basic_mobile LIKE ? OR i.basic_email LIKE ? OR i.basic_address LIKE ?
+                OR i.basic_customer_name LIKE ? OR i.basic_contact_person LIKE ? OR i.basic_mobile LIKE ? OR i.basic_email LIKE ? OR i.basic_address LIKE ?
+            )";
+            $like = '%' . $search . '%';
+            // 1 (inq_no) + 5 (dealer) + 5 (arch) + 5 (cust) + 5 (basic) = 21 params
+            for ($i = 0; $i < 21; $i++) $params[] = $like;
+        }
+
+        $whereSql = "WHERE " . implode(' AND ', $where);
+
+        $countSt = $pdo->prepare("
+            SELECT COUNT(*) 
+            FROM inquiries i
+            LEFT JOIN dealers d ON i.dealer_id = d.id
+            LEFT JOIN architects a ON i.architect_id = a.id
+            LEFT JOIN customers c ON i.customer_id = c.id
+            $whereSql
+        ");
+        $countSt->execute($params);
+        $total = (int)$countSt->fetchColumn();
+
+        $listSt = $pdo->prepare("
+            SELECT i.*, 
+                   d.dealer_name, a.architect_name, c.customer_name, 
+                   u.name AS assigned_name, src.source_name
+            FROM inquiries i
+            LEFT JOIN dealers d ON i.dealer_id = d.id
+            LEFT JOIN architects a ON i.architect_id = a.id
+            LEFT JOIN customers c ON i.customer_id = c.id
+            LEFT JOIN users u ON i.assigned_to = u.id
+            LEFT JOIN inquiry_sources src ON i.source_id = src.id
+            $whereSql
+            ORDER BY i.id DESC
+            LIMIT $perPage OFFSET $offset
+        ");
+        $listSt->execute($params);
+        $rows = $listSt->fetchAll(PDO::FETCH_ASSOC);
+        $items = array_map('inquiriesRow', $rows);
+
+        apiJson(200, count($items) > 0 ? 'OK' : 'No inquiries found', [
+            'items' => $items,
+            'pagination' => [
+                'page' => $page,
+                'per_page' => $perPage,
+                'total' => $total,
+                'total_pages' => ceil($total / $perPage),
+            ],
+        ], 200);
+    }
+
+    apiRequireMethod('POST');
+
+    if ($action === 'create') {
+        apiRequirePermission($pdo, $user, 'inquiries', 'add');
+
+        $leadType  = trim((string)($input['lead_type'] ?? ''));
+        $sourceId  = (int)($input['source_id'] ?? 0);
+        if ($leadType === '') apiJson(400, 'Lead type is required', new stdClass(), 400);
+        if ($sourceId <= 0) apiJson(400, 'Inquiry source is required', new stdClass(), 400);
+
+        $dealerId  = (int)($input['dealer_id'] ?? 0) ?: null;
+        $archId    = (int)($input['architect_id'] ?? 0) ?: null;
+        $custId    = (int)($input['customer_id'] ?? 0) ?: null;
+        $assigned  = (int)($input['assigned_to'] ?? 0) ?: null;
+        $status    = trim((string)($input['status'] ?? 'New'));
+        
+        // Resolve status ID to name
+        if (is_numeric($status)) {
+            $stRes = $pdo->prepare("SELECT status_name FROM inquiry_statuses WHERE id = ?");
+            $stRes->execute([$status]);
+            $foundName = $stRes->fetchColumn();
+            if ($foundName) {
+                $status = (string)$foundName;
+                if ($status === 'New Lead') {
+                    $check = $pdo->prepare("SELECT COUNT(*) FROM inquiries WHERE status = 'New Lead'");
+                    $check->execute();
+                    if ((int)$check->fetchColumn() === 0) $status = 'New';
+                }
+            }
+        }
+
+        $priority  = trim((string)($input['priority'] ?? 'Medium'));
+        $budget    = (float)($input['budget'] ?? 0);
+        $notes     = trim((string)($input['notes'] ?? ''));
+        $inqDate   = trim((string)($input['inquiry_date'] ?? date('Y-m-d')));
+
+        $basicName    = sanitize((string)($input['basic_customer_name'] ?? ''));
+        $basicContact = sanitize((string)($input['basic_contact_person'] ?? ''));
+        $basicMobile  = sanitize((string)($input['basic_mobile'] ?? ''));
+        $basicEmail   = sanitize((string)($input['basic_email'] ?? ''));
+        $basicAddress = sanitize((string)($input['basic_address'] ?? ''));
+        $basicCountry = (int)($input['basic_country_id'] ?? 0) ?: null;
+        $basicState   = (int)($input['basic_state_id'] ?? 0) ?: null;
+        $basicCity    = (int)($input['basic_city_id'] ?? 0) ?: null;
+        $basicPincode = sanitize((string)($input['basic_pincode'] ?? ''));
+
+        if ($leadType === 'Other' && $basicName === '') {
+            apiJson(400, 'Customer name is required for Direct inquiries', new stdClass(), 400);
+        }
+
+        // Generate inquiry number
+        $inqNo = null;
+        for ($i = 0; $i < 3; $i++) {
+            $inqNo = generateInquiryNo($pdo);
+            try {
+                $stmt = $pdo->prepare("
+                    INSERT INTO inquiries
+                    (inquiry_no, lead_type, dealer_id, architect_id, customer_id,
+                     basic_customer_name, basic_contact_person, basic_mobile, basic_email, basic_address,
+                     basic_country_id, basic_state_id, basic_city_id, basic_pincode,
+                     source_id, assigned_to, status, priority,
+                     {$dynamicCols['budget']}, {$dynamicCols['notes']}, inquiry_date, is_active, created_by)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+                ");
+                $stmt->execute([
+                    $inqNo, $leadType, $dealerId, $archId, $custId,
+                    $basicName, $basicContact, $basicMobile, $basicEmail, $basicAddress,
+                    $basicCountry, $basicState, $basicCity, $basicPincode,
+                    $sourceId, $assigned, $status, $priority,
+                    $budget, $notes, $inqDate, $userId
+                ]);
+                $newId = (int)$pdo->lastInsertId();
+                break;
+            } catch (PDOException $e) {
+                if ($i === 2) throw $e;
+                if (!dbIsDuplicateKey($e)) throw $e;
+            }
+        }
+
+        if (!isset($newId)) apiJson(500, 'Failed to generate unique inquiry number', new stdClass(), 500);
+
+        // Notify assigned user
+        if ($assigned && $assigned !== $userId) {
+            $displayNo = normalizeInquiryNo($inqNo, $newId);
+            pushNotification($pdo, $assigned, 'Inquiry Assigned', "$displayNo assigned to you", 'Inquiry Assigned', 'inquiry', $newId, BASE_URL . 'pages/inquiries.php#row-' . $newId, $userId);
+        }
+
+        apiJson(200, 'Inquiry created', ['id' => $newId, 'inquiry_no' => $inqNo], 200);
+    }
+
+    if ($action === 'update') {
+        apiRequirePermission($pdo, $user, 'inquiries', 'edit');
+
+        $id = (int)($input['id'] ?? ($_GET['id'] ?? 0));
+        if ($id <= 0) apiJson(400, 'Invalid id', new stdClass(), 400);
+
+        // Fetch current state for notification checks
+        $oldInq = $pdo->prepare("SELECT inquiry_no, assigned_to, status FROM inquiries WHERE id = ?");
+        $oldInq->execute([$id]);
+        $oldRow = $oldInq->fetch(PDO::FETCH_ASSOC);
+        if (!$oldRow) apiJson(404, 'Inquiry not found', new stdClass(), 404);
+
+        $allowedFields = [
+            'lead_type', 'dealer_id', 'architect_id', 'customer_id',
+            'basic_customer_name', 'basic_contact_person', 'basic_mobile', 'basic_email', 'basic_address',
+            'basic_country_id', 'basic_state_id', 'basic_city_id', 'basic_pincode',
+            'source_id', 'assigned_to', 'status', 'priority', 'inquiry_date', 'budget', 'notes'
+        ];
+
+        $set = [];
+        $params = [];
+        foreach ($allowedFields as $f) {
+            if (array_key_exists($f, $input)) {
+                $val = $input[$f];
+                if ($f === 'status' && is_numeric($val)) {
+                    $stRes = $pdo->prepare("SELECT status_name FROM inquiry_statuses WHERE id = ?");
+                    $stRes->execute([$val]);
+                    $foundName = $stRes->fetchColumn();
+                    if ($foundName) {
+                        $val = (string)$foundName;
+                        if ($val === 'New Lead') {
+                            $check = $pdo->prepare("SELECT COUNT(*) FROM inquiries WHERE status = 'New Lead'");
+                            $check->execute();
+                            if ((int)$check->fetchColumn() === 0) $val = 'New';
+                        }
+                    }
+                }
+
+                if ($f === 'budget') {
+                    $set[] = "{$dynamicCols['budget']} = ?";
+                    $params[] = (float)$val;
+                } elseif ($f === 'notes') {
+                    $set[] = "{$dynamicCols['notes']} = ?";
+                    $params[] = sanitize((string)$val);
+                } elseif (in_array($f, ['dealer_id', 'architect_id', 'customer_id', 'assigned_to', 'basic_country_id', 'basic_state_id', 'basic_city_id'])) {
+                    $set[] = "$f = ?";
+                    $params[] = ($val === '' || $val === null) ? null : (int)$val;
+                } else {
+                    $set[] = "$f = ?";
+                    $params[] = sanitize((string)$val);
+                }
+            }
+        }
+
+        if (empty($set)) apiJson(400, 'No fields to update', new stdClass(), 400);
+
+        $sql = "UPDATE inquiries SET " . implode(', ', $set) . " WHERE id = ?";
+        $params[] = $id;
+
+        // If not admin, verify ownership
+        if ($roleSlug !== 'super_admin' && $roleSlug !== 'admin') {
+            $sql .= " AND assigned_to = ?";
+            $params[] = $userId;
+        }
+
+        $pdo->prepare($sql)->execute($params);
+
+        // Notification checks
+        $newAssigned = isset($input['assigned_to']) ? (int)$input['assigned_to'] : (int)$oldRow['assigned_to'];
+        
+        // Re-resolve new status for notification check if it was an ID
+        $newStatus = (string)$oldRow['status'];
+        if (isset($input['status'])) {
+            $newStatus = (string)$input['status'];
+            if (is_numeric($newStatus)) {
+                $stRes = $pdo->prepare("SELECT status_name FROM inquiry_statuses WHERE id = ?");
+                $stRes->execute([$newStatus]);
+                $foundName = $stRes->fetchColumn();
+                if ($foundName) {
+                    $newStatus = (string)$foundName;
+                    if ($newStatus === 'New Lead') {
+                        $check = $pdo->prepare("SELECT COUNT(*) FROM inquiries WHERE status = 'New Lead'");
+                        $check->execute();
+                        if ((int)$check->fetchColumn() === 0) $newStatus = 'New';
+                    }
+                }
+            }
+        }
+        
+        $displayNo   = normalizeInquiryNo((string)$oldRow['inquiry_no'], $id);
+        $inquiryUrl  = BASE_URL . 'pages/inquiries.php#row-' . $id;
+
+        if ($newAssigned && $newAssigned !== $userId && $newAssigned !== (int)$oldRow['assigned_to']) {
+            pushNotification($pdo, $newAssigned, 'Inquiry Assigned', "$displayNo assigned to you", 'Inquiry Assigned', 'inquiry', $id, $inquiryUrl, $userId);
+        }
+        if ($newAssigned && $newAssigned !== $userId && $newStatus !== $oldRow['status']) {
+            pushNotification($pdo, $newAssigned, 'Inquiry Status Updated', "$displayNo moved to $newStatus", 'System', 'inquiry', $id, $inquiryUrl, $userId);
+        }
+
+        apiJson(200, 'Inquiry updated', new stdClass(), 200);
+    }
+
+    if ($action === 'delete') {
+        apiRequirePermission($pdo, $user, 'inquiries', 'delete');
+
+        $id = (int)($input['id'] ?? ($_GET['id'] ?? 0));
+        if ($id <= 0) apiJson(400, 'Invalid id', new stdClass(), 400);
+
+        $sql = "UPDATE inquiries SET is_active = 0 WHERE id = ?";
+        $params = [$id];
+
+        if ($roleSlug !== 'super_admin' && $roleSlug !== 'admin') {
+            $sql .= " AND assigned_to = ?";
+            $params[] = $userId;
+        }
+
+        $st = $pdo->prepare($sql);
+        $st->execute($params);
+        if ($st->rowCount() < 1) apiJson(404, 'Inquiry not found', new stdClass(), 404);
+
+        apiJson(200, 'Inquiry deleted', new stdClass(), 200);
+    }
+
+    apiJson(400, 'Unknown action', new stdClass(), 400);
+
+} catch (Throwable $e) {
+    apiJson(500, 'Internal Server Error', ['error' => $e->getMessage()], 500);
+}

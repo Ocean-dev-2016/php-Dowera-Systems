@@ -302,7 +302,7 @@ try {
             $set[] = "is_active=?";
             $params[] = (int)$in['is_active'] ? 1 : 0;
         }
-
+        
         // Locations: update only fields provided (avoid clearing other fields).
         if (array_key_exists('country_id', $in)) {
             $countryId = (int)$in['country_id'];

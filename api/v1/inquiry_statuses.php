@@ -79,15 +79,52 @@ try {
         ");
         $listSt->execute($params);
         $rows = $listSt->fetchAll(PDO::FETCH_ASSOC);
-        $items = array_map('statusRow', $rows);
+
+        // Fetch inquiry counts for each status
+        $inqCountStmt = $pdo->prepare("SELECT status, COUNT(*) as cnt FROM inquiries WHERE is_active = 1 GROUP BY status");
+        $inqCountStmt->execute();
+        $actualCounts = $inqCountStmt->fetchAll(PDO::FETCH_KEY_PAIR);
+
+        $items = [];
+        
+        // Add "All" at the beginning if listing Inquiry types and on page 1
+        if ($type === 'Inquiry' && $page === 1) {
+            $totalInq = (int)$pdo->query("SELECT COUNT(*) FROM inquiries WHERE is_active = 1")->fetchColumn();
+            $items[] = [
+                'id'            => 0,
+                'type'          => 'Inquiry',
+                'status_name'   => 'All',
+                'display_order' => 0,
+                'color1'        => '#3b82f6',
+                'color2'        => '#1d4ed8',
+                'text_color'    => '#ffffff',
+                'is_default'    => false,
+                'is_active'     => true,
+                'inquiry_count' => $totalInq
+            ];
+        }
+
+        foreach ($rows as $r) {
+            $row = statusRow($r);
+            $sName = $row['status_name'];
+            $count = (int)($actualCounts[$sName] ?? 0);
+            
+            // Handle "New Lead" vs "New" mapping
+            if ($count === 0 && $sName === 'New Lead') {
+                $count = (int)($actualCounts['New'] ?? 0);
+            }
+            
+            $row['inquiry_count'] = $count;
+            $items[] = $row;
+        }
 
         apiJson(200, count($items) > 0 ? 'Data fetched' : 'No data found', [
             'items' => $items,
             'pagination' => [
                 'page' => $page,
                 'per_page' => $perPage,
-                'total' => $total,
-                'total_pages' => ceil($total / $perPage),
+                'total' => $total + ($type === 'Inquiry' ? 1 : 0),
+                'total_pages' => ceil(($total + ($type === 'Inquiry' ? 1 : 0)) / $perPage),
             ],
         ], 200);
     }
