@@ -159,13 +159,18 @@ try {
     }
 
     apiRequireMethod('POST');
-
+    
     if ($action === 'create') {
         apiRequirePermission($pdo, $user, 'architects', 'add');
 
         $in = architectsInput();
         $architectName = sanitize((string)($in['architect_name'] ?? ''));
         if ($architectName === '') apiJson(400, 'Architect name is required', new stdClass(), 400);
+
+        // Phone: required, digits only
+        $phoneRaw = trim((string)($in['phone'] ?? ''));
+        if ($phoneRaw === '') apiJson(400, 'Phone number is required', new stdClass(), 400);
+        if (!preg_match('/^[0-9]+$/', $phoneRaw)) apiJson(400, 'Phone number must contain only digits', new stdClass(), 400);
 
         $architectCodeRaw = trim((string)($in['architect_code'] ?? ''));
         $countryId = (int)($in['country_id'] ?? 0);
@@ -181,27 +186,34 @@ try {
             VALUES
                 (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ");
-        $stmt->execute([
-            $architectCodeRaw === '' ? null : sanitize($architectCodeRaw),
-            $architectName,
-            sanitize((string)($in['firm_name'] ?? '')),
-            sanitize((string)($in['contact_person'] ?? '')),
-            sanitize((string)($in['phone'] ?? '')),
-            sanitize((string)($in['alternate_phone'] ?? '')),
-            sanitize((string)($in['email'] ?? '')),
-            sanitize((string)($in['address'] ?? '')),
-            sanitize($countryName),
-            $countryId > 0 ? $countryId : null,
-            $stateId > 0 ? $stateId : null,
-            $cityId > 0 ? $cityId : null,
-            sanitize($cityName ?: (string)($in['city'] ?? '')),
-            sanitize($stateName ?: (string)($in['state'] ?? '')),
-            sanitize((string)($in['pincode'] ?? '')),
-            ($in['assigned_to'] ?? '') !== '' ? (int)$in['assigned_to'] : null,
-            sanitize((string)($in['remarks'] ?? '')),
-            (int)($in['is_active'] ?? 1) ? 1 : 0,
-            $userId,
-        ]);
+        try {
+            $stmt->execute([
+                $architectCodeRaw === '' ? null : sanitize($architectCodeRaw),
+                $architectName,
+                sanitize((string)($in['firm_name'] ?? '')),
+                sanitize((string)($in['contact_person'] ?? '')),
+                sanitize((string)$phoneRaw),
+                sanitize((string)($in['alternate_phone'] ?? '')),
+                sanitize((string)($in['email'] ?? '')),
+                sanitize((string)($in['address'] ?? '')),
+                sanitize($countryName),
+                $countryId > 0 ? $countryId : null,
+                $stateId > 0 ? $stateId : null,
+                $cityId > 0 ? $cityId : null,
+                sanitize($cityName ?: (string)($in['city'] ?? '')),
+                sanitize($stateName ?: (string)($in['state'] ?? '')),
+                sanitize((string)($in['pincode'] ?? '')),
+                ($in['assigned_to'] ?? '') !== '' ? (int)$in['assigned_to'] : null,
+                sanitize((string)($in['remarks'] ?? '')),
+                (int)($in['is_active'] ?? 1) ? 1 : 0,
+                $userId,
+            ]);
+        } catch (PDOException $e) {
+            if (dbIsDuplicateKey($e) && str_contains($e->getMessage(), 'architect_code')) {
+                apiJson(400, 'Architect code already exists', new stdClass(), 400);
+            }
+            throw $e;
+        }
 
         $newId = (int)$pdo->lastInsertId();
         if (!empty($in['converted_from_inq_id'])) {
@@ -244,8 +256,11 @@ try {
             $params[] = sanitize((string)$in['contact_person']);
         }
         if (array_key_exists('phone', $in)) {
+            $phoneUpdateRaw = trim((string)$in['phone']);
+            if ($phoneUpdateRaw === '') apiJson(400, 'Phone number is required', new stdClass(), 400);
+            if (!preg_match('/^[0-9]+$/', $phoneUpdateRaw)) apiJson(400, 'Phone number must contain only digits', new stdClass(), 400);
             $set[] = "phone=?";
-            $params[] = sanitize((string)$in['phone']);
+            $params[] = sanitize((string)$phoneUpdateRaw);
         }
         if (array_key_exists('alternate_phone', $in)) {
             $set[] = "alternate_phone=?";
@@ -333,6 +348,19 @@ try {
             apiJson(400, 'No fields to update', new stdClass(), 400);
         }
 
+        // Check if the record exists first to distinguish between "not found" and "no changes"
+        $checkSql = "SELECT id FROM architects WHERE id=?";
+        $checkParams = [$id];
+        if ($roleSlug !== 'super_admin') {
+            $checkSql .= " AND assigned_to = ?";
+            $checkParams[] = $userId;
+        }
+        $checkSt = $pdo->prepare($checkSql);
+        $checkSt->execute($checkParams);
+        if (!$checkSt->fetch()) {
+            apiJson(404, 'Architect not found', new stdClass(), 404);
+        }
+
         $sql = "UPDATE architects SET " . implode(", ", $set) . " WHERE id=?";
         $params[] = $id;
 
@@ -341,9 +369,15 @@ try {
             $params[] = $userId;
         }
 
-        $st = $pdo->prepare($sql);
-        $st->execute($params);
-        if ($st->rowCount() < 1) apiJson(404, 'Architect not found', new stdClass(), 404);
+        try {
+            $st = $pdo->prepare($sql);
+            $st->execute($params);
+        } catch (PDOException $e) {
+            if (dbIsDuplicateKey($e) && str_contains($e->getMessage(), 'architect_code')) {
+                apiJson(400, 'Architect code already exists', new stdClass(), 400);
+            }
+            throw $e;
+        }
 
         apiJson(200, 'Architect updated', new stdClass(), 200);
     }
