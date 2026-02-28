@@ -1,11 +1,15 @@
 <?php
 /**
- * Dowera API v1 — Profile
- * Method: GET, POST
+ * Dowera API v1 — Profile (Master)
+ * Methods: GET, POST
  * Requires: Authorization: Bearer <token>
  * 
- * GET: Get user profile with punch times
- * POST: Update profile including punch times (for admin/super_admin)
+ * GET actions:
+ * - action=get (default) : Get current user profile
+ * - action=list : Get all user profiles (admin/super_admin)
+ * 
+ * POST actions:
+ * - action=update : Update profile details
  */
 
 require_once __DIR__ . '/_bootstrap.php';
@@ -14,27 +18,27 @@ apiRequireMethod('GET', 'POST');
 // Authenticate Token
 $user = validateApiToken($pdo);
 
-// GET: Return profile with attendance info
-if ($_SERVER['REQUEST_METHOD'] === 'GET') {
-    $profilePhoto = (string)($user['profile_photo'] ?? '');
-    $punchInTime = (string)($user['punch_in_time'] ?? '09:00:00');
-    $punchOutTime = (string)($user['punch_out_time'] ?? '18:00:00');
+/**
+ * Standardize user profile row response
+ */
+function profileRow(array $u, string $today): array {
+    $profilePhoto = (string)($u['profile_photo'] ?? '');
+    $punchInTime = (string)($u['punch_in_time'] ?? '09:00:00');
+    $punchOutTime = (string)($u['punch_out_time'] ?? '18:00:00');
     
-    // Check today's attendance
-    $today = date('Y-m-d');
-    $lastPunchDate = $user['last_punch_date'] ?? null;
-    $hasPunchedIn = !empty($user['punch_in_datetime']) && $lastPunchDate === $today;
-    $hasPunchedOut = !empty($user['punch_out_datetime']) && $lastPunchDate === $today;
+    $lastPunchDate = $u['last_punch_date'] ?? null;
+    $hasPunchedIn = !empty($u['punch_in_datetime']) && $lastPunchDate === $today;
+    $hasPunchedOut = !empty($u['punch_out_datetime']) && $lastPunchDate === $today;
     
-    apiJson(200, 'Profile retrieved', [
+    return [
         'user' => [
-            'id'            => (int)$user['id'],
-            'username'      => (string)($user['username'] ?? ''),
-            'name'          => (string)($user['name'] ?? ''),
-            'email'         => (string)($user['email'] ?? ''),
-            'phone'         => (string)($user['phone'] ?? ''),
-            'role'          => (string)($user['role_slug'] ?? ''),
-            'role_name'     => (string)($user['role_name'] ?? ''),
+            'id'            => (int)$u['id'],
+            'username'      => (string)($u['username'] ?? ''),
+            'name'          => (string)($u['name'] ?? ''),
+            'email'         => (string)($u['email'] ?? ''),
+            'phone'         => (string)($u['phone'] ?? ''),
+            'role'          => (string)($u['role_slug'] ?? ''),
+            'role_name'     => (string)($u['role_name'] ?? ''),
             'profile_photo' => $profilePhoto !== '' ? BASE_URL . 'assets/uploads/profiles/' . $profilePhoto : '',
             'punch_in_time' => $punchInTime,
             'punch_out_time' => $punchOutTime
@@ -42,40 +46,112 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         'attendance_today' => [
             'has_punched_in' => $hasPunchedIn,
             'has_punched_out' => $hasPunchedOut,
-            'punch_in_datetime' => $user['punch_in_datetime'] ?? null,
-            'punch_out_datetime' => $user['punch_out_datetime'] ?? null
+            'punch_in_datetime' => $u['punch_in_datetime'] ?? null,
+            'punch_out_datetime' => $u['punch_out_datetime'] ?? null
         ]
-    ], 200);
+    ];
 }
 
-// POST: Update profile
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    // Get input (Handles both JSON and Form Data for file upload)
-    $input = json_decode(file_get_contents("php://input"), true) ?: $_POST;
-    
-    $name = sanitize($input['name'] ?? $user['name']);
-    $email = sanitize($input['email'] ?? $user['email']);
-    $phone = sanitize($input['phone'] ?? $user['phone']);
-    $newPassword = $input['new_password'] ?? '';
-    
-    // Punch times (optional - can be updated by user or admin)
-    $punchInTime = $input['punch_in_time'] ?? null;
-    $punchOutTime = $input['punch_out_time'] ?? null;
-    
-    // Validate punch times format (HH:MM:SS)
-    if ($punchInTime && !preg_match('/^([01]?[0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9])?$/', $punchInTime)) {
-        $punchInTime = null;
+$input = apiRequestData();
+$action = (string)($input['action'] ?? ($_GET['action'] ?? 'list'));
+$today = date('Y-m-d');
+
+try {
+    // GET: List all profiles
+    if ($action === 'list') {
+        apiRequireMethod('POST');
+        // Optional: Add admin permission check here if necessary
+        
+        $page = max(1, (int)($input['page'] ?? $_GET['page'] ?? 1));
+        $perPage = (int)($input['per_page'] ?? $_GET['per_page'] ?? 20);
+        $search = trim((string)($input['q'] ?? $_GET['q'] ?? ''));
+        $reqId = (int)($input['id'] ?? ($_GET['id'] ?? 0));
+        $roleSlug = (string)($user['role_slug'] ?? '');
+        $userId = (int)($user['id'] ?? 0);
+
+        if ($perPage < 1) $perPage = 20;
+        if ($perPage > 50) $perPage = 50;
+        $offset = ($page - 1) * $perPage;
+
+        $where = "u.is_active = 1";
+        $params = [];
+
+        // Determine target ID: from request, or default to current login
+        $targetId = ($reqId > 0) ? $reqId : $userId;
+
+        // If not admin, you can only see yourself
+        if ($roleSlug !== 'super_admin' && $roleSlug !== 'admin') {
+            $targetId = $userId;
+        }
+
+        $where .= " AND u.id = ?";
+        $params[] = $targetId;
+        
+        if ($search !== '') {
+            $where .= " AND (u.name LIKE ? OR u.username LIKE ?)";
+            $params[] = '%' . $search . '%';
+            $params[] = '%' . $search . '%';
+        }
+        
+        $countStmt = $pdo->prepare("SELECT COUNT(*) FROM users u WHERE $where");
+        $countStmt->execute($params);
+        $total = (int)$countStmt->fetchColumn();
+        
+        $sql = "
+            SELECT u.*, r.role_slug, r.role_name 
+            FROM users u
+            LEFT JOIN roles r ON u.role_id = r.id
+            WHERE $where 
+            ORDER BY u.name ASC 
+            LIMIT $perPage OFFSET $offset
+        ";
+        
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute($params);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+        if (count($rows) === 0) {
+            apiJson(404, 'Profile not found', new stdClass(), 404);
+        }
+
+        $final = profileRow($rows[0], $today);
+        apiJson(200, 'Profile retrieved', $final, 200);
     }
-    if ($punchOutTime && !preg_match('/^([01]?[0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9])?$/', $punchOutTime)) {
-        $punchOutTime = null;
+
+    // GET: Get single profile (defaults to self)
+    if ($action === 'get') {
+        apiRequireMethod('GET');
+        apiJson(200, 'Profile retrieved', profileRow($user, $today), 200);
     }
-    
-    try {
+
+    // POST: Update profile
+    if ($action === 'update') {
+        apiRequireMethod('POST');
+        
+        $name = sanitize($input['name'] ?? $user['name']);
+        $email = sanitize($input['email'] ?? $user['email']);
+        $phone = sanitize($input['phone'] ?? $user['phone']);
+        $newPassword = $input['new_password'] ?? '';
+        $confirmPassword = $input['confirm_password'] ?? '';
+        
+        $punchInTime = $input['punch_in_time'] ?? null;
+        $punchOutTime = $input['punch_out_time'] ?? null;
+
+        if (!empty($newPassword) && $newPassword !== $confirmPassword) {
+            throw new Exception("New password and confirmation do not match");
+        }
+        
+        if ($punchInTime && !preg_match('/^([01]?[0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9])?$/', $punchInTime)) {
+            $punchInTime = null;
+        }
+        if ($punchOutTime && !preg_match('/^([01]?[0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9])?$/', $punchOutTime)) {
+            $punchOutTime = null;
+        }
+        
         if (empty($name)) throw new Exception("Name is required");
 
         $profilePhoto = $user['profile_photo'];
         
-        // Handle Profile Photo (if sent via multipart/form-data)
         if (isset($_FILES['profile_photo']) && $_FILES['profile_photo']['error'] === UPLOAD_ERR_OK) {
             $fileExtension = strtolower(pathinfo($_FILES['profile_photo']['name'], PATHINFO_EXTENSION));
             $allowed = ['jpg', 'jpeg', 'png', 'gif'];
@@ -83,18 +159,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (in_array($fileExtension, $allowed)) {
                 $newFileName = 'profile_' . $user['id'] . '_' . time() . '.' . $fileExtension;
                 $uploadDir = __DIR__ . '/../../assets/uploads/profiles/';
-                if (!is_dir($uploadDir)) {
-                    mkdir($uploadDir, 0777, true);
-                }
-                if (!file_exists($uploadDir . 'index.html')) {
-                    file_put_contents($uploadDir . 'index.html', '');
-                }
+                if (!is_dir($uploadDir)) mkdir($uploadDir, 0777, true);
+                if (!file_exists($uploadDir . 'index.html')) file_put_contents($uploadDir . 'index.html', '');
                 
                 if (move_uploaded_file($_FILES['profile_photo']['tmp_name'], $uploadDir . $newFileName)) {
-                    // Delete old photo
-                    if ($profilePhoto && file_exists($uploadDir . $profilePhoto)) {
-                        unlink($uploadDir . $profilePhoto);
-                    }
+                    if ($profilePhoto && file_exists($uploadDir . $profilePhoto)) unlink($uploadDir . $profilePhoto);
                     $profilePhoto = $newFileName;
                 }
             }
@@ -108,7 +177,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $params[] = password_hash($newPassword, PASSWORD_DEFAULT);
         }
         
-        // Update punch times if provided
         if ($punchInTime) {
             $sql .= ", punch_in_time = ?";
             $params[] = $punchInTime;
@@ -123,26 +191,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         $pdo->prepare($sql)->execute($params);
 
-        // Get updated values
-        $updatedPunchIn = $punchInTime ?? (string)($user['punch_in_time'] ?? '09:00:00');
-        $updatedPunchOut = $punchOutTime ?? (string)($user['punch_out_time'] ?? '18:00:00');
+        // Fetch updated user data to return exact same structure
+        $st = $pdo->prepare("
+            SELECT u.*, r.role_slug, r.role_name 
+            FROM users u
+            LEFT JOIN roles r ON u.role_id = r.id
+            WHERE u.id = ?
+        ");
+        $st->execute([$user['id']]);
+        $updatedUser = $st->fetch(PDO::FETCH_ASSOC);
 
+        $final = profileRow($updatedUser, $today);
         apiJson(200, 'Profile updated successfully', [
-            'user' => [
-                'id'            => (int)$user['id'],
-                'username'      => (string)($user['username'] ?? ''),
-                'name'          => (string)$name,
-                'email'         => (string)$email,
-                'phone'         => (string)$phone,
-                'role'          => (string)($user['role_slug'] ?? ''),
-                'role_name'     => (string)($user['role_name'] ?? ''),
-                'profile_photo' => $profilePhoto ? BASE_URL . 'assets/uploads/profiles/' . $profilePhoto : '',
-                'punch_in_time' => $updatedPunchIn,
-                'punch_out_time' => $updatedPunchOut
-            ]
+            'user' => $final['user']
         ], 200);
-    } catch (Exception $e) {
-        apiJson(400, $e->getMessage(), new stdClass(), 400);
     }
-    exit;
+
+    apiJson(400, 'Unknown action', new stdClass(), 400);
+
+} catch (Exception $e) {
+    apiJson(400, $e->getMessage(), new stdClass(), 400);
 }

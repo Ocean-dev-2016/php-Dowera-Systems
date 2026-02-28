@@ -11,10 +11,12 @@ define('APP_COMPANY', 'Dowera Systems');
 define('APP_TAGLINE', 'Because View is Important');
 // ─── Base URL Detection ───────────────────────────────────────
 if (!defined('BASE_URL')) {
+    $protocol = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? "https://" : "http://";
+    $host = $_SERVER['HTTP_HOST'] ?? 'localhost';
     $script_path = str_replace('\\', '/', $_SERVER['SCRIPT_NAME'] ?? '');
     $script_dir  = dirname($script_path);
     $base_root   = preg_replace('/(\/(pages|includes|config|setup|api|assets))(\/.*)?$/', '', $script_dir);
-    define('BASE_URL', rtrim((string)$base_root, '/') . '/');
+    define('BASE_URL', $protocol . $host . rtrim((string)$base_root, '/') . '/');
 }
 
 
