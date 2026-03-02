@@ -3,151 +3,28 @@
  * Dowera API v1 — Attendance (Punch In/Out)
  * Method: GET, POST
  * Requires: Authorization: Bearer <token>
- * 
- * POST Params:
- *   - action: 'punch_in' or 'punch_out'
- *   - latitude: Current location latitude
- *   - longitude: Current location longitude
- *   - photo: Base64 encoded photo (optional but recommended)
+ *
+ * GET actions:
+ * - action=punch-history (default) : Get today's attendance status
+ *
+ * POST actions:
+ * - action=punch_in
+ * - action=punch_out
+ *
+ * Params:
+ * - latitude
+ * - longitude
+ * - photo (base64)
  */
 
 require_once __DIR__ . '/_bootstrap.php';
 apiRequireMethod('GET', 'POST');
 
-// Authenticate Token
 $user = validateApiToken($pdo);
 $today = date('Y-m-d');
 
-// GET: Get today's attendance status
-if ($_SERVER['REQUEST_METHOD'] === 'GET') {
-    $punchInTime = (string)($user['punch_in_time'] ?? '09:00:00');
-    $punchOutTime = (string)($user['punch_out_time'] ?? '18:00:00');
-    $lastPunchDate = $user['last_punch_date'] ?? null;
-    
-    $hasPunchedIn = !empty($user['punch_in_datetime']) && $lastPunchDate === $today;
-    $hasPunchedOut = !empty($user['punch_out_datetime']) && $lastPunchDate === $today;
-    
-    apiJson(200, 'Attendance status', [
-        'attendance_required' => ($lastPunchDate !== $today),
-        'status' => $hasPunchedOut ? 'completed' : ($hasPunchedIn ? 'punched_in' : 'not_started'),
-        'punch_in_time' => $punchInTime,
-        'punch_out_time' => $punchOutTime,
-        'has_punched_in' => $hasPunchedIn,
-        'has_punched_out' => $hasPunchedOut,
-        'punch_in_datetime' => $user['punch_in_datetime'] ?? null,
-        'punch_out_datetime' => $user['punch_out_datetime'] ?? null,
-        'punch_in_photo' => !empty($user['punch_in_photo']) ? BASE_URL . 'assets/uploads/attendance/' . $user['punch_in_photo'] : null,
-        'punch_out_photo' => !empty($user['punch_out_photo']) ? BASE_URL . 'assets/uploads/attendance/' . $user['punch_out_photo'] : null,
-        'current_time' => date('H:i:s')
-    ], 200);
-}
-
-// POST: Punch In or Punch Out
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $input = apiRequestData();
-    
-    $action = sanitize($input['action'] ?? '');
-    $latitude = (float)($input['latitude'] ?? 0);
-    $longitude = (float)($input['longitude'] ?? 0);
-    $photoBase64 = $input['photo'] ?? '';
-    
-    if (empty($action) || !in_array($action, ['punch_in', 'punch_out'])) {
-        apiJson(400, 'Invalid action. Use "punch_in" or "punch_out"', null, 400);
-    }
-    
-    // Get current punch status
-    $lastPunchDate = $user['last_punch_date'] ?? null;
-    $hasPunchedIn = !empty($user['punch_in_datetime']) && $lastPunchDate === $today;
-    $hasPunchedOut = !empty($user['punch_out_datetime']) && $lastPunchDate === $today;
-    
-    // Validate actions
-    if ($action === 'punch_in' && $hasPunchedIn) {
-        apiJson(400, 'Already punched in today', null, 400);
-    }
-    
-    if ($action === 'punch_out' && !$hasPunchedIn) {
-        apiJson(400, 'Please punch in first before punching out', null, 400);
-    }
-    
-    if ($action === 'punch_out' && $hasPunchedOut) {
-        apiJson(400, 'Already punched out today', null, 400);
-    }
-    
-    try {
-        // Handle photo upload
-        $photoPath = null;
-        if (!empty($photoBase64)) {
-            $photoPath = saveAttendancePhoto($photoBase64, $user['id'], $action);
-        }
-        
-        // Update user's attendance
-        $now = date('Y-m-d H:i:s');
-        $currentTime = date('H:i:s');
-        
-        if ($action === 'punch_in') {
-            $stmt = $pdo->prepare("
-                UPDATE users SET 
-                    punch_in_datetime = ?,
-                    punch_in_latitude = ?,
-                    punch_in_longitude = ?,
-                    punch_in_photo = ?,
-                    last_punch_date = ?
-                WHERE id = ?
-            ");
-            $stmt->execute([$now, $latitude, $longitude, $photoPath, $today, $user['id']]);
-            
-            $punchInTime = (string)($user['punch_in_time'] ?? '09:00:00');
-            $status = 'on_time';
-            if ($currentTime > $punchInTime) {
-                // Calculate lateness
-                $diff = strtotime($currentTime) - strtotime($punchInTime);
-                $minutesLate = round($diff / 60);
-                $status = 'late_by_' . $minutesLate . '_minutes';
-            }
-            
-            apiJson(200, 'Punched in successfully', [
-                'action' => 'punch_in',
-                'datetime' => $now,
-                'status' => $status,
-                'photo' => $photoPath ? BASE_URL . 'assets/uploads/attendance/' . $photoPath : null,
-                'location' => [
-                    'latitude' => $latitude,
-                    'longitude' => $longitude
-                ]
-            ], 200);
-            
-        } else { // punch_out
-            $stmt = $pdo->prepare("
-                UPDATE users SET 
-                    punch_out_datetime = ?,
-                    punch_out_latitude = ?,
-                    punch_out_longitude = ?,
-                    punch_out_photo = ?
-                WHERE id = ?
-            ");
-            $stmt->execute([$now, $latitude, $longitude, $photoPath, $user['id']]);
-            
-            // Calculate work duration
-            $punchInDt = new DateTime($user['punch_in_datetime']);
-            $punchOutDt = new DateTime($now);
-            $interval = $punchInDt->diff($punchOutDt);
-            $workDuration = $interval->format('%H:%i');
-            
-            apiJson(200, 'Punched out successfully', [
-                'action' => 'punch_out',
-                'datetime' => $now,
-                'work_duration' => $workDuration,
-                'photo' => $photoPath ? BASE_URL . 'assets/uploads/attendance/' . $photoPath : null,
-                'location' => [
-                    'latitude' => $latitude,
-                    'longitude' => $longitude
-                ]
-            ], 200);
-        }
-        
-    } catch (Exception $e) {
-        apiJson(500, 'Error: ' . $e->getMessage(), null, 500);
-    }
+function attendanceInput(): array {
+    return apiRequestData();
 }
 
 /**
@@ -189,4 +66,186 @@ function saveAttendancePhoto($base64Data, $userId, $action) {
     }
     
     return null;
+}
+
+$input = attendanceInput();
+$action = (string)($input['action'] ?? ($_GET['action'] ?? 'punch-history'));
+
+try {
+    // Current punch status
+    $lastPunchDate = $user['last_punch_date'] ?? null;
+    $hasPunchedIn = !empty($user['punch_in_datetime']) && $lastPunchDate === $today;
+    $hasPunchedOut = !empty($user['punch_out_datetime']) && $lastPunchDate === $today;
+
+    if ($action === 'punch-history') {
+        $stmt = $pdo->prepare("
+            SELECT * FROM attendance 
+            WHERE user_id = ? 
+            ORDER BY attendance_in_date DESC, id DESC
+        ");
+        $stmt->execute([$user['id']]);
+        $rows = $stmt->fetchAll();
+        
+        $history = [];
+        foreach ($rows as $r) {
+            $history[] = [
+                'id'                 => (int)$r['id'],
+                'attendance_in_date' => trim($r['attendance_in_date'] . ' ' . ($r['check_in_time'] ?? '')),
+                'attendance_out_date'=> !empty($r['attendance_out_date']) ? trim($r['attendance_out_date'] . ' ' . ($r['check_out_time'] ?? '')) : null,
+                'check_in_time'      => (string)$r['check_in_time'],
+                'check_out_time'     => (string)($r['check_out_time'] ?? ''),
+                'check_in_lat'       => (float)$r['check_in_lat'],
+                'check_in_lng'       => (float)$r['check_in_lng'],
+                'check_out_lat'      => (float)($r['check_out_lat'] ?? 0),
+                'check_out_lng'      => (float)($r['check_out_lng'] ?? 0),
+                'check_in_photo'     => !empty($r['check_in_photo']) ? BASE_URL . 'assets/uploads/attendance/' . $r['check_in_photo'] : null,
+                'check_out_photo'    => !empty($r['check_out_photo']) ? BASE_URL . 'assets/uploads/attendance/' . $r['check_out_photo'] : null,
+                'status'             => (string)$r['status'],
+            ];
+        }
+
+        $punchInTimeConfig = (string)($user['punch_in_time'] ?? '09:00:00');
+        $punchOutTimeConfig = (string)($user['punch_out_time'] ?? '18:00:00');
+        
+        apiJson(200, 'Attendance history', [
+            'attendance_required' => ($lastPunchDate !== $today),
+            'current_day_status'  => $hasPunchedOut ? 'completed' : ($hasPunchedIn ? 'punched_in' : 'not_started'),
+            'config_in_time'      => $punchInTimeConfig,
+            'config_out_time'     => $punchOutTimeConfig,
+            'current_time'        => date('Y-m-d H:i:s'),
+            'history'             => $history
+        ], 200);
+    }
+
+    if ($action === 'punch-in-out') {
+        apiRequireMethod('POST');
+
+        $type        = (string)($input['type'] ?? '');
+        $latitude    = (float)($input['latitude'] ?? 0);
+        $longitude   = (float)($input['longitude'] ?? 0);
+        $photoBase64 = $input['photo'] ?? '';
+
+        if (!in_array($type, ['punch_in', 'punch_out'])) {
+            apiJson(400, 'Invalid type. Use "punch_in" or "punch_out"', new stdClass(), 400);
+        }
+       
+        if ($type === 'punch_in') {
+            if ($hasPunchedIn) {
+                apiJson(400, 'Already punched in today', new stdClass(), 400);
+            }
+
+            $photoPath = saveAttendancePhoto($photoBase64, $user['id'], 'punch_in');
+            $now = date('Y-m-d H:i:s');
+            $currentTime = date('H:i:s');
+            
+            // Calculate lateness for response/remarks
+            $punchInTimeConfig = (string)($user['punch_in_time'] ?? '09:00:00');
+            $latenessStatus = 'on_time';
+            if ($currentTime > $punchInTimeConfig) {
+                $diff = strtotime($currentTime) - strtotime($punchInTimeConfig);
+                $minutesLate = round($diff / 60);
+                $latenessStatus = 'late_by_' . $minutesLate . '_minutes';
+            }
+
+            // 1. Update Users Table (Current Status)
+            $stmt = $pdo->prepare("
+                UPDATE users SET 
+                    punch_in_datetime = ?,
+                    punch_in_latitude = ?,
+                    punch_in_longitude = ?,
+                    punch_in_photo = ?,
+                    last_punch_date = ?
+                WHERE id = ?
+            ");
+            $stmt->execute([$now, $latitude, $longitude, $photoPath, $today, $user['id']]);
+            
+            // 2. Insert into Attendance Table (History Record)
+            // Note: status must be one of 'Present','Absent','Half Day','Leave','Holiday'
+            $stmtAtt = $pdo->prepare("
+                INSERT INTO attendance (
+                    user_id, attendance_in_date, check_in_time, 
+                    check_in_lat, check_in_lng, check_in_photo, 
+                    status, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ");
+            $stmtAtt->execute([
+                $user['id'], $today, $currentTime, 
+                $latitude, $longitude, $photoPath, 
+                'Present', $now
+            ]);
+            
+            apiJson(200, 'Punched in successfully', [
+                'type' => 'punch_in',
+                'datetime' => $now,
+                'status' => $latenessStatus,
+                'photo' => $photoPath ? BASE_URL . 'assets/uploads/attendance/' . $photoPath : null,
+                'location' => [
+                    'latitude' => $latitude,
+                    'longitude' => $longitude
+                ]
+            ], 200);
+        } else { // type === 'punch_out'
+            if (!$hasPunchedIn) {
+                apiJson(400, 'Please punch in first before punching out', new stdClass(), 400);
+            }
+            if ($hasPunchedOut) {
+                apiJson(400, 'Already punched out today', new stdClass(), 400);
+            }
+
+            $photoPath = saveAttendancePhoto($photoBase64, $user['id'], 'punch_out');
+            $now = date('Y-m-d H:i:s');
+            $currentTime = date('H:i:s');
+            
+            // 1. Update Users Table (Current Status)
+            $stmt = $pdo->prepare("
+                UPDATE users SET 
+                    punch_out_datetime = ?,
+                    punch_out_latitude = ?,
+                    punch_out_longitude = ?,
+                    punch_out_photo = ?
+                WHERE id = ?
+            ");
+            $stmt->execute([$now, $latitude, $longitude, $photoPath, $user['id']]);
+            
+            $punchInDt = new DateTime($user['punch_in_datetime']);
+            $punchOutDt = new DateTime($now);
+            $interval = $punchInDt->diff($punchOutDt);
+            $workDuration = $interval->format('%H:%i');
+            $remarksLine = 'Work Duration: ' . $workDuration;
+
+            // 2. Update Attendance Table (History Record)
+            $stmtAtt = $pdo->prepare("
+                UPDATE attendance SET 
+                    attendance_out_date = ?,
+                    check_out_time = ?,
+                    check_out_lat = ?,
+                    check_out_lng = ?,
+                    check_out_photo = ?,
+                    updated_at = ?
+                WHERE user_id = ? AND attendance_in_date = ?
+                ORDER BY id DESC LIMIT 1
+            ");
+            $stmtAtt->execute([
+                $today, $currentTime, $latitude, $longitude, 
+                $photoPath, $now, 
+                $user['id'], $today
+            ]);
+            
+            apiJson(200, 'Punched out successfully', [
+                'type' => 'punch_out',
+                'datetime' => $now,
+                'work_duration' => $workDuration,
+                'photo' => $photoPath ? BASE_URL . 'assets/uploads/attendance/' . $photoPath : null,
+                'location' => [
+                    'latitude' => $latitude,
+                    'longitude' => $longitude
+                ]
+            ], 200);
+        }
+    }
+
+    apiJson(400, 'Unknown action', new stdClass(), 400);
+
+} catch (Throwable $e) {
+    apiJson(500, 'Internal Server Error', ['error' => $e->getMessage()], 500);
 }
