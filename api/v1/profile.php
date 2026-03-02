@@ -81,7 +81,7 @@ try {
         
         $page = max(1, (int)($input['page'] ?? $_GET['page'] ?? 1));
         $perPage = (int)($input['per_page'] ?? $_GET['per_page'] ?? 20);
-        $search = trim((string)($input['q'] ?? $_GET['q'] ?? ''));
+        $q = trim((string)($input['q'] ?? $_GET['q'] ?? ''));
         $reqId = (int)($input['id'] ?? ($_GET['id'] ?? 0));
         $roleSlug = (string)($user['role_slug'] ?? '');
         $userId = (int)($user['id'] ?? 0);
@@ -104,10 +104,10 @@ try {
         $where .= " AND u.id = ?";
         $params[] = $targetId;
         
-        if ($search !== '') {
+        if ($q !== '') {
             $where .= " AND (u.name LIKE ? OR u.username LIKE ?)";
-            $params[] = '%' . $search . '%';
-            $params[] = '%' . $search . '%';
+            $params[] = '%' . $q . '%';
+            $params[] = '%' . $q . '%';
         }
         
         $countStmt = $pdo->prepare("SELECT COUNT(*) FROM users u WHERE $where");

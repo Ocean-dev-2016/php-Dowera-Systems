@@ -5,7 +5,7 @@
  * Requires: Authorization: Bearer <token>
  *
  * GET actions:
- * - action=list (default) : ?q=&page=1&per_page=20&status=&type=
+ * - action=list (default) : ?q=&page=1&per_page=20&status=&type=&from_date=&to_date=
  * - action=get&id=123
  *
  * POST actions:
@@ -122,11 +122,14 @@ try {
     }
 
     if ($action === 'list') {
-        $search = trim((string)($input['search'] ?? $input['q'] ?? $_GET['search'] ?? $_GET['q'] ?? ''));
-        $status = trim((string)($input['status'] ?? $_GET['status'] ?? ''));
-        $type   = trim((string)($input['type'] ?? $_GET['type'] ?? ''));
-        $page   = max(1, (int)($input['page'] ?? $_GET['page'] ?? 1));
-        $perPage = (int)($input['per_page'] ?? $_GET['per_page'] ?? 20);
+        $in = inquiriesInput();
+        $q = trim((string)($in['q'] ?? $_GET['q'] ?? ''));
+        $status = trim((string)($in['status'] ?? $_GET['status'] ?? ''));
+        $type   = trim((string)($in['type'] ?? $_GET['type'] ?? ''));
+        $fromDate = trim((string)($in['from_date'] ?? $in['from'] ?? $_GET['from_date'] ?? $_GET['from'] ?? ''));
+        $toDate   = trim((string)($in['to_date'] ?? $in['to'] ?? $_GET['to_date'] ?? $_GET['to'] ?? ''));
+        $page   = max(1, (int)($in['page'] ?? $_GET['page'] ?? 1));
+        $perPage = (int)($in['per_page'] ?? $_GET['per_page'] ?? 20);
 
         if ($perPage < 1) $perPage = 20;
         if ($perPage > 50) $perPage = 50;
@@ -142,7 +145,7 @@ try {
 
         if ($status !== '') {
             $resolvedStatus = $status;
-            if (is_numeric($status)) {
+            if (($status)) {
                 $st = $pdo->prepare("SELECT status_name FROM inquiry_statuses WHERE id = ?");
                 $st->execute([$status]);
                 $found = $st->fetchColumn();
@@ -166,7 +169,15 @@ try {
             $where[] = "i.lead_type = ?";
             $params[] = $type;
         }
-        if ($search !== '') {
+        if ($fromDate !== '') {
+            $where[] = "i.inquiry_date >= ?";
+            $params[] = $fromDate;
+        }
+        if ($toDate !== '') {
+            $where[] = "i.inquiry_date <= ?";
+            $params[] = $toDate;
+        }
+        if ($q !== '') {
             $where[] = "(
                 i.inquiry_no LIKE ?
                 OR d.dealer_name LIKE ? OR d.contact_person LIKE ? OR d.phone LIKE ? OR d.email LIKE ? OR d.address LIKE ?
@@ -174,7 +185,7 @@ try {
                 OR c.customer_name LIKE ? OR c.contact_person LIKE ? OR i.basic_mobile LIKE ? OR i.basic_email LIKE ? OR i.basic_address LIKE ?
                 OR i.basic_customer_name LIKE ? OR i.basic_contact_person LIKE ? OR i.basic_mobile LIKE ? OR i.basic_email LIKE ? OR i.basic_address LIKE ?
             )";
-            $like = '%' . $search . '%';
+            $like = '%' . $q . '%';
             // 1 (inq_no) + 5 (dealer) + 5 (arch) + 5 (cust) + 5 (basic) = 21 params
             for ($i = 0; $i < 21; $i++) $params[] = $like;
         }
