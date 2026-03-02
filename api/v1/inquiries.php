@@ -61,6 +61,7 @@ function inquiriesRow(array $r): array {
         'source_name'   => (string)($r['source_name'] ?? ''),
         'assigned_to'   => (int)($r['assigned_to'] ?? 0),
         'assigned_name' => (string)($r['assigned_name'] ?? ''),
+        'status_id'     => (int)($r['status_id'] ?? 0),
         'status'        => (string)($r['status'] ?? ''),
         'priority'      => (string)($r['priority'] ?? 'Medium'),
         'budget'        => (float)($r[$dynamic['budget']] ?? 0),
@@ -73,8 +74,11 @@ function inquiriesRow(array $r): array {
         'basic_email'          => (string)($r['basic_email'] ?? ''),
         'basic_address'        => (string)($r['basic_address'] ?? ''),
         'basic_country_id'     => (int)($r['basic_country_id'] ?? 0),
+        'basic_country_name'   => (string)($r['basic_country_name'] ?? ''),
         'basic_state_id'       => (int)($r['basic_state_id'] ?? 0),
+        'basic_state_name'     => (string)($r['basic_state_name'] ?? ''),
         'basic_city_id'        => (int)($r['basic_city_id'] ?? 0),
+        'basic_city_name'      => (string)($r['basic_city_name'] ?? ''),
         'basic_pincode'        => (string)($r['basic_pincode'] ?? ''),
         'is_active'            => (int)($r['is_active'] ?? 0) === 1,
         'created_by'           => (int)($r['created_by'] ?? 0),
@@ -96,13 +100,21 @@ try {
         $sql = "
             SELECT i.*, 
                    d.dealer_name, a.architect_name, c.customer_name, 
-                   u.name AS assigned_name, src.source_name
+                   u.name AS assigned_name, src.source_name,
+                   ist.id AS status_id,
+                   bc.country_name AS basic_country_name,
+                   bs.state_name AS basic_state_name,
+                   bci.city_name AS basic_city_name
             FROM inquiries i
             LEFT JOIN dealers d ON i.dealer_id = d.id
             LEFT JOIN architects a ON i.architect_id = a.id
             LEFT JOIN customers c ON i.customer_id = c.id
             LEFT JOIN users u ON i.assigned_to = u.id
             LEFT JOIN inquiry_sources src ON i.source_id = src.id
+            LEFT JOIN inquiry_statuses ist ON i.status = ist.status_name AND ist.type = 'Inquiry'
+            LEFT JOIN countries bc ON i.basic_country_id = bc.id
+            LEFT JOIN states bs ON i.basic_state_id = bs.id
+            LEFT JOIN cities bci ON i.basic_city_id = bci.id
             WHERE i.id = ?
         ";
         $params = [$id];
@@ -206,13 +218,21 @@ try {
         $listSt = $pdo->prepare("
             SELECT i.*, 
                    d.dealer_name, a.architect_name, c.customer_name, 
-                   u.name AS assigned_name, src.source_name
+                   u.name AS assigned_name, src.source_name,
+                   ist.id AS status_id,
+                   bc.country_name AS basic_country_name,
+                   bs.state_name AS basic_state_name,
+                   bci.city_name AS basic_city_name
             FROM inquiries i
             LEFT JOIN dealers d ON i.dealer_id = d.id
             LEFT JOIN architects a ON i.architect_id = a.id
             LEFT JOIN customers c ON i.customer_id = c.id
             LEFT JOIN users u ON i.assigned_to = u.id
             LEFT JOIN inquiry_sources src ON i.source_id = src.id
+            LEFT JOIN inquiry_statuses ist ON i.status = ist.status_name AND ist.type = 'Inquiry'
+            LEFT JOIN countries bc ON i.basic_country_id = bc.id
+            LEFT JOIN states bs ON i.basic_state_id = bs.id
+            LEFT JOIN cities bci ON i.basic_city_id = bci.id
             $whereSql
             ORDER BY i.id DESC
             LIMIT $perPage OFFSET $offset
@@ -277,6 +297,23 @@ try {
         $basicState   = (int)($input['basic_state_id'] ?? 0) ?: null;
         $basicCity    = (int)($input['basic_city_id'] ?? 0) ?: null;
         $basicPincode = sanitize((string)($input['basic_pincode'] ?? ''));
+
+        // Location existence validation
+        if ($basicCountry !== null) {
+            $stCheck = $pdo->prepare("SELECT COUNT(*) FROM countries WHERE id = ?");
+            $stCheck->execute([$basicCountry]);
+            if ((int)$stCheck->fetchColumn() === 0) apiJson(400, "Invalid country id: $basicCountry", new stdClass(), 400);
+        }
+        if ($basicState !== null) {
+            $stCheck = $pdo->prepare("SELECT COUNT(*) FROM states WHERE id = ?");
+            $stCheck->execute([$basicState]);
+            if ((int)$stCheck->fetchColumn() === 0) apiJson(400, "Invalid state id: $basicState", new stdClass(), 400);
+        }
+        if ($basicCity !== null) {
+            $stCheck = $pdo->prepare("SELECT COUNT(*) FROM cities WHERE id = ?");
+            $stCheck->execute([$basicCity]);
+            if ((int)$stCheck->fetchColumn() === 0) apiJson(400, "Invalid city id: $basicCity", new stdClass(), 400);
+        }
 
         if ($leadType === 'Other' && $basicName === '') {
             apiJson(400, 'Customer name is required for Direct inquiries', new stdClass(), 400);
@@ -367,8 +404,15 @@ try {
                     $set[] = "{$dynamicCols['notes']} = ?";
                     $params[] = sanitize((string)$val);
                 } elseif (in_array($f, ['dealer_id', 'architect_id', 'customer_id', 'assigned_to', 'basic_country_id', 'basic_state_id', 'basic_city_id'])) {
+                    $setVal = ($val === '' || $val === null) ? null : (int)$val;
+                    if (in_array($f, ['basic_country_id', 'basic_state_id', 'basic_city_id']) && $setVal !== null) {
+                        $table = str_replace(['basic_', '_id'], '', $f) . 's';
+                        $stCheck = $pdo->prepare("SELECT COUNT(*) FROM $table WHERE id = ?");
+                        $stCheck->execute([$setVal]);
+                        if ((int)$stCheck->fetchColumn() === 0) apiJson(400, "Invalid $f: $setVal", new stdClass(), 400);
+                    }
                     $set[] = "$f = ?";
-                    $params[] = ($val === '' || $val === null) ? null : (int)$val;
+                    $params[] = $setVal;
                 } else {
                     $set[] = "$f = ?";
                     $params[] = sanitize((string)$val);
