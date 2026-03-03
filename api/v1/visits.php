@@ -83,7 +83,7 @@ if ($action === 'list') {
     if ($perPage > 50) $perPage = 50;
     $offset = ($page - 1) * $perPage;
 
-    $where = "WHERE created_by = ?";
+    $where = "WHERE v.created_by = ?";
     $params = [$userId];
 
     // Apply type filter
@@ -91,7 +91,7 @@ if ($action === 'list') {
         if (!in_array($type, ['inquiry', 'customer'])) {
             apiJson(400, 'Invalid type. Use "inquiry" or "customer"', new stdClass(), 400);
         }
-        $where .= " AND type = ?";
+        $where .= " AND v.type = ?";
         $params[] = $type;
     }
 
@@ -104,20 +104,37 @@ if ($action === 'list') {
             apiJson(400, 'Invalid date format. Use YYYY-MM-DD', new stdClass(), 400);
         }
 
-        $where .= " AND DATE(visit_start_date) BETWEEN ? AND ?";
+        $where .= " AND DATE(v.visit_start_date) BETWEEN ? AND ?";
         $params[] = $fromDate;
         $params[] = $toDate;
     }
 
     // Get total count
-    $countStmt = $pdo->prepare("SELECT COUNT(*) FROM visits $where");
+    $countStmt = $pdo->prepare("SELECT COUNT(*) FROM visits v $where");
     $countStmt->execute($params);
     $total = (int)$countStmt->fetchColumn();
 
     $stmt = $pdo->prepare("
-        SELECT * FROM visits
+        SELECT v.*,
+               i.inquiry_no, i.lead_type,
+               COALESCE(
+                   CASE
+                       WHEN i.lead_type='Dealer' THEN d.dealer_name
+                       WHEN i.lead_type='Architect' THEN a.architect_name
+                       WHEN i.lead_type='Customer' THEN c.customer_name
+                       ELSE i.basic_customer_name
+                   END,
+                   'Direct'
+               ) AS lead_name,
+               cust.customer_name, cust.customer_code, cust.contact_person, cust.phone, cust.email
+        FROM visits v
+        LEFT JOIN inquiries i ON v.inquiry_id = i.id
+        LEFT JOIN dealers d ON i.dealer_id = d.id
+        LEFT JOIN architects a ON i.architect_id = a.id
+        LEFT JOIN customers c ON i.customer_id = c.id
+        LEFT JOIN customers cust ON v.customer_id = cust.id
         $where
-        ORDER BY id DESC
+        ORDER BY v.id DESC
         LIMIT $perPage OFFSET $offset
     ");
 
@@ -132,8 +149,19 @@ if ($action === 'list') {
             'type' => $r['type'],
             'inquiry_id' => (int)$r['inquiry_id'],
             'customer_id' => (int)$r['customer_id'],
+            'inquiry_no' => (string)($r['inquiry_no'] ?? ''),
+            'customer_name' => (string)($r['customer_name'] ?? ''),
+            'customer_code' => (string)($r['customer_code'] ?? ''),
+            'contact_person' => (string)($r['contact_person'] ?? ''),
+            'phone' => (string)($r['phone'] ?? ''),
+            'email' => (string)($r['email'] ?? ''),
+            'lead_name' => (string)($r['lead_name'] ?? ''),
+            'lead_type' => (string)($r['lead_type'] ?? ''),
+            'visit_contact_person' => (string)($r['visit_contact_person'] ?? ''),
             'visit_start_date' => $r['visit_start_date'],
+            'visit_start_remark' => (string)($r['visit_start_remark'] ?? ''),
             'visit_stop_date' => $r['visit_stop_date'],
+            'visit_stop_remark' => (string)($r['visit_stop_remark'] ?? ''),
             'visit_start_latitude' => $r['visit_start_latitude'],
             'visit_start_longitude' => $r['visit_start_longitude'],
             'visit_start_address' => $r['visit_start_address'],
@@ -184,16 +212,17 @@ if ($action === 'list') {
         $longitude = $_POST['longitude'] ?? '';
         $address = $_POST['address'] ?? '';
         $remark = $_POST['remark'] ?? '';
+        $visitContactPerson = trim($_POST['visit_contact_person'] ?? '');
         $addFollowup = (int)($_POST['add_followup'] ?? 0);
 
         // Insert visit first
         $stmt = $pdo->prepare("
             INSERT INTO visits
-            (type,inquiry_id,customer_id,remarks,
+            (type,inquiry_id,customer_id,remarks,visit_contact_person,
              visit_start_date,visit_start_latitude,visit_start_longitude,
              visit_start_address,visit_start_remark,
              start_image,visited_by,status,created_by)
-            VALUES (?,?,?,?,?,?,?,?,?,NULL,?,'In Progress',?)
+            VALUES (?,?,?,?,?,?,?,?,?,?,NULL,?,'In Progress',?)
         ");
 
         $stmt->execute([
@@ -201,6 +230,7 @@ if ($action === 'list') {
             $type === 'inquiry' ? $inquiryId : null,
             $type === 'customer' ? $customerId : null,
             sanitize($remarks),
+            sanitize($visitContactPerson),
             $now,
             $latitude,
             $longitude,
@@ -277,12 +307,14 @@ if ($action === 'list') {
         $longitude = $_POST['longitude'] ?? '';
         $address = $_POST['address'] ?? '';
         $remark = $_POST['remark'] ?? '';
+        $visitContactPerson = trim($_POST['visit_contact_person'] ?? '');
         $addFollowup = (int)($_POST['add_followup'] ?? 0);
 
         $stopImagePath = saveVisitPhoto('stop_image', $userId, $id);
 
         $stmt = $pdo->prepare("
             UPDATE visits SET
+                visit_contact_person=?,
                 visit_stop_date=?,
                 visit_stop_latitude=?,
                 visit_stop_longitude=?,
@@ -294,6 +326,7 @@ if ($action === 'list') {
         ");
 
         $stmt->execute([
+            sanitize($visitContactPerson),
             $now,
             $latitude,
             $longitude,
