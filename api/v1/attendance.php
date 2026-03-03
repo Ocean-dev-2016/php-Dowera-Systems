@@ -170,10 +170,15 @@ if ($action === 'punch-history') {
     $punchInTimeConfig = (string)($user['punch_in_time'] ?? '09:00:00');
     $punchOutTimeConfig = (string)($user['punch_out_time'] ?? '18:00:00');
 
-    $curInDate = $lastRecord ? $lastRecord['attendance_in_date'].' '.$lastRecord['check_in_time'] : null;
-    $curOutDate = ($lastRecord && !empty($lastRecord['attendance_out_date']))
-        ? $lastRecord['attendance_out_date'].' '.$lastRecord['check_out_time']
-        : null;
+    // Only show attendance dates if user is currently punched in
+    // If punched out, dates should be null (record is complete and in history)
+    $curInDate = null;
+    $curOutDate = null;
+
+    if ($hasPunchedIn) {
+        // User is currently punched in, show the dates
+        $curInDate = $lastRecord ? $lastRecord['attendance_in_date'].' '.$lastRecord['check_in_time'] : null;
+    }
 
     // Only show photos if user is currently punched in (incomplete record)
     // If punched out, photos should be null (record is complete and in history)
