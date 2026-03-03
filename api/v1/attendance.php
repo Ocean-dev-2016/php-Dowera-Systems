@@ -222,8 +222,18 @@ if ($action === 'punch-history') {
             apiJson(400, 'Invalid type', new stdClass(), 400);
         }
 
+        // Get config times
+        $punchInTimeConfig = (string)($user['punch_in_time'] ?? '09:00:00');
+        $punchOutTimeConfig = (string)($user['punch_out_time'] ?? '18:00:00');
+        $currentTime = date('H:i:s');
+
         /* ================== PUNCH IN ================== */
         if ($type === 'punch_in') {
+
+            // Check if current time is before punch in time
+            if ($currentTime < $punchInTimeConfig) {
+                apiJson(400, 'Cannot punch in before ' . $punchInTimeConfig, new stdClass(), 400);
+            }
 
             if ($hasPunchedIn) {
                 apiJson(400, 'Already punched in. Please punch out first.', new stdClass(), 400);
@@ -285,6 +295,11 @@ if ($action === 'punch-history') {
 
         /* ================== PUNCH OUT ================== */
         if ($type === 'punch_out') {
+
+            // Check if current time is before punch out time
+            if ($currentTime < $punchOutTimeConfig) {
+                apiJson(400, 'Cannot punch out before ' . $punchOutTimeConfig, new stdClass(), 400);
+            }
 
             if (!$hasPunchedIn) {
                 apiJson(400, 'Please punch in first', new stdClass(), 400);
