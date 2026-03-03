@@ -99,26 +99,30 @@ if ($action === 'punch-history') {
 
     $history = [];
     foreach ($rows as $r) {
-        $history[] = [
-            'id' => (int)$r['id'],
-            'attendance_in_date' => $r['attendance_in_date'].' '.$r['check_in_time'],
-            'attendance_out_date'=> !empty($r['attendance_out_date']) 
-                                    ? $r['attendance_out_date'].' '.$r['check_out_time'] 
-                                    : null,
-            'check_in_lat' => (float)$r['check_in_lat'],
-            'check_in_lng' => (float)$r['check_in_lng'],
-            'check_in_address' => $r['check_in_address'],
-            'check_out_lat' => (float)$r['check_out_lat'],
-            'check_out_lng' => (float)$r['check_out_lng'],
-            'check_out_address' => $r['check_out_address'],
-            'check_in_photo' => !empty($r['check_in_photo'])
-                ? BASE_URL.'assets/uploads/attendance/'.$r['check_in_photo']
-                : null,
-            'check_out_photo' => !empty($r['check_out_photo'])
-                ? BASE_URL.'assets/uploads/attendance/'.$r['check_out_photo']
-                : null,
-            'status' => $r['status']
-        ];
+        // Only include records where both punch in and punch out are completed
+        // Skip incomplete records (where check_out_time or attendance_out_date is empty)
+        if (!empty($r['check_out_time']) && !empty($r['attendance_out_date'])) {
+            $history[] = [
+                'id' => (int)$r['id'],
+                'attendance_in_date' => $r['attendance_in_date'].' '.$r['check_in_time'],
+                'attendance_out_date'=> !empty($r['attendance_out_date'])
+                                        ? $r['attendance_out_date'].' '.$r['check_out_time']
+                                        : null,
+                'check_in_lat' => (float)$r['check_in_lat'],
+                'check_in_lng' => (float)$r['check_in_lng'],
+                'check_in_address' => $r['check_in_address'],
+                'check_out_lat' => (float)$r['check_out_lat'],
+                'check_out_lng' => (float)$r['check_out_lng'],
+                'check_out_address' => $r['check_out_address'],
+                'check_in_photo' => !empty($r['check_in_photo'])
+                    ? BASE_URL.'assets/uploads/attendance/'.$r['check_in_photo']
+                    : null,
+                'check_out_photo' => !empty($r['check_out_photo'])
+                    ? BASE_URL.'assets/uploads/attendance/'.$r['check_out_photo']
+                    : null,
+                'status' => $r['status']
+            ];
+        }
     }
 
     $punchInTimeConfig = (string)($user['punch_in_time'] ?? '09:00:00');
@@ -129,13 +133,17 @@ if ($action === 'punch-history') {
         ? $lastRecord['attendance_out_date'].' '.$lastRecord['check_out_time']
         : null;
 
-    $curCheckInPhoto = ($lastRecord && !empty($lastRecord['check_in_photo']))
-        ? BASE_URL.'assets/uploads/attendance/'.$lastRecord['check_in_photo']
-        : null;
+    // Only show photos if user is currently punched in (incomplete record)
+    // If punched out, photos should be null (record is complete and in history)
+    $curCheckInPhoto = null;
+    $curCheckOutPhoto = null;
 
-    $curCheckOutPhoto = ($lastRecord && !empty($lastRecord['check_out_photo']))
-        ? BASE_URL.'assets/uploads/attendance/'.$lastRecord['check_out_photo']
-        : null;
+    if ($hasPunchedIn) {
+        // User is currently punched in, show the check_in_photo
+        $curCheckInPhoto = ($lastRecord && !empty($lastRecord['check_in_photo']))
+            ? BASE_URL.'assets/uploads/attendance/'.$lastRecord['check_in_photo']
+            : null;
+    }
 
     apiJson(200, 'Attendance history', [
         'attendance_required' => !$hasPunchedIn, // Basic hint for UI

@@ -166,6 +166,7 @@ if ($action === 'list') {
         $longitude = $_POST['longitude'] ?? '';
         $address = $_POST['address'] ?? '';
         $remark = $_POST['remark'] ?? '';
+        $addFollowup = (int)($_POST['add_followup'] ?? 0);
 
         // Insert visit first
         $stmt = $pdo->prepare("
@@ -200,6 +201,26 @@ if ($action === 'list') {
             $pdo->prepare("UPDATE visits SET start_image=? WHERE id=?")
                 ->execute([$startImagePath,$newId]);
         }
+   
+        // Add followup if requested
+        if ($addFollowup == 1) {
+            if ($type === 'inquiry' && $inquiryId > 0) {
+               
+                $fStmt = $pdo->prepare("
+                    INSERT INTO followups
+                    (type, inquiry_id, followup_date, followup_time, followup_type, remarks, status, created_by)
+                    VALUES ('inquiry', ?, ?, ?, '', ?, 'Completed', ?)
+                ");
+                $fStmt->execute([$inquiryId, date('Y-m-d'), date('H:i:s'), 'Visit started: ' . sanitize($remarks), $userId]);
+            } elseif ($type === 'customer' && $customerId > 0) {
+                $fStmt = $pdo->prepare("
+                    INSERT INTO followups
+                    (type, customer_id, followup_date, followup_time, followup_type, remarks, status, created_by)
+                    VALUES ('customer', ?, ?, ?, '', ?, 'Completed', ?)
+                ");
+                $fStmt->execute([$customerId, date('Y-m-d'), date('H:i:s'), 'Visit started: ' . sanitize($remarks), $userId]);
+            }
+        }
 
         apiJson(200,'Visit started',[
             'id'=>$newId,
@@ -222,7 +243,7 @@ if ($action === 'list') {
         if ($id <= 0)
             apiJson(400,'Visit ID required',new stdClass(),400);
 
-        $check = $pdo->prepare("SELECT visit_start_date FROM visits WHERE id=? AND created_by=?");
+        $check = $pdo->prepare("SELECT visit_start_date, type, inquiry_id, customer_id, remarks FROM visits WHERE id=? AND created_by=?");
         $check->execute([$id,$userId]);
         $visit = $check->fetch(PDO::FETCH_ASSOC);
 
@@ -238,6 +259,7 @@ if ($action === 'list') {
         $longitude = $_POST['longitude'] ?? '';
         $address = $_POST['address'] ?? '';
         $remark = $_POST['remark'] ?? '';
+        $addFollowup = (int)($_POST['add_followup'] ?? 0);
 
         $stopImagePath = saveVisitPhoto('stop_image', $userId, $id);
 
@@ -263,6 +285,30 @@ if ($action === 'list') {
             $id,
             $userId
         ]);
+
+        // Add followup if requested
+        if ($addFollowup == 1) {
+            $visitType = $visit['type'];
+            $visitInquiryId = (int)$visit['inquiry_id'];
+            $visitCustomerId = (int)$visit['customer_id'];
+            $visitRemarks = $visit['remarks'];
+
+            if ($visitType === 'inquiry' && $visitInquiryId > 0) {
+                $fStmt = $pdo->prepare("
+                    INSERT INTO followups
+                    (type, inquiry_id, followup_date, followup_time, followup_type, remarks, status, created_by)
+                    VALUES ('inquiry', ?, ?, ?, 'Site Visit', ?, 'Completed', ?)
+                ");
+                $fStmt->execute([$visitInquiryId, date('Y-m-d'), date('H:i:s'), 'Visit ended: ' . sanitize($visitRemarks), $userId]);
+            } elseif ($visitType === 'customer' && $visitCustomerId > 0) {
+                $fStmt = $pdo->prepare("
+                    INSERT INTO followups
+                    (type, customer_id, followup_date, followup_time, followup_type, remarks, status, created_by)
+                    VALUES ('customer', ?, ?, ?, 'Site Visit', ?, 'Completed', ?)
+                ");
+                $fStmt->execute([$visitCustomerId, date('Y-m-d'), date('H:i:s'), 'Visit ended: ' . sanitize($visitRemarks), $userId]);
+            }
+        }
 
         // Duration calculation
         $startTime = new DateTime($visit['visit_start_date']);
