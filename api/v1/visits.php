@@ -76,6 +76,12 @@ if ($action === 'list') {
     $fromDate = $_GET['from_date'] ?? $_POST['from_date'] ?? '';
     $toDate   = $_GET['to_date'] ?? $_POST['to_date'] ?? '';
     $type     = $_GET['type'] ?? $_POST['type'] ?? '';
+    $page     = max(1, (int)($_GET['page'] ?? $_POST['page'] ?? 1));
+    $perPage  = (int)($_GET['per_page'] ?? $_POST['per_page'] ?? 20);
+
+    if ($perPage < 1) $perPage = 20;
+    if ($perPage > 50) $perPage = 50;
+    $offset = ($page - 1) * $perPage;
 
     $where = "WHERE created_by = ?";
     $params = [$userId];
@@ -103,10 +109,16 @@ if ($action === 'list') {
         $params[] = $toDate;
     }
 
+    // Get total count
+    $countStmt = $pdo->prepare("SELECT COUNT(*) FROM visits $where");
+    $countStmt->execute($params);
+    $total = (int)$countStmt->fetchColumn();
+
     $stmt = $pdo->prepare("
         SELECT * FROM visits
         $where
         ORDER BY id DESC
+        LIMIT $perPage OFFSET $offset
     ");
 
     $stmt->execute($params);
@@ -139,7 +151,13 @@ if ($action === 'list') {
     }
 
     apiJson(200, 'Visit history', [
-        'history' => $history
+        'history' => $history,
+        'pagination' => [
+            'page' => $page,
+            'per_page' => $perPage,
+            'total' => $total,
+            'total_pages' => ceil($total / $perPage),
+        ]
     ], 200);
 }
     if ($action === 'start') {
