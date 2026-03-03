@@ -75,11 +75,21 @@ if ($action === 'list') {
 
     $fromDate = $_GET['from_date'] ?? $_POST['from_date'] ?? '';
     $toDate   = $_GET['to_date'] ?? $_POST['to_date'] ?? '';
+    $type     = $_GET['type'] ?? $_POST['type'] ?? '';
 
     $where = "WHERE created_by = ?";
     $params = [$userId];
 
-    // Apply filter only if both provided
+    // Apply type filter
+    if (!empty($type)) {
+        if (!in_array($type, ['inquiry', 'customer'])) {
+            apiJson(400, 'Invalid type. Use "inquiry" or "customer"', new stdClass(), 400);
+        }
+        $where .= " AND type = ?";
+        $params[] = $type;
+    }
+
+    // Apply date filter only if both provided
     if (!empty($fromDate) && !empty($toDate)) {
 
         // Validate YYYY-MM-DD
@@ -268,6 +278,27 @@ if ($action === 'list') {
                 ? BASE_URL.'assets/uploads/visits/'.$stopImagePath
                 : null
         ],200);
+    }
+
+    /* =====================================================
+       DELETE VISIT
+    ======================================================*/
+    if ($action === 'delete') {
+
+        apiRequirePermission($pdo,$user,'visits','delete');
+
+        $id = (int)($_POST['id'] ?? $_GET['id'] ?? 0);
+
+        if ($id <= 0)
+            apiJson(400,'Visit ID required',new stdClass(),400);
+
+        $stmt = $pdo->prepare("DELETE FROM visits WHERE id=? AND created_by=?");
+        $stmt->execute([$id, $userId]);
+
+        if ($stmt->rowCount() < 1)
+            apiJson(404,'Visit not found',new stdClass(),404);
+
+        apiJson(200,'Visit deleted',new stdClass(),200);
     }
 
     apiJson(400,'Unknown action',new stdClass(),400);
