@@ -125,8 +125,16 @@ if ($action === 'punch-history') {
     $punchOutTimeConfig = (string)($user['punch_out_time'] ?? '18:00:00');
 
     $curInDate = $lastRecord ? $lastRecord['attendance_in_date'].' '.$lastRecord['check_in_time'] : null;
-    $curOutDate = ($lastRecord && !empty($lastRecord['attendance_out_date'])) 
-        ? $lastRecord['attendance_out_date'].' '.$lastRecord['check_out_time'] 
+    $curOutDate = ($lastRecord && !empty($lastRecord['attendance_out_date']))
+        ? $lastRecord['attendance_out_date'].' '.$lastRecord['check_out_time']
+        : null;
+
+    $curCheckInPhoto = ($lastRecord && !empty($lastRecord['check_in_photo']))
+        ? BASE_URL.'assets/uploads/attendance/'.$lastRecord['check_in_photo']
+        : null;
+
+    $curCheckOutPhoto = ($lastRecord && !empty($lastRecord['check_out_photo']))
+        ? BASE_URL.'assets/uploads/attendance/'.$lastRecord['check_out_photo']
         : null;
 
     apiJson(200, 'Attendance history', [
@@ -134,6 +142,8 @@ if ($action === 'punch-history') {
         'current_day_status' => $hasPunchedIn ? 'punched_in' : ($lastRecord ? 'punched_out' : 'not_started'),
         'attendance_in_date' => $curInDate,
         'attendance_out_date' => $curOutDate,
+        'check_in_photo' => $curCheckInPhoto,
+        'check_out_photo' => $curCheckOutPhoto,
         'config_in_time' => $punchInTimeConfig,
         'config_out_time' => $punchOutTimeConfig,
         'current_time' => date('Y-m-d H:i:s'),
