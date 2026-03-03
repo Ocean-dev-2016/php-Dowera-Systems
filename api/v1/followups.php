@@ -122,7 +122,21 @@ try {
         $sql = "
             SELECT f.*,
                    i.inquiry_no, i.lead_type,
-                   COALESCE(CASE WHEN i.lead_type='Dealer' THEN d.dealer_name WHEN i.lead_type='Architect' THEN a.architect_name WHEN i.lead_type='Customer' THEN c.customer_name ELSE i.basic_customer_name END, 'Direct') AS lead_name,
+                   (CASE
+                        WHEN f.type = 'inquiry' THEN
+                            COALESCE(
+                                CASE
+                                    WHEN i.lead_type='Dealer' THEN d.dealer_name
+                                    WHEN i.lead_type='Architect' THEN a.architect_name
+                                    WHEN i.lead_type='Customer' THEN c.customer_name
+                                    ELSE i.basic_customer_name
+                                END,
+                                'Inquiry'
+                            )
+                        WHEN f.type = 'customer' THEN
+                            COALESCE(NULLIF(cust.customer_name, ''), cust.contact_person, 'Customer')
+                        ELSE 'Direct'
+                   END) AS lead_name,
                    cust.customer_name, cust.customer_code, cust.contact_person, cust.phone, cust.email,
                    fs.status_name AS followup_status_name, fs.color1 AS followup_status_color1, fs.color2 AS followup_status_color2, fs.text_color AS followup_status_text_color,
                    done.name AS done_by_name, cre.name AS created_by_name
@@ -188,9 +202,13 @@ try {
         }
 
         if ($q !== '') {
-            $where[] = "(i.inquiry_no LIKE ? OR cust.customer_name LIKE ? OR f.remarks LIKE ? OR f.outcome LIKE ? OR
-                        COALESCE(CASE WHEN i.lead_type='Dealer' THEN d.dealer_name WHEN i.lead_type='Architect' THEN a.architect_name WHEN i.lead_type='Customer' THEN c.customer_name ELSE i.basic_customer_name END, 'Direct') LIKE ?)";
+            $where[] = "(f.remarks LIKE ? OR f.outcome LIKE ? OR
+                        i.inquiry_no LIKE ? OR
+                        cust.customer_name LIKE ? OR
+                        cust.contact_person LIKE ? OR
+                        COALESCE(CASE WHEN i.lead_type='Dealer' THEN d.dealer_name WHEN i.lead_type='Architect' THEN a.architect_name WHEN i.lead_type='Customer' THEN c.customer_name ELSE i.basic_customer_name END, '') LIKE ?)";
             $qParam = '%' . $q . '%';
+            $params[] = $qParam;
             $params[] = $qParam;
             $params[] = $qParam;
             $params[] = $qParam;
@@ -241,7 +259,21 @@ try {
         $listSt = $pdo->prepare("
             SELECT f.*,
                    i.inquiry_no, i.lead_type,
-                   COALESCE(CASE WHEN i.lead_type='Dealer' THEN d.dealer_name WHEN i.lead_type='Architect' THEN a.architect_name WHEN i.lead_type='Customer' THEN c.customer_name ELSE i.basic_customer_name END, 'Direct') AS lead_name,
+                   (CASE
+                        WHEN f.type = 'inquiry' THEN
+                            COALESCE(
+                                CASE
+                                    WHEN i.lead_type='Dealer' THEN d.dealer_name
+                                    WHEN i.lead_type='Architect' THEN a.architect_name
+                                    WHEN i.lead_type='Customer' THEN c.customer_name
+                                    ELSE i.basic_customer_name
+                                END,
+                                'Inquiry'
+                            )
+                        WHEN f.type = 'customer' THEN
+                            COALESCE(NULLIF(cust.customer_name, ''), cust.contact_person, 'Customer')
+                        ELSE 'Direct'
+                   END) AS lead_name,
                    cust.customer_name, cust.customer_code, cust.contact_person, cust.phone, cust.email,
                    fs.status_name AS followup_status_name, fs.color1 AS followup_status_color1, fs.color2 AS followup_status_color2, fs.text_color AS followup_status_text_color,
                    done.name AS done_by_name, cre.name AS created_by_name

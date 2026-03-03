@@ -22,3 +22,5 @@ UPDATE followups SET type = 'inquiry' WHERE inquiry_id IS NOT NULL;
 -- Add index for better query performance
 CREATE INDEX idx_followups_type ON followups(type);
 CREATE INDEX idx_followups_customer_id ON followups(customer_id);
+
+ALTER TABLE `attendance` ADD `attendance_out_date` DATE NULL DEFAULT NULL AFTER `attendance_in_date`;

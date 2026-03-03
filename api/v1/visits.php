@@ -1,0 +1,277 @@
+<?php
+/**
+ * Dowera API v1 — Visits (Master)
+ * Supports: form-data file upload only
+ */
+
+require_once __DIR__ . '/_bootstrap.php';
+apiRequireMethod('GET', 'POST');
+
+$user = validateApiToken($pdo);
+apiRequireAttendance($pdo, $user, 'visits');
+apiRequirePermission($pdo, $user, 'visits', 'view');
+
+function visitsInput(): array {
+    return $_POST; // important for form-data
+}
+
+/**
+ * Save uploaded file (form-data only)
+ */
+function saveVisitPhoto($fileKey, $userId, $visitId) {
+
+    if (!isset($_FILES[$fileKey])) {
+        return null;
+    }
+
+    if ($_FILES[$fileKey]['error'] !== UPLOAD_ERR_OK) {
+        return null;
+    }
+
+    $uploadDir = __DIR__ . '/../../assets/uploads/visits/';
+
+    if (!is_dir($uploadDir)) {
+        mkdir($uploadDir, 0777, true);
+    }
+
+    if (!file_exists($uploadDir . 'index.html')) {
+        file_put_contents($uploadDir . 'index.html', '');
+    }
+
+    $tmpName = $_FILES[$fileKey]['tmp_name'];
+    $originalName = $_FILES[$fileKey]['name'];
+    $extension = strtolower(pathinfo($originalName, PATHINFO_EXTENSION));
+
+    // Allow only images
+    $allowed = ['jpg','jpeg','png','gif','webp'];
+    if (!in_array($extension, $allowed)) {
+        return null;
+    }
+
+    $fileName = 'visit_' . $visitId . '_' . $userId . '_' . time() . '.' . $extension;
+    $filePath = $uploadDir . $fileName;
+
+    if (move_uploaded_file($tmpName, $filePath)) {
+        return $fileName;
+    }
+
+    return null;
+}
+$action = (string)((visitsInput()['action'] ?? null) ?? ($_GET['action'] ?? 'list'));
+$userId = (int)$user['id'];
+
+try {
+
+    /* =====================================================
+       START VISIT (NO ID REQUIRED)
+    ======================================================*/
+
+
+    /* =====================================================
+   LIST VISITS WITH OPTIONAL DATE FILTER
+   (Response format unchanged)
+=====================================================*/
+if ($action === 'list') {
+
+    $fromDate = $_GET['from_date'] ?? $_POST['from_date'] ?? '';
+    $toDate   = $_GET['to_date'] ?? $_POST['to_date'] ?? '';
+
+    $where = "WHERE created_by = ?";
+    $params = [$userId];
+
+    // Apply filter only if both provided
+    if (!empty($fromDate) && !empty($toDate)) {
+
+        // Validate YYYY-MM-DD
+        if (!preg_match("/^\d{4}-\d{2}-\d{2}$/", $fromDate) ||
+            !preg_match("/^\d{4}-\d{2}-\d{2}$/", $toDate)) {
+            apiJson(400, 'Invalid date format. Use YYYY-MM-DD', new stdClass(), 400);
+        }
+
+        $where .= " AND DATE(visit_start_date) BETWEEN ? AND ?";
+        $params[] = $fromDate;
+        $params[] = $toDate;
+    }
+
+    $stmt = $pdo->prepare("
+        SELECT * FROM visits
+        $where
+        ORDER BY id DESC
+    ");
+
+    $stmt->execute($params);
+    $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+    $history = [];
+
+    foreach ($rows as $r) {
+        $history[] = [
+            'id' => (int)$r['id'],
+            'type' => $r['type'],
+            'inquiry_id' => (int)$r['inquiry_id'],
+            'customer_id' => (int)$r['customer_id'],
+            'visit_start_date' => $r['visit_start_date'],
+            'visit_stop_date' => $r['visit_stop_date'],
+            'visit_start_latitude' => $r['visit_start_latitude'],
+            'visit_start_longitude' => $r['visit_start_longitude'],
+            'visit_start_address' => $r['visit_start_address'],
+            'visit_stop_latitude' => $r['visit_stop_latitude'],
+            'visit_stop_longitude' => $r['visit_stop_longitude'],
+            'visit_stop_address' => $r['visit_stop_address'],
+            'start_image' => !empty($r['start_image'])
+                ? BASE_URL.'assets/uploads/visits/'.$r['start_image']
+                : null,
+            'stop_image' => !empty($r['stop_image'])
+                ? BASE_URL.'assets/uploads/visits/'.$r['stop_image']
+                : null,
+            'status' => $r['status']
+        ];
+    }
+
+    apiJson(200, 'Visit history', [
+        'history' => $history
+    ], 200);
+}
+    if ($action === 'start') {
+
+        apiRequirePermission($pdo,$user,'visits','edit');
+
+        $now = date('Y-m-d H:i:s');
+
+        $type = $_POST['type'] ?? 'inquiry';
+        $inquiryId = (int)($_POST['inquiry_id'] ?? 0);
+        $customerId = (int)($_POST['customer_id'] ?? 0);
+
+        if (!in_array($type,['inquiry','customer']))
+            apiJson(400,'Invalid type',new stdClass(),400);
+
+        if ($type === 'inquiry' && $inquiryId <= 0)
+            apiJson(400,'Inquiry ID required',new stdClass(),400);
+
+        if ($type === 'customer' && $customerId <= 0)
+            apiJson(400,'Customer ID required',new stdClass(),400);
+
+        $remarks = trim($_POST['remarks'] ?? '');
+        $latitude = $_POST['latitude'] ?? '';
+        $longitude = $_POST['longitude'] ?? '';
+        $address = $_POST['address'] ?? '';
+        $remark = $_POST['remark'] ?? '';
+
+        // Insert visit first
+        $stmt = $pdo->prepare("
+            INSERT INTO visits
+            (type,inquiry_id,customer_id,remarks,
+             visit_start_date,visit_start_latitude,visit_start_longitude,
+             visit_start_address,visit_start_remark,
+             start_image,visited_by,status,created_by)
+            VALUES (?,?,?,?,?,?,?,?,?,NULL,?,'In Progress',?)
+        ");
+
+        $stmt->execute([
+            $type,
+            $type === 'inquiry' ? $inquiryId : null,
+            $type === 'customer' ? $customerId : null,
+            sanitize($remarks),
+            $now,
+            $latitude,
+            $longitude,
+            sanitize($address),
+            sanitize($remark),
+            $userId,
+            $userId
+        ]);
+
+        $newId = $pdo->lastInsertId();
+
+        // Save image
+        $startImagePath = saveVisitPhoto('start_image', $userId, $newId);
+
+        if ($startImagePath) {
+            $pdo->prepare("UPDATE visits SET start_image=? WHERE id=?")
+                ->execute([$startImagePath,$newId]);
+        }
+
+        apiJson(200,'Visit started',[
+            'id'=>$newId,
+            'visit_start_date'=>$now,
+            'start_image'=>$startImagePath
+                ? BASE_URL.'assets/uploads/visits/'.$startImagePath
+                : null
+        ],200);
+    }
+
+    /* =====================================================
+       END VISIT (ID REQUIRED)
+    ======================================================*/
+    if ($action === 'end') {
+
+        apiRequirePermission($pdo,$user,'visits','edit');
+
+        $id = (int)($_POST['id'] ?? 0);
+
+        if ($id <= 0)
+            apiJson(400,'Visit ID required',new stdClass(),400);
+
+        $check = $pdo->prepare("SELECT visit_start_date FROM visits WHERE id=? AND created_by=?");
+        $check->execute([$id,$userId]);
+        $visit = $check->fetch(PDO::FETCH_ASSOC);
+
+        if (!$visit)
+            apiJson(404,'Visit not found',new stdClass(),404);
+
+        if (empty($visit['visit_start_date']))
+            apiJson(400,'Visit not started yet',new stdClass(),400);
+
+        $now = date('Y-m-d H:i:s');
+
+        $latitude = $_POST['latitude'] ?? '';
+        $longitude = $_POST['longitude'] ?? '';
+        $address = $_POST['address'] ?? '';
+        $remark = $_POST['remark'] ?? '';
+
+        $stopImagePath = saveVisitPhoto('stop_image', $userId, $id);
+
+        $stmt = $pdo->prepare("
+            UPDATE visits SET
+                visit_stop_date=?,
+                visit_stop_latitude=?,
+                visit_stop_longitude=?,
+                visit_stop_address=?,
+                visit_stop_remark=?,
+                stop_image=?,
+                status='Completed'
+            WHERE id=? AND created_by=?
+        ");
+
+        $stmt->execute([
+            $now,
+            $latitude,
+            $longitude,
+            sanitize($address),
+            sanitize($remark),
+            $stopImagePath,
+            $id,
+            $userId
+        ]);
+
+        // Duration calculation
+        $startTime = new DateTime($visit['visit_start_date']);
+        $endTime = new DateTime($now);
+        $interval = $startTime->diff($endTime);
+        $duration = $interval->format('%H:%I:%S');
+
+        apiJson(200,'Visit ended',[
+            'id'=>$id,
+            'visit_stop_date'=>$now,
+            'visit_duration'=>$duration,
+            'stop_image'=>$stopImagePath
+                ? BASE_URL.'assets/uploads/visits/'.$stopImagePath
+                : null
+        ],200);
+    }
+
+    apiJson(400,'Unknown action',new stdClass(),400);
+
+} catch (Throwable $e) {
+    apiJson(500,'Internal Server Error',['error'=>$e->getMessage()],500);
+}
