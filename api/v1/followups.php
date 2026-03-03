@@ -5,11 +5,11 @@
  * Requires: Authorization: Bearer <token>
  *
  * GET actions:
- * - action=list (default) : ?q=&inquiry_id=&status=&workflow_status=&followup_status_id=&from_date=&to_date=&page=1&per_page=20
+ * - action=list (default) : ?q=&type=inquiry|customer&inquiry_id=&customer_id=&status=&workflow_status=&followup_status_id=&from_date=&to_date=&page=1&per_page=20
  * - action=get&id=123
  *
  * POST actions:
- * - action=create
+ * - action=create (requires: type=inquiry|customer, inquiry_id or customer_id)
  * - action=update&id=123
  * - action=delete&id=123
  */
@@ -31,8 +31,15 @@ function followupsInput(): array {
 function followupsRow(array $r): array {
     return [
         'id'                 => (int)($r['id'] ?? 0),
+        'type'               => (string)($r['type'] ?? 'inquiry'),
         'inquiry_id'         => (int)($r['inquiry_id'] ?? 0),
+        'customer_id'        => (int)($r['customer_id'] ?? 0),
         'inquiry_no'         => (string)($r['inquiry_no'] ?? ''),
+        'customer_name'      => (string)($r['customer_name'] ?? ''),
+        'customer_code'      => (string)($r['customer_code'] ?? ''),
+        'contact_person'     => (string)($r['contact_person'] ?? ''),
+        'phone'              => (string)($r['phone'] ?? ''),
+        'email'              => (string)($r['email'] ?? ''),
         'lead_name'          => (string)($r['lead_name'] ?? ''),
         'lead_type'          => (string)($r['lead_type'] ?? ''),
         'followup_date'      => (string)($r['followup_date'] ?? ''),
@@ -113,24 +120,28 @@ try {
         if ($id <= 0) apiJson(400, 'Invalid id', new stdClass(), 400);
 
         $sql = "
-            SELECT f.*, i.inquiry_no, i.lead_type,
+            SELECT f.*,
+                   i.inquiry_no, i.lead_type,
                    COALESCE(CASE WHEN i.lead_type='Dealer' THEN d.dealer_name WHEN i.lead_type='Architect' THEN a.architect_name WHEN i.lead_type='Customer' THEN c.customer_name ELSE i.basic_customer_name END, 'Direct') AS lead_name,
+                   cust.customer_name, cust.customer_code, cust.contact_person, cust.phone, cust.email,
                    fs.status_name AS followup_status_name, fs.color1 AS followup_status_color1, fs.color2 AS followup_status_color2, fs.text_color AS followup_status_text_color,
                    done.name AS done_by_name, cre.name AS created_by_name
             FROM followups f
-            JOIN inquiries i ON f.inquiry_id = i.id
+            LEFT JOIN inquiries i ON f.inquiry_id = i.id
             LEFT JOIN dealers d ON i.dealer_id = d.id
             LEFT JOIN architects a ON i.architect_id = a.id
             LEFT JOIN customers c ON i.customer_id = c.id
+            LEFT JOIN customers cust ON f.customer_id = cust.id
             LEFT JOIN inquiry_statuses fs ON fs.id = f.followup_status_id
             LEFT JOIN users done ON done.id = f.done_by
             LEFT JOIN users cre ON cre.id = f.created_by
             WHERE f.id = ?
         ";
         $params = [$id];
-        
+
         if ($roleSlug !== 'super_admin' && $roleSlug !== 'admin') {
-            $sql .= " AND i.assigned_to = ?";
+            $sql .= " AND (i.assigned_to = ? OR f.created_by = ?)";
+            $params[] = $userId;
             $params[] = $userId;
         }
 
@@ -145,7 +156,9 @@ try {
     if ($action === 'list') {
         $in = followupsInput();
         $q = trim((string)($in['q'] ?? $_GET['q'] ?? ''));
+        $type = trim((string)($in['type'] ?? $_GET['type'] ?? ''));
         $inquiryId = (int)($in['inquiry_id'] ?? $_GET['inquiry_id'] ?? 0);
+        $customerId = (int)($in['customer_id'] ?? $_GET['customer_id'] ?? 0);
         $status    = trim((string)($in['workflow_status'] ?? $in['status'] ?? $_GET['workflow_status'] ?? $_GET['status'] ?? ''));
         $fStatusId = (int)($in['followup_status_id'] ?? $_GET['followup_status_id'] ?? 0);
         $fromDate  = trim((string)($in['from_date'] ?? $in['from'] ?? $_GET['from_date'] ?? $_GET['from'] ?? ''));
@@ -161,14 +174,24 @@ try {
         $params = [];
 
         if ($roleSlug !== 'super_admin' && $roleSlug !== 'admin') {
-            $where[] = "i.assigned_to = ?";
+            $where[] = "(i.assigned_to = ? OR f.created_by = ?)";
+            $params[] = $userId;
             $params[] = $userId;
         }
 
+        if ($type !== '') {
+            if (!in_array($type, ['inquiry', 'customer'])) {
+                apiJson(400, 'Invalid type. Use "inquiry" or "customer"', new stdClass(), 400);
+            }
+            $where[] = "f.type = ?";
+            $params[] = $type;
+        }
+
         if ($q !== '') {
-            $where[] = "(i.inquiry_no LIKE ? OR f.remarks LIKE ? OR f.outcome LIKE ? OR 
+            $where[] = "(i.inquiry_no LIKE ? OR cust.customer_name LIKE ? OR f.remarks LIKE ? OR f.outcome LIKE ? OR
                         COALESCE(CASE WHEN i.lead_type='Dealer' THEN d.dealer_name WHEN i.lead_type='Architect' THEN a.architect_name WHEN i.lead_type='Customer' THEN c.customer_name ELSE i.basic_customer_name END, 'Direct') LIKE ?)";
             $qParam = '%' . $q . '%';
+            $params[] = $qParam;
             $params[] = $qParam;
             $params[] = $qParam;
             $params[] = $qParam;
@@ -178,6 +201,10 @@ try {
         if ($inquiryId > 0) {
             $where[] = "f.inquiry_id = ?";
             $params[] = $inquiryId;
+        }
+        if ($customerId > 0) {
+            $where[] = "f.customer_id = ?";
+            $params[] = $customerId;
         }
         if ($status !== '') {
             $where[] = "f.status = ?";
@@ -199,32 +226,36 @@ try {
         $whereSql = "WHERE " . implode(' AND ', $where);
 
         $countSt = $pdo->prepare("
-            SELECT COUNT(*) 
+            SELECT COUNT(*)
             FROM followups f
-            JOIN inquiries i ON f.inquiry_id = i.id
+            LEFT JOIN inquiries i ON f.inquiry_id = i.id
             LEFT JOIN dealers d ON i.dealer_id = d.id
             LEFT JOIN architects a ON i.architect_id = a.id
             LEFT JOIN customers c ON i.customer_id = c.id
+            LEFT JOIN customers cust ON f.customer_id = cust.id
             $whereSql
         ");
         $countSt->execute($params);
         $total = (int)$countSt->fetchColumn();
 
         $listSt = $pdo->prepare("
-            SELECT f.*, i.inquiry_no, i.lead_type,
+            SELECT f.*,
+                   i.inquiry_no, i.lead_type,
                    COALESCE(CASE WHEN i.lead_type='Dealer' THEN d.dealer_name WHEN i.lead_type='Architect' THEN a.architect_name WHEN i.lead_type='Customer' THEN c.customer_name ELSE i.basic_customer_name END, 'Direct') AS lead_name,
+                   cust.customer_name, cust.customer_code, cust.contact_person, cust.phone, cust.email,
                    fs.status_name AS followup_status_name, fs.color1 AS followup_status_color1, fs.color2 AS followup_status_color2, fs.text_color AS followup_status_text_color,
                    done.name AS done_by_name, cre.name AS created_by_name
             FROM followups f
-            JOIN inquiries i ON f.inquiry_id = i.id
+            LEFT JOIN inquiries i ON f.inquiry_id = i.id
             LEFT JOIN dealers d ON i.dealer_id = d.id
             LEFT JOIN architects a ON i.architect_id = a.id
             LEFT JOIN customers c ON i.customer_id = c.id
+            LEFT JOIN customers cust ON f.customer_id = cust.id
             LEFT JOIN inquiry_statuses fs ON fs.id = f.followup_status_id
             LEFT JOIN users done ON done.id = f.done_by
             LEFT JOIN users cre ON cre.id = f.created_by
             $whereSql
-            ORDER BY f.followup_date DESC, COALESCE(f.followup_time, '23:59:59') DESC, f.id DESC
+            ORDER BY f.id DESC
             LIMIT $perPage OFFSET $offset
         ");
         $listSt->execute($params);
@@ -248,9 +279,26 @@ try {
         apiRequirePermission($pdo, $user, 'followups', 'add');
 
         $in = followupsInput();
+        $type = trim((string)($in['type'] ?? 'inquiry'));
+
+        // Validate type
+        if (!in_array($type, ['inquiry', 'customer'])) {
+            apiJson(400, 'Invalid type. Use "inquiry" or "customer"', new stdClass(), 400);
+        }
+
         $inquiryId = (int)($in['inquiry_id'] ?? 0);
+        $customerId = (int)($in['customer_id'] ?? 0);
         $fDate     = trim((string)($in['followup_date'] ?? ''));
-        if ($inquiryId <= 0) apiJson(400, 'Inquiry ID is required', new stdClass(), 400);
+
+        // Validate based on type
+        if ($type === 'inquiry') {
+            if ($inquiryId <= 0) apiJson(400, 'Inquiry ID is required for inquiry type', new stdClass(), 400);
+            $customerId = null;
+        } else {
+            if ($customerId <= 0) apiJson(400, 'Customer ID is required for customer type', new stdClass(), 400);
+            $inquiryId = null;
+        }
+
         if ($fDate === '') apiJson(400, 'Follow-up date is required', new stdClass(), 400);
 
         $fTime     = ($in['followup_time'] ?? null) ?: null;
@@ -265,28 +313,30 @@ try {
 
         $stmt = $pdo->prepare("
             INSERT INTO followups
-            (inquiry_id, followup_date, followup_time, followup_type, remarks, outcome, 
+            (type, inquiry_id, customer_id, followup_date, followup_time, followup_type, remarks, outcome,
              followup_status_id, status, next_followup_date, next_followup_time, done_by, created_by)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ");
         $stmt->execute([
-            $inquiryId, $fDate, $fTime, $fType, sanitize($remarks), sanitize($outcome),
+            $type, $inquiryId, $customerId, $fDate, $fTime, $fType, sanitize($remarks), sanitize($outcome),
             $fStatusId, $status, $nextFDate, $nextFTime, $doneBy, $userId
         ]);
         $newId = (int)$pdo->lastInsertId();
 
-        // Activity log
-        $act = $pdo->prepare("INSERT INTO inquiry_activities (inquiry_id, activity_type, new_value, description, done_by) VALUES (?, 'Follow-up', ?, ?, ?)");
-        $act->execute([$inquiryId, $status, 'Follow-up added', $userId]);
+        // Activity log and sync only for inquiry type
+        if ($type === 'inquiry' && $inquiryId > 0) {
+            $act = $pdo->prepare("INSERT INTO inquiry_activities (inquiry_id, activity_type, new_value, description, done_by) VALUES (?, 'Follow-up', ?, ?, ?)");
+            $act->execute([$inquiryId, $status, 'Follow-up added', $userId]);
 
-        apiSyncInquiryNextFollowup($pdo, $inquiryId);
+            apiSyncInquiryNextFollowup($pdo, $inquiryId);
 
-        // Notify assigned user
-        $ctx = apiGetInquiryNotifContext($pdo, $inquiryId);
-        if ($ctx && (int)$ctx['assigned_to'] > 0 && (int)$ctx['assigned_to'] !== $userId) {
-            $inquiryNo = normalizeInquiryNo((string)$ctx['inquiry_no'], (int)$ctx['id']);
-            $msg = $inquiryNo . ' follow-up scheduled on ' . $fDate . ' for ' . (string)$ctx['lead_name'];
-            pushNotification($pdo, (int)$ctx['assigned_to'], 'Follow-up Reminder', $msg, 'Followup Reminder', 'followup', $newId, BASE_URL . 'pages/followups.php?inquiry_id=' . $inquiryId, $userId);
+            // Notify assigned user
+            $ctx = apiGetInquiryNotifContext($pdo, $inquiryId);
+            if ($ctx && (int)$ctx['assigned_to'] > 0 && (int)$ctx['assigned_to'] !== $userId) {
+                $inquiryNo = normalizeInquiryNo((string)$ctx['inquiry_no'], (int)$ctx['id']);
+                $msg = $inquiryNo . ' follow-up scheduled on ' . $fDate . ' for ' . (string)$ctx['lead_name'];
+                pushNotification($pdo, (int)$ctx['assigned_to'], 'Follow-up Reminder', $msg, 'Followup Reminder', 'followup', $newId, BASE_URL . 'pages/followups.php?inquiry_id=' . $inquiryId, $userId);
+            }
         }
 
         apiJson(200, 'Follow-up created', ['id' => $newId], 200);
@@ -299,13 +349,13 @@ try {
         $id = (int)($in['id'] ?? ($_POST['id'] ?? $_GET['id'] ?? 0));
         if ($id <= 0) apiJson(400, 'Invalid id', new stdClass(), 400);
 
-        $old = $pdo->prepare("SELECT inquiry_id, status FROM followups WHERE id = ?");
+        $old = $pdo->prepare("SELECT inquiry_id, customer_id, status, type FROM followups WHERE id = ?");
         $old->execute([$id]);
         $oldRow = $old->fetch(PDO::FETCH_ASSOC);
         if (!$oldRow) apiJson(404, 'Follow-up not found', new stdClass(), 404);
 
         $allowedFields = [
-            'inquiry_id', 'followup_date', 'followup_time', 'followup_type',
+            'type', 'inquiry_id', 'customer_id', 'followup_date', 'followup_time', 'followup_type',
             'remarks', 'outcome', 'followup_status_id', 'status',
             'next_followup_date', 'next_followup_time'
         ];
@@ -315,7 +365,13 @@ try {
         foreach ($allowedFields as $f) {
             if (array_key_exists($f, $in)) {
                 $val = $in[$f];
-                if ($f === 'inquiry_id' || $f === 'followup_status_id') {
+                if ($f === 'type') {
+                    if (!in_array($val, ['inquiry', 'customer'])) {
+                        apiJson(400, 'Invalid type. Use "inquiry" or "customer"', new stdClass(), 400);
+                    }
+                    $set[] = "$f = ?";
+                    $params[] = (string)$val;
+                } elseif ($f === 'inquiry_id' || $f === 'customer_id' || $f === 'followup_status_id') {
                     $set[] = "$f = ?";
                     $params[] = ($val === '' || $val === null) ? null : (int)$val;
                 } elseif (in_array($f, ['remarks', 'outcome'])) {
@@ -330,6 +386,18 @@ try {
 
         if (empty($set)) apiJson(400, 'No fields to update', new stdClass(), 400);
 
+        // Validate type and ID consistency
+        $newType = (string)($in['type'] ?? $oldRow['type']);
+        $newInquiryId = (int)($in['inquiry_id'] ?? $oldRow['inquiry_id']);
+        $newCustomerId = (int)($in['customer_id'] ?? $oldRow['customer_id']);
+
+        if ($newType === 'inquiry' && $newInquiryId <= 0) {
+            apiJson(400, 'Inquiry ID is required for inquiry type', new stdClass(), 400);
+        }
+        if ($newType === 'customer' && $newCustomerId <= 0) {
+            apiJson(400, 'Customer ID is required for customer type', new stdClass(), 400);
+        }
+
         // Automatic done_by if completing
         if (isset($in['status']) && $in['status'] === 'Completed') {
             $set[] = "done_by = ?";
@@ -339,24 +407,25 @@ try {
         $params[] = $id;
         $pdo->prepare("UPDATE followups SET " . implode(', ', $set) . " WHERE id = ?")->execute($params);
 
-        $newInquiryId = (int)($in['inquiry_id'] ?? $oldRow['inquiry_id']);
-        $newStatus    = (string)($in['status'] ?? $oldRow['status']);
+        $newStatus = (string)($in['status'] ?? $oldRow['status']);
 
-        // Log activity
-        $act = $pdo->prepare("INSERT INTO inquiry_activities (inquiry_id, activity_type, old_value, new_value, description, done_by) VALUES (?, 'Follow-up', ?, ?, ?, ?)");
-        $act->execute([$newInquiryId, (string)$oldRow['status'], $newStatus, 'Follow-up updated', $userId]);
+        // Log activity and sync only for inquiry type
+        if ($newType === 'inquiry' && $newInquiryId > 0) {
+            $act = $pdo->prepare("INSERT INTO inquiry_activities (inquiry_id, activity_type, old_value, new_value, description, done_by) VALUES (?, 'Follow-up', ?, ?, ?, ?)");
+            $act->execute([$newInquiryId, (string)$oldRow['status'], $newStatus, 'Follow-up updated', $userId]);
 
-        apiSyncInquiryNextFollowup($pdo, (int)$oldRow['inquiry_id']);
-        if ($newInquiryId !== (int)$oldRow['inquiry_id']) {
-            apiSyncInquiryNextFollowup($pdo, $newInquiryId);
-        }
+            apiSyncInquiryNextFollowup($pdo, (int)$oldRow['inquiry_id']);
+            if ($newInquiryId !== (int)$oldRow['inquiry_id']) {
+                apiSyncInquiryNextFollowup($pdo, $newInquiryId);
+            }
 
-        // Notify
-        $ctx = apiGetInquiryNotifContext($pdo, $newInquiryId);
-        if ($ctx && (int)$ctx['assigned_to'] > 0 && (int)$ctx['assigned_to'] !== $userId) {
-            $inquiryNo = normalizeInquiryNo((string)$ctx['inquiry_no'], (int)$ctx['id']);
-            $msg = $inquiryNo . ' follow-up updated (' . $newStatus . ') for ' . (string)$ctx['lead_name'];
-            pushNotification($pdo, (int)$ctx['assigned_to'], 'Follow-up Updated', $msg, 'Followup Reminder', 'followup', $id, BASE_URL . 'pages/followups.php?inquiry_id=' . $newInquiryId, $userId);
+            // Notify
+            $ctx = apiGetInquiryNotifContext($pdo, $newInquiryId);
+            if ($ctx && (int)$ctx['assigned_to'] > 0 && (int)$ctx['assigned_to'] !== $userId) {
+                $inquiryNo = normalizeInquiryNo((string)$ctx['inquiry_no'], (int)$ctx['id']);
+                $msg = $inquiryNo . ' follow-up updated (' . $newStatus . ') for ' . (string)$ctx['lead_name'];
+                pushNotification($pdo, (int)$ctx['assigned_to'], 'Follow-up Updated', $msg, 'Followup Reminder', 'followup', $id, BASE_URL . 'pages/followups.php?inquiry_id=' . $newInquiryId, $userId);
+            }
         }
 
         apiJson(200, 'Follow-up updated', new stdClass(), 200);

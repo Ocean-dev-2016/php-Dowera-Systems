@@ -73,9 +73,13 @@ $action = (string)($input['action'] ?? ($_GET['action'] ?? 'punch-history'));
 
 try {
     // Current punch status
-    $lastPunchDate = $user['last_punch_date'] ?? null;
-    $hasPunchedIn = !empty($user['punch_in_datetime']) && $lastPunchDate === $today;
-    $hasPunchedOut = !empty($user['punch_out_datetime']) && $lastPunchDate === $today;
+    // Detect latest state from attendance table for today (Strict sequence logic)
+    $stState = $pdo->prepare("SELECT * FROM attendance WHERE user_id = ? AND attendance_in_date = ? ORDER BY id DESC LIMIT 1");
+    $stState->execute([$user['id'], $today]);
+    $lastRecord = $stState->fetch();
+
+    $hasPunchedIn = $lastRecord && empty($lastRecord['check_out_time']);
+    $hasPunchedOut = $lastRecord && !empty($lastRecord['check_out_time']);
 
     if ($action === 'punch-history') {
         $stmt = $pdo->prepare("
@@ -108,8 +112,8 @@ try {
         $punchOutTimeConfig = (string)($user['punch_out_time'] ?? '18:00:00');
         
         apiJson(200, 'Attendance history', [
-            'attendance_required' => ($lastPunchDate !== $today),
-            'current_day_status'  => $hasPunchedOut ? 'completed' : ($hasPunchedIn ? 'punched_in' : 'not_started'),
+            'attendance_required' => !$hasPunchedIn, // Basic hint for UI
+            'current_day_status'  => $hasPunchedIn ? 'punched_in' : ($lastRecord ? 'punched_out' : 'not_started'),
             'config_in_time'      => $punchInTimeConfig,
             'config_out_time'     => $punchOutTimeConfig,
             'current_time'        => date('Y-m-d H:i:s'),
@@ -131,7 +135,10 @@ try {
        
         if ($type === 'punch_in') {
             if ($hasPunchedIn) {
-                apiJson(400, 'Already punched in today', new stdClass(), 400);
+                // Formatting date and time for natural sentence structure
+                $punchDate = date('Y-m-d', strtotime($lastRecord['attendance_in_date']));
+                $punchTime = date('h:i A', strtotime($lastRecord['check_in_time']));
+                apiJson(400, "Already punched in at $punchDate at $punchTime. Please punch out first.", new stdClass(), 400);
             }
 
             $photoPath = saveAttendancePhoto($photoBase64, $user['id'], 'punch_in');

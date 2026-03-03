@@ -63,6 +63,9 @@ function inquiriesRow(array $r): array {
         'assigned_name' => (string)($r['assigned_name'] ?? ''),
         'status_id'     => (int)($r['status_id'] ?? 0),
         'status'        => (string)($r['status'] ?? ''),
+        'status_color1' => (string)($r['status_color1'] ?? ''),
+        'status_color2' => (string)($r['status_color2'] ?? ''),
+        'status_text_color' => (string)($r['status_text_color'] ?? ''),
         'priority'      => (string)($r['priority'] ?? 'Medium'),
         'budget'        => (float)($r[$dynamic['budget']] ?? 0),
         'notes'         => (string)($r[$dynamic['notes']] ?? ''),
@@ -102,6 +105,7 @@ try {
                    d.dealer_name, a.architect_name, c.customer_name, 
                    u.name AS assigned_name, src.source_name,
                    ist.id AS status_id,
+                   ist.color1 AS status_color1, ist.color2 AS status_color2, ist.text_color AS status_text_color,
                    bc.country_name AS basic_country_name,
                    bs.state_name AS basic_state_name,
                    bci.city_name AS basic_city_name
@@ -220,6 +224,7 @@ try {
                    d.dealer_name, a.architect_name, c.customer_name, 
                    u.name AS assigned_name, src.source_name,
                    ist.id AS status_id,
+                   ist.color1 AS status_color1, ist.color2 AS status_color2, ist.text_color AS status_text_color,
                    bc.country_name AS basic_country_name,
                    bs.state_name AS basic_state_name,
                    bci.city_name AS basic_city_name

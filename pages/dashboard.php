@@ -157,7 +157,7 @@ if (!$isManager) $fuWhere .= " AND i.assigned_to = $userId";
 $pendingFollowups = (int)$pdo->query("SELECT COUNT(*) FROM followups f JOIN inquiries i ON f.inquiry_id = i.id $fuWhere")->fetchColumn();
 
 $todayVisits      = (int)$pdo->query("SELECT COUNT(*) FROM visits WHERE visit_date = CURDATE()")->fetchColumn();
-$todayPresent     = (int)$pdo->query("SELECT COUNT(*) FROM attendance WHERE attendance_date = CURDATE() AND status='Present'")->fetchColumn();
+$todayPresent     = (int)$pdo->query("SELECT COUNT(*) FROM attendance WHERE attendance_in_date = CURDATE() AND status='Present'")->fetchColumn();
 
 // ── Inquiry by Lead Type ──────────────────────────────────────
 $byType = ['Dealer' => 0, 'Architect' => 0, 'Customer' => 0];
