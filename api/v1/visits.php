@@ -215,6 +215,11 @@ if ($action === 'list') {
         $visitContactPerson = trim($_POST['visit_contact_person'] ?? '');
         $addFollowup = (int)($_POST['add_followup'] ?? 0);
 
+        // Validate visit_contact_person is required
+        if (empty($visitContactPerson)) {
+            apiJson(400, 'Visit contact person is required', new stdClass(), 400);
+        }
+
         // Insert visit first
         $stmt = $pdo->prepare("
             INSERT INTO visits
@@ -307,14 +312,12 @@ if ($action === 'list') {
         $longitude = $_POST['longitude'] ?? '';
         $address = $_POST['address'] ?? '';
         $remark = $_POST['remark'] ?? '';
-        $visitContactPerson = trim($_POST['visit_contact_person'] ?? '');
         $addFollowup = (int)($_POST['add_followup'] ?? 0);
 
         $stopImagePath = saveVisitPhoto('stop_image', $userId, $id);
 
         $stmt = $pdo->prepare("
             UPDATE visits SET
-                visit_contact_person=?,
                 visit_stop_date=?,
                 visit_stop_latitude=?,
                 visit_stop_longitude=?,
@@ -326,7 +329,6 @@ if ($action === 'list') {
         ");
 
         $stmt->execute([
-            sanitize($visitContactPerson),
             $now,
             $latitude,
             $longitude,
