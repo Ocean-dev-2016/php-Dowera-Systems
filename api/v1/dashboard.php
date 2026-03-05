@@ -115,16 +115,39 @@ try {
             }
         }
 
+        // "New this week" count — matches pages/dashboard.php logic
+        $newThisWeek = ($statusCounts['New Lead'] ?? 0) + ($statusCounts['New'] ?? 0);
+
         apiJson(200, 'Dashboard stats fetched', [
-            'total_inquiries' => $totalInquiries,
-            'status_counts' => $statusCounts,
-            'total_dealers' => $totalDealers,
-            'total_architects' => $totalArchitects,
-            'total_customers' => $totalCustomers,
-            'pending_followups' => $pendingFollowups,
-            'today_visits' => $todayVisits,
-            'today_present' => $todayPresent,
-            'lead_type_split' => $byType,
+            'total_inquiries'  => $totalInquiries,
+            'status_counts'    => $statusCounts,
+            'lead_type_split'  => $byType,
+            'inquiry_followUp_data' => [
+                [
+                    'name'  => 'Total Inquiry',
+                    'count' => (string)$totalInquiries,
+                    'des'   => $newThisWeek . ' new this week',
+                ],
+                [
+                    'name'  => 'Pending Follow-ups',
+                    'count' => (string)$pendingFollowups,
+                    'des'   => $pendingFollowups > 0 ? 'Needs attention' : 'All clear!',
+                ],
+            ],
+            'lead_type_data' => [
+                [
+                    'name'  => 'Active Dealers',
+                    'count' => (string)$totalDealers,
+                ],
+                [
+                    'name'  => 'Architects',
+                    'count' => (string)$totalArchitects,
+                ],
+                [
+                    'name'  => 'Customers',
+                    'count' => (string)$totalCustomers,
+                ],
+            ],
             'current_time' => date('Y-m-d H:i:s'),
         ], 200);
     }
