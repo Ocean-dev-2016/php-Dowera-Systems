@@ -108,11 +108,13 @@ try {
 
     if ($action === 'list') {
         $in = architectsInput();
-        $q = trim((string)($in['q'] ?? $_GET['q'] ?? ''));
-        $active = (string)($in['active'] ?? $_GET['active'] ?? '');
+        $search = trim((string)($in['search'] ?? $_GET['search'] ?? ''));
+        $status = (string)($in['status'] ?? $_GET['status'] ?? '');
         $page = max(1, (int)($in['page'] ?? $_GET['page'] ?? 1));
         $perPage = (int)($in['per_page'] ?? $_GET['per_page'] ?? 20);
         $reqUserId = (int)($in['user_id'] ?? $in['id'] ?? $_GET['user_id'] ?? $_GET['id'] ?? 0);
+        $fromDate = trim((string)($in['from_date'] ?? $_GET['from_date'] ?? ''));
+        $toDate = trim((string)($in['to_date'] ?? $_GET['to_date'] ?? ''));
 
         if ($perPage < 1) $perPage = 20;
         if ($perPage > 50) $perPage = 50;
@@ -121,27 +123,37 @@ try {
         $where = [];
         $params = [];
         if ($roleSlug !== 'super_admin') {
-            $where[] = "assigned_to = ?";
+            $where[] = "a.assigned_to = ?";
             $params[] = $userId;
         } elseif ($reqUserId > 0) {
-            $where[] = "assigned_to = ?";
+            $where[] = "a.assigned_to = ?";
             $params[] = $reqUserId;
         }
-        if ($q !== '') {
-            $where[] = "(architect_name LIKE ? OR architect_code LIKE ? OR phone LIKE ? OR firm_name LIKE ?)";
-            $params[] = '%' . $q . '%';
-            $params[] = '%' . $q . '%';
-            $params[] = '%' . $q . '%';
-            $params[] = '%' . $q . '%';
+        if ($search !== '') {
+            $where[] = "(a.architect_name LIKE ? OR a.architect_code LIKE ? OR a.phone LIKE ? OR a.firm_name LIKE ? OR a.contact_person LIKE ? OR a.email LIKE ?)";
+            $params[] = '%' . $search . '%';
+            $params[] = '%' . $search . '%';
+            $params[] = '%' . $search . '%';
+            $params[] = '%' . $search . '%';
+            $params[] = '%' . $search . '%';
+            $params[] = '%' . $search . '%';
         }
-        if ($active === '1' || $active === '0') {
-            $where[] = "is_active = ?";
-            $params[] = (int)$active;
+        if ($status === '1' || $status === '0') {
+            $where[] = "a.is_active = ?";
+            $params[] = (int)$status;
+        }
+        if ($fromDate !== '') {
+            $where[] = "DATE(a.created_at) >= ?";
+            $params[] = $fromDate;
+        }
+        if ($toDate !== '') {
+            $where[] = "DATE(a.created_at) <= ?";
+            $params[] = $toDate;
         }
 
         $whereSql = $where ? ('WHERE ' . implode(' AND ', $where)) : '';
 
-        $countSt = $pdo->prepare("SELECT COUNT(*) FROM architects $whereSql");
+        $countSt = $pdo->prepare("SELECT COUNT(*) FROM architects a $whereSql");
         $countSt->execute($params);
         $total = (int)$countSt->fetchColumn();
 
