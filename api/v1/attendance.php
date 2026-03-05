@@ -63,47 +63,14 @@ try {
     $hasPunchedIn = $lastRecord && empty($lastRecord['check_out_time']);
     $hasPunchedOut = $lastRecord && !empty($lastRecord['check_out_time']);
 
-    // Auto punch out if config time exceeded
-    $punchOutTimeConfig = (string)($user['punch_out_time'] ?? '18:00:00');
-    $currentTime = date('H:i:s');
+    // Auto punch out via shared bootstrap function (covers all APIs)
+    apiAutoPunchOut($pdo, $user);
 
-    if ($hasPunchedIn && $currentTime >= $punchOutTimeConfig) {
-        // Auto punch out
-        $now = date('Y-m-d H:i:s');
-
-        // Update users table
-        $stmt = $pdo->prepare("
-            UPDATE users SET
-                punch_out_datetime = ?,
-                punch_out_latitude = 0,
-                punch_out_longitude = 0,
-                punch_out_photo = NULL,
-                punch_out_address = 'Auto punch out'
-            WHERE id = ?
-        ");
-        $stmt->execute([$now, $user['id']]);
-
-        // Update attendance record
-        $stmtAtt = $pdo->prepare("
-            UPDATE attendance SET
-                attendance_out_date = ?,
-                check_out_time = ?,
-                check_out_lat = 0,
-                check_out_lng = 0,
-                check_out_photo = NULL,
-                check_out_address = 'Auto punch out',
-                updated_at = ?
-            WHERE user_id = ? AND attendance_in_date = ?
-            ORDER BY id DESC LIMIT 1
-        ");
-        $stmtAtt->execute([$today, $currentTime, $now, $user['id'], $today]);
-
-        // Refresh last record after auto punch out
-        $stState->execute([$user['id'], $today]);
-        $lastRecord = $stState->fetch();
-        $hasPunchedIn = false;
-        $hasPunchedOut = true;
-    }
+    // Refresh state after potential auto punch-out
+    $stState->execute([$user['id'], $today]);
+    $lastRecord    = $stState->fetch();
+    $hasPunchedIn  = $lastRecord && empty($lastRecord['check_out_time']);
+    $hasPunchedOut = $lastRecord && !empty($lastRecord['check_out_time']);
 
     /* ==========================================
        PUNCH HISTORY
@@ -235,6 +202,11 @@ if ($action === 'punch-history') {
                 apiJson(400, 'Cannot punch in before ' . $punchInTimeConfig, new stdClass(), 400);
             }
 
+            // Check if current time is after punch out time (office hours ended)
+            if ($currentTime >= $punchOutTimeConfig) {
+                apiJson(400, 'Cannot punch in after ' . $punchOutTimeConfig, new stdClass(), 400);
+            }
+
             if ($hasPunchedIn) {
                 apiJson(400, 'Already punched in. Please punch out first.', new stdClass(), 400);
             }
@@ -297,9 +269,6 @@ if ($action === 'punch-history') {
         if ($type === 'punch_out') {
 
             // Check if current time is before punch out time
-            if ($currentTime < $punchOutTimeConfig) {
-                apiJson(400, 'Cannot punch out before ' . $punchOutTimeConfig, new stdClass(), 400);
-            }
 
             if (!$hasPunchedIn) {
                 apiJson(400, 'Please punch in first', new stdClass(), 400);

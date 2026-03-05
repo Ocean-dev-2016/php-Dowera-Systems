@@ -211,9 +211,125 @@ function apiUserPermissionsStructured(PDO $pdo, array $user): array {
 }
 
 /**
- * Require attendance check before accessing any module
- * Call this in protected APIs after validateApiToken()
- * Skip for: super_admin role, attendance API itself
+ * Auto Punch-Out: silently close any open attendance record when
+ * the user's configured punch_out_time has passed,
+ * then delete the user's token to force logout.
+ *
+ * Handles two cases:
+ *  1. Open record from a PREVIOUS day  → always close (office hours obviously ended)
+ *  2. Open record from TODAY           → close only if currentTime >= punch_out_time
+ *
+ * Called automatically from apiRequireAttendance() — no per-API changes needed.
+ */
+function apiAutoPunchOut(PDO $pdo, array $user): bool {
+
+    $today              = date('Y-m-d');
+    $currentTime        = date('H:i:s');
+    $punchOutTimeConfig = (string)($user['punch_out_time'] ?? '18:00:00');
+    $now                = date('Y-m-d H:i:s');
+
+    // ── Case 1: Open record from a PREVIOUS day ──────────────────────────────
+    // If user punched in yesterday (or earlier) and forgot to punch out,
+    // auto-close it using that day's date and the configured punch-out time.
+    $stPrev = $pdo->prepare("
+        SELECT id, attendance_in_date FROM attendance
+        WHERE user_id = ? AND attendance_in_date < ? AND check_out_time IS NULL
+        ORDER BY id DESC LIMIT 1
+    ");
+    $stPrev->execute([$user['id'], $today]);
+    $prevRow = $stPrev->fetch(PDO::FETCH_ASSOC);
+
+    if ($prevRow) {
+        $prevDate = (string)$prevRow['attendance_in_date'];
+
+        // Close the old attendance record using the previous day's date
+        $pdo->prepare("
+            UPDATE attendance SET
+                attendance_out_date = ?,
+                check_out_time      = ?,
+                check_out_lat       = 0,
+                check_out_lng       = 0,
+                check_out_photo     = NULL,
+                check_out_address   = 'Auto punch out',
+                updated_at          = ?
+            WHERE id = ?
+        ")->execute([$prevDate, $punchOutTimeConfig, $now, $prevRow['id']]);
+
+        // Update users table
+        $pdo->prepare("
+            UPDATE users SET
+                punch_out_datetime  = ?,
+                punch_out_latitude  = 0,
+                punch_out_longitude = 0,
+                punch_out_photo     = NULL,
+                punch_out_address   = 'Auto punch out'
+            WHERE id = ?
+        ")->execute([$now, $user['id']]);
+
+        // Auto logout: delete the current Bearer token
+        $token = apiBearerToken();
+        if ($token !== null) {
+            $pdo->prepare("DELETE FROM users_tokens WHERE token = ?")
+                ->execute([$token]);
+        }
+
+        return true; // Fired for previous day's record
+    }
+
+    // ── Case 2: Open record from TODAY ────────────────────────────────────────
+    // Only close if current time has passed the configured punch-out time
+    if ($currentTime < $punchOutTimeConfig) return false;
+
+    $stToday = $pdo->prepare("
+        SELECT id FROM attendance
+        WHERE user_id = ? AND attendance_in_date = ? AND check_out_time IS NULL
+        ORDER BY id DESC LIMIT 1
+    ");
+    $stToday->execute([$user['id'], $today]);
+    $openId = $stToday->fetchColumn();
+
+    if (!$openId) return false; // Nothing to close
+
+    // Close today's attendance record
+    $pdo->prepare("
+        UPDATE attendance SET
+            attendance_out_date = ?,
+            check_out_time      = ?,
+            check_out_lat       = 0,
+            check_out_lng       = 0,
+            check_out_photo     = NULL,
+            check_out_address   = 'Auto punch out',
+            updated_at          = ?
+        WHERE id = ?
+    ")->execute([$today, $punchOutTimeConfig, $now, $openId]);
+
+    // Update users table
+    $pdo->prepare("
+        UPDATE users SET
+            punch_out_datetime  = ?,
+            punch_out_latitude  = 0,
+            punch_out_longitude = 0,
+            punch_out_photo     = NULL,
+            punch_out_address   = 'Auto punch out'
+        WHERE id = ?
+    ")->execute([$now, $user['id']]);
+
+    // Auto logout: delete the current Bearer token
+    $token = apiBearerToken();
+    if ($token !== null) {
+        $pdo->prepare("DELETE FROM users_tokens WHERE token = ?")
+            ->execute([$token]);
+    }
+
+    return true; // Auto punch-out + logout fired
+}
+
+/**
+ * Require attendance check before accessing any module.
+ * Call this in protected APIs after validateApiToken().
+ * Skip for: super_admin role, attendance API itself.
+ *
+ * Also triggers auto punch-out when office hours have ended.
  */
 function apiRequireAttendance(PDO $pdo, array $user, string $currentApi = ''): void {
     // Skip attendance check for certain APIs
@@ -221,22 +337,30 @@ function apiRequireAttendance(PDO $pdo, array $user, string $currentApi = ''): v
     if (in_array($currentApi, $skipApis)) {
         return;
     }
-    
-    // Skip for super_admin
+
+    // Auto punch-out + logout fires for ALL roles (including super_admin) if open record exists
+    if (apiAutoPunchOut($pdo, $user)) {
+        apiJson(401, 'Your session has ended. Office hours are over, you have been punched out and logged out automatically.', [
+            'force_logout'   => true,
+            'action_required'=> 'login'
+        ], 401);
+    }
+
+    // super_admin does not need to punch in to access APIs
     $roleSlug = (string)($user['role_slug'] ?? '');
     if ($roleSlug === 'super_admin') {
         return;
     }
-    
+
     $today = date('Y-m-d');
     $lastPunchDate = $user['last_punch_date'] ?? null;
     $hasPunchedIn = !empty($user['punch_in_datetime']) && $lastPunchDate === $today;
-    
+
     if (!$hasPunchedIn) {
         apiJson(403, 'Please mark your attendance (punch in) first to access other modules', [
             'requires_attendance' => true,
             'attendance_required' => true,
-            'action_required' => 'punch_in'
+            'action_required'     => 'punch_in'
         ], 403);
     }
 }
