@@ -118,6 +118,9 @@ try {
         // "New this week" count — matches pages/dashboard.php logic
         $newThisWeek = ($statusCounts['New Lead'] ?? 0) + ($statusCounts['New'] ?? 0);
 
+        // Won inquiries count
+        $wonInquiries = $statusCounts['Won'] ?? 0;
+
         apiJson(200, 'Dashboard stats fetched', [
             'total_inquiries'  => $totalInquiries,
             'status_counts'    => $statusCounts,
@@ -132,6 +135,16 @@ try {
                     'name'  => 'Pending Follow-ups',
                     'count' => (string)$pendingFollowups,
                     'des'   => $pendingFollowups > 0 ? 'Needs attention' : 'All clear!',
+                ],
+                [
+                    'name'  => 'Won Inquiries',
+                    'count' => (string)$wonInquiries,
+                    'des'   => 'Successfully closed',
+                ],
+                [
+                    'name'  => 'Today\'s Visits',
+                    'count' => (string)$todayVisits,
+                    'des'   => 'Scheduled for today',
                 ],
             ],
             'lead_type_data' => [
