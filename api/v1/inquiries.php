@@ -46,7 +46,11 @@ function inquiriesResolveDynamicCols(PDO $pdo): array {
 
 function inquiriesRow(array $r): array {
     $dynamic = inquiriesResolveDynamicCols($GLOBALS['pdo'] ?? null);
-    
+
+    $basicCountryId = (int)($r['basic_country_id'] ?? 0);
+    $basicStateId = (int)($r['basic_state_id'] ?? 0);
+    $basicCityId = (int)($r['basic_city_id'] ?? 0);
+
     return [
         'id'          => (int)($r['id'] ?? 0),
         'inquiry_no'  => (string)($r['inquiry_no'] ?? ''),
@@ -76,11 +80,11 @@ function inquiriesRow(array $r): array {
         'basic_alt_mobile'     => (string)($r['basic_alt_mobile'] ?? ''),
         'basic_email'          => (string)($r['basic_email'] ?? ''),
         'basic_address'        => (string)($r['basic_address'] ?? ''),
-        'basic_country_id'     => (int)($r['basic_country_id'] ?? 0),
+        'basic_country_id'     => $basicCountryId > 0 ? $basicCountryId : '',
         'basic_country_name'   => (string)($r['basic_country_name'] ?? ''),
-        'basic_state_id'       => (int)($r['basic_state_id'] ?? 0),
+        'basic_state_id'       => $basicStateId > 0 ? $basicStateId : '',
         'basic_state_name'     => (string)($r['basic_state_name'] ?? ''),
-        'basic_city_id'        => (int)($r['basic_city_id'] ?? 0),
+        'basic_city_id'        => $basicCityId > 0 ? $basicCityId : '',
         'basic_city_name'      => (string)($r['basic_city_name'] ?? ''),
         'basic_pincode'        => (string)($r['basic_pincode'] ?? ''),
         'is_active'            => (int)($r['is_active'] ?? 0) === 1,

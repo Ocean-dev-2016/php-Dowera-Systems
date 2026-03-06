@@ -55,6 +55,10 @@ function dealersResolveLocation(PDO $pdo, int $countryId, int $stateId, int $cit
 function dealersRow(array $r): array {
     $dealerCode = (string)($r['dealer_code'] ?? '');
     $dealerName = (string)($r['dealer_name'] ?? '');
+    $countryId = (int)($r['country_id'] ?? 0);
+    $stateId = (int)($r['state_id'] ?? 0);
+    $cityId = (int)($r['city_id'] ?? 0);
+
     return [
         'id' => (int)($r['id'] ?? 0),
         'dealer_code' => $dealerCode,
@@ -65,9 +69,9 @@ function dealersRow(array $r): array {
         'email' => (string)($r['email'] ?? ''),
         'address' => (string)($r['address'] ?? ''),
         'country' => (string)($r['country'] ?? ''),
-        'country_id' => (int)($r['country_id'] ?? 0),
-        'state_id' => (int)($r['state_id'] ?? 0),
-        'city_id' => (int)($r['city_id'] ?? 0),
+        'country_id' => $countryId > 0 ? $countryId : '',
+        'state_id' => $stateId > 0 ? $stateId : '',
+        'city_id' => $cityId > 0 ? $cityId : '',
         'state' => (string)($r['state'] ?? ''),
         'city' => (string)($r['city'] ?? ''),
         'pincode' => (string)($r['pincode'] ?? ''),
