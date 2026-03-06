@@ -38,9 +38,11 @@ $stmtVisit->execute([$user['id']]);
 $activeVisit = $stmtVisit->fetch();
 $isOnVisit = $activeVisit ? true : false;
 
-// 3. Prepare Premium Response
-apiJson(200, 'Location and status updated successfully', [
-    'status'          => 'success',
+// 3. Prepare Simplified Response (Extra parameters hidden for now)
+/*
+$extraData = [
+    'status'          => 200,
+    'message'         => 'Location and status updated successfully',
     'tracking_status' => 'Active',
     'timestamp'       => date('Y-m-d H:i:s'),
     'user_info' => [
@@ -59,6 +61,15 @@ apiJson(200, 'Location and status updated successfully', [
         'address' => $address,
         'platform'=> $platform
     ],
-    'message' => 'Heartbeat received. Live location and duty status are synchronized.'
+    'message_detail' => 'Heartbeat received. Live location and duty status are synchronized.'
+];
+*/
+
+// Return EXACTLY status and message only (as requested)
+header('Content-Type: application/json');
+echo json_encode([
+    'status'  => 200,
+    'message' => 'Location and status updated successfully'
 ]);
+exit;
 ?>
