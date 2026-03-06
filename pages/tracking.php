@@ -50,7 +50,8 @@ $visits = $stmtVisits->fetchAll();
 
 // 3. Fetch Live Tracking History
 $stmtLocs = $pdo->prepare("
-    SELECT * FROM user_locations 
+    SELECT *, COALESCE(address, '') as address, COALESCE(platform, 'web') as platform 
+    FROM user_locations 
     WHERE user_id = ? AND DATE(created_at) = ?
     ORDER BY created_at ASC
 ");
@@ -107,13 +108,15 @@ foreach ($visits as $v) {
 // Add Live Tracking Points
 foreach ($locs as $l) {
     $trackingPoints[] = [
-        'type' => 'live_point',
-        'lat' => (float)$l['latitude'],
-        'lng' => (float)$l['longitude'],
+        'type'     => 'live_point',
+        'lat'      => (float)$l['latitude'],
+        'lng'      => (float)$l['longitude'],
         'raw_time' => $l['created_at'],
-        'date' => date('d M Y', strtotime($l['created_at'])),
-        'time' => date('h:i A', strtotime($l['created_at'])),
-        'title' => 'Live Location'
+        'date'     => date('d M Y', strtotime($l['created_at'])),
+        'time'     => date('h:i A', strtotime($l['created_at'])),
+        'title'    => 'Live Location',
+        'info'     => $l['address'] ?: null,
+        'platform' => $l['platform'] ?? 'web'
     ];
 }
 
