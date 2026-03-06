@@ -16,6 +16,8 @@ try {
         ['cities','view','View Cities'],       ['cities','add','Add City'],      ['cities','edit','Edit City'],      ['cities','delete','Delete City'],
         ['sources','view','View Inquiry Sources'], ['sources','add','Add Inquiry Source'], ['sources','edit','Edit Inquiry Source'], ['sources','delete','Delete Inquiry Source'],
         ['followups','view','View Follow-ups'], ['followups','add','Add Follow-up'], ['followups','edit','Edit Follow-up'],
+        ['attendance','view','View Attendance'], ['attendance','add','Add Attendance'], ['attendance','view_all','View All Attendance'],
+        ['visits','view','View Visits'], ['visits','add','Add Visit'], ['visits','edit','Edit Visit'], ['visits','delete','Delete Visit'], ['visits','view_all','View All Visits'],
     ];
     $ins = $pdo->prepare("INSERT IGNORE INTO permissions (module, permission_key, label) VALUES (?,?,?)");
     foreach ($permSeed as $p) $ins->execute($p);
@@ -42,7 +44,7 @@ foreach ($permRows as $row) {
 }
 
 // Build permission-key columns (ordered, then append any extra keys from DB)
-$keyOrder = ['view', 'add', 'edit', 'delete', 'assign', 'print', 'excel', 'approval', 'all_data', 'personal_data', 'channel_rights', 'custom_permissions', 'restore'];
+$keyOrder = ['view', 'add', 'edit', 'delete', 'assign', 'view_all', 'print', 'excel', 'approval', 'all_data', 'personal_data', 'channel_rights', 'custom_permissions', 'restore'];
 $permKeys = [];
 foreach ($keyOrder as $k) {
     if (isset($allKeys[$k])) $permKeys[] = $k;

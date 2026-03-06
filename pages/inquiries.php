@@ -1682,8 +1682,8 @@ require_once __DIR__ . '/../includes/header.php';
                     <div class="inq-actions">
                         <?php 
                         $inqId = (int)$inq['id'];
-                        if ($canEdit): ?>
-                        <button class="inq-btn-convert" title="Convert to Master" onclick="openConvertModal(<?= $inqId ?>)">
+                        if ($canEdit && empty($inq['customer_id']) && empty($inq['dealer_id']) && empty($inq['architect_id'])): ?>
+                        <button class="inq-btn-convert" title="Convert to Customer" onclick="doConvertRedirect('customers', <?= $inqId ?>)">
                             <i class="bi bi-person-plus-fill"></i>
                         </button>
                         <?php endif; ?>
@@ -1833,8 +1833,8 @@ require_once __DIR__ . '/../includes/header.php';
             </div>
             <?php if ($canEdit || $canDelete || $canFollowups): ?>
             <div class="inq-card-actions">
-                <?php if ($canEdit): ?>
-                <button class="inq-btn-convert" title="Convert to Master" onclick="openConvertModal(<?= (int)$inq['id'] ?>)">
+                <?php if ($canEdit && empty($inq['customer_id']) && empty($inq['dealer_id']) && empty($inq['architect_id'])): ?>
+                <button class="inq-btn-convert" title="Convert to Customer" onclick="doConvertRedirect('customers', <?= (int)$inq['id'] ?>)">
                     <i class="bi bi-person-plus-fill"></i>
                 </button>
                 <?php endif; ?>
@@ -1939,8 +1939,8 @@ require_once __DIR__ . '/../includes/header.php';
                         </div>
                         <?php if ($canEdit || $canDelete || $canFollowups): ?>
                         <div class="inq-actions">
-                            <?php if ($canEdit): ?>
-                            <button class="inq-btn-convert" title="Convert to Master" onclick="openConvertModal(<?= (int)$inq['id'] ?>)">
+                            <?php if ($canEdit && empty($inq['customer_id']) && empty($inq['dealer_id']) && empty($inq['architect_id'])): ?>
+                            <button class="inq-btn-convert" title="Convert to Customer" onclick="doConvertRedirect('customers', <?= (int)$inq['id'] ?>)">
                                 <i class="bi bi-person-plus-fill"></i>
                             </button>
                             <?php endif; ?>
@@ -2397,42 +2397,7 @@ require_once __DIR__ . '/../includes/header.php';
   </div>
 </div>
 
-<!-- Convert Selection Modal -->
-<div class="inq-modal-overlay" id="convertChoiceModal">
-  <div class="inq-modal" style="max-width:550px;">
-    <div class="inq-modal-top-bar"></div>
-    <div class="inq-modal-header">
-        <div class="inq-modal-title"><i class="bi bi-arrow-repeat"></i> Convert to Master Record</div>
-        <button class="inq-modal-close" onclick="closeConvertChoice()"><i class="bi bi-x-lg"></i></button>
-    </div>
-    <div class="inq-modal-body">
-        <p class="text-muted text-center mb-4" style="font-size:0.9rem;">
-            Choose the type of master record you want to create for this lead.
-        </p>
-
-        <div class="conv-choice-grid">
-            <div class="conv-choice-card" onclick="doConvertRedirect('customers')">
-                <div class="conv-choice-icon"><i class="bi bi-person-badge"></i></div>
-                <div class="conv-choice-label">Customer</div>
-                <div class="conv-choice-desc">Individual or corporate business client.</div>
-            </div>
-            <div class="conv-choice-card" onclick="doConvertRedirect('dealers')">
-                <div class="conv-choice-icon"><i class="bi bi-shop"></i></div>
-                <div class="conv-choice-label">Dealer</div>
-                <div class="conv-choice-desc">Authorized vendor or distributor.</div>
-            </div>
-            <div class="conv-choice-card" onclick="doConvertRedirect('architects')">
-                <div class="conv-choice-icon"><i class="bi bi-pencil-ruler"></i></div>
-                <div class="conv-choice-label">Architect</div>
-                <div class="conv-choice-desc">Design professional or consultant.</div>
-            </div>
-        </div>
-    </div>
-    <div class="inq-modal-footer">
-        <button class="btn-lms btn-lms-ghost" onclick="closeConvertChoice()">Cancel</button>
-    </div>
-  </div>
-</div>
+<!-- Convert Selection Modal Bypassed -->
 
 <!-- Share Details Modal -->
 <div class="inq-modal-overlay" id="shareInqModal">
@@ -3007,22 +2972,13 @@ function filterType(val) {
     window.location = u.toString();
 }
 
-// ── Convert Selection Modal ──────────────────────────────────
-const convertChoiceModal = document.getElementById('convertChoiceModal');
+// ── Conversion Redirect Logic ──────────────────────────────────
 let lastInqIdToConvert = null;
 
-function openConvertModal(id) {
-    lastInqIdToConvert = id;
-    convertChoiceModal.classList.add('open');
-}
-
-function closeConvertChoice() {
-    convertChoiceModal.classList.remove('open');
-}
-
-function doConvertRedirect(type) {
-    if (!lastInqIdToConvert) return;
-    window.location.href = `<?= BASE_URL ?>pages/${type}.php?convert_inq=${lastInqIdToConvert}`;
+function doConvertRedirect(type, id) {
+    const targetId = id || lastInqIdToConvert;
+    if (!targetId) return;
+    window.location.href = `<?= BASE_URL ?>pages/${type}.php?convert_inq=${targetId}`;
 }
 
 function deleteInq(id, no) {

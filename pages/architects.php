@@ -62,7 +62,7 @@ $countries = $pdo->query("SELECT id, country_name FROM countries WHERE is_active
 $convInq = null;
 if (isset($_GET['convert_inq'])) {
     $cId = (int)$_GET['convert_inq'];
-    $stmt = $pdo->prepare("SELECT * FROM inquiries WHERE id = ?");
+    $stmt = $pdo->prepare("SELECT i.*, s.source_name FROM inquiries i LEFT JOIN inquiry_sources s ON i.source_id = s.id WHERE i.id = ?");
     $stmt->execute([$cId]);
     $convInq = $stmt->fetch(PDO::FETCH_ASSOC);
 }
@@ -548,9 +548,20 @@ document.addEventListener('DOMContentLoaded', function() {
     document.getElementById('architect_name').value = cid.basic_customer_name || '';
     document.getElementById('contact_person').value = cid.basic_contact_person || '';
     document.getElementById('phone').value = cid.basic_mobile || '';
+    if (document.getElementById('alternate_phone')) document.getElementById('alternate_phone').value = cid.basic_alt_mobile || '';
     document.getElementById('email').value = cid.basic_email || '';
     document.getElementById('address').value = cid.basic_address || '';
+    if (document.getElementById('pincode')) document.getElementById('pincode').value = cid.basic_pincode || '';
+    document.getElementById('remarks').value = (cid.notes || cid.remarks || '') + (cid.inquiry_no ? '\nConverted from Inquiry ' + cid.inquiry_no : '') + (cid.source_name ? '\nSource: ' + cid.source_name : '');
     document.getElementById('assigned_to').value = cid.assigned_to || '';
+
+    // Load locations
+    if (cid.basic_country_id) {
+        document.getElementById('country_id').value = cid.basic_country_id;
+        loadStates(String(cid.basic_country_id), cid.basic_state_id ? String(cid.basic_state_id) : '').then(function () {
+            if (cid.basic_state_id) return loadCities(String(cid.basic_state_id), cid.basic_city_id ? String(cid.basic_city_id) : '');
+        });
+    }
     
     new bootstrap.Modal(document.getElementById('architectModal')).show();
 });

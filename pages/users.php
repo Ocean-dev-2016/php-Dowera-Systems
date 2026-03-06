@@ -70,8 +70,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['action'])) {
             }
 
             if ($isEdit) {
-                $sql = "UPDATE users SET name=?, username=?, email=?, phone=?, role_id=?, is_active=?, disable_auto_logout=?, profile_photo=?";
-                $params = [$name, $username, $email, $phone, $roleId, $isActive, $disableAutoLogout, $profilePhoto];
+                $sql = "UPDATE users SET name=?, username=?, email=?, phone=?, role_id=?, is_active=?, disable_auto_logout=?, profile_photo=?, punch_in_time=?, punch_out_time=?";
+                $params = [$name, $username, $email, $phone, $roleId, $isActive, $disableAutoLogout, $profilePhoto, $_POST['punch_in_time'] ?: null, $_POST['punch_out_time'] ?: null];
                 if (trim($password) !== '') {
                     $sql .= ", password=?";
                     $params[] = password_hash($password, PASSWORD_DEFAULT);
@@ -82,8 +82,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['action'])) {
                 $stmt->execute($params);
                 setFlash('success', 'User updated successfully!');
             } else {
-                $stmt = $pdo->prepare("INSERT INTO users (name, username, email, phone, password, role_id, is_active, disable_auto_logout, profile_photo) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)");
-                $stmt->execute([$name, $username, $email, $phone, password_hash($password, PASSWORD_DEFAULT), $roleId, $disableAutoLogout, $profilePhoto]);
+                $stmt = $pdo->prepare("INSERT INTO users (name, username, email, phone, password, role_id, is_active, disable_auto_logout, profile_photo, punch_in_time, punch_out_time) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)");
+                $stmt->execute([$name, $username, $email, $phone, password_hash($password, PASSWORD_DEFAULT), $roleId, $disableAutoLogout, $profilePhoto, $_POST['punch_in_time'] ?: '09:00:00', $_POST['punch_out_time'] ?: '18:00:00']);
                 setFlash('success', 'User added successfully!');
             }
         } elseif ($_POST['action'] == 'delete') {
@@ -180,7 +180,9 @@ include '../includes/header.php';
                                     data-role-id="<?= (int)$u['role_id']; ?>"
                                     data-is-active="<?= (int)$u['is_active']; ?>"
                                     data-disable-auto-logout="<?= (int)($u['disable_auto_logout'] ?? 0); ?>"
-                                    data-photo="<?= htmlspecialchars($u['profile_photo'] ?? '', ENT_QUOTES, 'UTF-8'); ?>">
+                                    data-photo="<?= htmlspecialchars($u['profile_photo'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"
+                                    data-punch-in="<?= htmlspecialchars($u['punch_in_time'] ?? '09:00:00'); ?>"
+                                    data-punch-out="<?= htmlspecialchars($u['punch_out_time'] ?? '18:00:00'); ?>">
                                 <i class="bi bi-pencil"></i>
                             </button>
                         <?php endif; ?>
@@ -250,6 +252,16 @@ include '../includes/header.php';
                         <?php endforeach; ?>
                     </select>
                 </div>
+                <div class="row">
+                    <div class="col-md-6 mb-3">
+                        <label class="form-label fw-bold small">Default Punch In</label>
+                        <input type="time" name="punch_in_time" class="form-control" value="09:00">
+                    </div>
+                    <div class="col-md-6 mb-3">
+                        <label class="form-label fw-bold small">Default Punch Out</label>
+                        <input type="time" name="punch_out_time" class="form-control" value="18:00">
+                    </div>
+                </div>
                 <div class="form-check">
                     <input class="form-check-input" type="checkbox" name="disable_auto_logout" id="disableAutoLogout" value="1">
                     <label class="form-check-label fw-bold" for="disableAutoLogout">Disable Auto Logout</label>
@@ -311,6 +323,16 @@ include '../includes/header.php';
                         <?php endforeach; ?>
                     </select>
                 </div>
+                <div class="row">
+                    <div class="col-md-6 mb-3">
+                        <label class="form-label fw-bold small">Punch In Time</label>
+                        <input type="time" name="punch_in_time" id="editPunchIn" class="form-control">
+                    </div>
+                    <div class="col-md-6 mb-3">
+                        <label class="form-label fw-bold small">Punch Out Time</label>
+                        <input type="time" name="punch_out_time" id="editPunchOut" class="form-control">
+                    </div>
+                </div>
                 <div class="form-check">
                     <input class="form-check-input" type="checkbox" name="is_active" id="editIsActive" value="1">
                     <label class="form-check-label fw-bold" for="editIsActive">Active</label>
@@ -345,6 +367,8 @@ document.addEventListener('DOMContentLoaded', function () {
         document.getElementById('editRoleId').value = button.getAttribute('data-role-id') || '';
         document.getElementById('editIsActive').checked = (button.getAttribute('data-is-active') === '1');
         document.getElementById('editDisableAutoLogout').checked = (button.getAttribute('data-disable-auto-logout') === '1');
+        document.getElementById('editPunchIn').value = button.getAttribute('data-punch-in') || '09:00:00';
+        document.getElementById('editPunchOut').value = button.getAttribute('data-punch-out') || '18:00:00';
 
         const photo = button.getAttribute('data-photo');
         const preview = document.getElementById('editPhotoPreview');

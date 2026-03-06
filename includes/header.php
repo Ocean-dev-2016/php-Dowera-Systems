@@ -159,7 +159,11 @@ $activeNav = $activeNav ?? '';
             <?php if (can('visits','view')): ?>
             <a href="<?= BASE_URL ?>pages/visits.php" class="nav-item <?= ($activeNav==='visits') ? 'active' : '' ?>">
                 <div class="nav-icon"><i class="bi bi-geo-alt-fill"></i></div>
-                Visits
+                All Visits
+            </a>
+            <a href="<?= BASE_URL ?>pages/tracking.php" class="nav-item <?= ($activeNav==='tracking') ? 'active' : '' ?>">
+                <div class="nav-icon"><i class="bi bi-geo-fill"></i></div>
+                Live Tracking
             </a>
             <?php endif; ?>
         <?php endif; ?>
