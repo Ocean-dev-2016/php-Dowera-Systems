@@ -277,131 +277,224 @@ include '../includes/header.php';
 <style>
 .x-small { font-size: 0.75rem; }
 .truncate-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.bg-soft-success { background-color: rgba(25, 135, 84, 0.1); }
-.bg-soft-warning { background-color: rgba(255, 193, 7, 0.1); }
+.bg-soft-success { background-color: rgba(25,135,84,.1); }
+.bg-soft-warning { background-color: rgba(255,193,7,.1); }
 .timeline-item:last-child { border-bottom: none !important; }
 
-/* Pulse animation for the live marker */
-@keyframes marker-pulse {
-    0% { transform: scale(1); opacity: 1; box-shadow: 0 0 0 0 rgba(255, 193, 7, 0.7); }
-    70% { transform: scale(1.3); opacity: 0.5; box-shadow: 0 0 0 10px rgba(255, 193, 7, 0); }
-    100% { transform: scale(1); opacity: 1; box-shadow: 0 0 0 0 rgba(255, 193, 7, 0); }
+/* Pulse for live marker */
+@keyframes pulse-ring {
+    0%   { transform: scale(0.8); opacity:1; }
+    70%  { transform: scale(2.2); opacity:0; }
+    100% { transform: scale(0.8); opacity:0; }
 }
-.live-marker-pulse {
-    animation: marker-pulse 2s infinite ease-out;
-    background: #FFC107;
-    border-radius: 50%;
+.pin-pulse-outer {
+    position:absolute; width:100%; height:100%;
+    border-radius:50%; background:rgba(255,193,7,.5);
+    animation: pulse-ring 2s ease-out infinite;
 }
+
+/* Pagarbook-style drop pin shape */
+.track-pin {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+}
+.track-pin .pin-head {
+    width: 38px; height: 38px;
+    border-radius: 50% 50% 50% 0;
+    transform: rotate(-45deg);
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 4px 14px rgba(0,0,0,.35);
+    border: 3px solid #fff;
+}
+.track-pin .pin-head i {
+    transform: rotate(45deg);
+    font-size: 15px;
+    color: #fff;
+}
+.track-pin .pin-seq {
+    position:absolute;
+    top: -10px; right: -10px;
+    background: #1a1a2e; color:#fff;
+    border-radius:50%; width:18px; height:18px;
+    font-size:9px; font-weight:900;
+    display:flex; align-items:center; justify-content:center;
+    border:2px solid #fff;
+    box-shadow:0 2px 5px rgba(0,0,0,.4);
+}
+.track-pin .pin-tail {
+    width: 3px; height: 10px;
+    background: rgba(0,0,0,.2);
+    border-radius: 0 0 3px 3px;
+}
+
+/* Leaflet popup premium */
+.leaflet-popup-content-wrapper {
+    border-radius: 14px !important;
+    box-shadow: 0 10px 40px rgba(0,0,0,.18) !important;
+    padding: 0 !important;
+    overflow: hidden;
+}
+.leaflet-popup-content { margin: 0 !important; width: auto !important; }
+.leaflet-popup-tip { display:none; }
 </style>
 
 <script>
 document.addEventListener('DOMContentLoaded', function() {
     const trackingPoints = <?= json_encode($trackingPoints) ?>;
-    
+    const staffPhoto     = <?= json_encode($staffPhoto) ?>;
+    const staffName      = <?= json_encode($staffName) ?>;
+    const staffInitial   = <?= json_encode($staffInitial) ?>;
+    const baseUrl        = <?= json_encode(BASE_URL) ?>;
+
+    // --- Map init with OpenStreetMap (full POI, local language labels) ---
+    function makeMap(id, center, zoom) {
+        const m = L.map(id, { zoomControl: true, minZoom: 8 }).setView(center, zoom);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+            maxZoom: 19
+        }).addTo(m);
+        return m;
+    }
+
     if (trackingPoints.length === 0) {
-        const defaultMap = L.map('trackingMap').setView([20.5937, 78.9629], 5);
-        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap' }).addTo(defaultMap);
+        makeMap('trackingMap', [20.5937, 78.9629], 5);
         return;
     }
 
-    const map = L.map('trackingMap');
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap' }).addTo(map);
+    const map = makeMap('trackingMap', [20.5937, 78.9629], 13);
+
+    // Pin config per type (Pagarbook style)
+    const pinConfig = {
+        'punch_in'   : { color: '#2ecc71', icon: 'bi-geo-alt-fill',   label: 'Punch In'   },
+        'punch_out'  : { color: '#e74c3c', icon: 'bi-door-open-fill',  label: 'Punch Out'  },
+        'visit_start': { color: '#1a73e8', icon: 'bi-person-check-fill',label: 'Visit Start'},
+        'visit_stop' : { color: '#8e44ad', icon: 'bi-patch-check-fill', label: 'Visit End'  },
+        'live_point' : { color: '#f39c12', icon: 'bi-circle-fill',     label: 'Live Loc'   }
+    };
 
     const latlngs = [];
-    const iconColors = {
-        'punch_in': '#198754',
-        'punch_out': '#dc3545',
-        'visit_start': '#0d6efd',
-        'visit_stop': '#6c757d',
-        'live_point': '#ffc107'
-    };
+    let seq = 0;
+    const mainTypes = ['punch_in','punch_out','visit_start','visit_stop'];
 
     trackingPoints.forEach((pt, index) => {
         const latlng = [pt.lat, pt.lng];
         latlngs.push(latlng);
 
-        // Define which points deserve a visual marker
-        const isMainEvent = ['punch_in', 'punch_out', 'visit_start', 'visit_stop'].includes(pt.type);
-        const isLastPoint = (index === trackingPoints.length - 1);
+        const isMain    = mainTypes.includes(pt.type);
+        const isLast    = index === trackingPoints.length - 1;
+        const cfg       = pinConfig[pt.type] || pinConfig['live_point'];
 
-        if (isMainEvent || isLastPoint) {
-            const color = iconColors[pt.type] || '#666';
-            const size = isMainEvent ? 30 : 18; // Increased from 22:14
-            const border = isMainEvent ? 4 : 3;
-            const isPulsing = isLastPoint && pt.type === 'live_point';
+        if (isMain || (isLast && pt.type === 'live_point')) {
+            seq++;
+            const isLiveLast = isLast && pt.type === 'live_point';
+            const seqNum = seq;
 
-            const markerIcon = L.divIcon({
-                className: isPulsing ? 'live-marker-pulse' : '',
-                html: `<div style="background-color:${color}; width:${size}px; height:${size}px; border:${border}px solid #fff; border-radius:50%; box-shadow:0 0 15px rgba(0,0,0,0.4); display:block;"></div>`,
-                iconSize: [size, size],
-                iconAnchor: [size/2, size/2]
+            const pinHtml = `
+                <div class="track-pin">
+                    <div class="pin-head" style="background:${cfg.color};">
+                        ${isLiveLast ? '<div class="pin-pulse-outer"></div>' : ''}
+                        <i class="bi ${cfg.icon}"></i>
+                    </div>
+                    <div class="pin-seq">${seqNum}</div>
+                    <div class="pin-tail"></div>
+                </div>`;
+
+            const icon = L.divIcon({
+                className: '',
+                html: pinHtml,
+                iconSize: [38, 52],
+                iconAnchor: [19, 52]
             });
 
-            const marker = L.marker(latlng, { icon: markerIcon }).addTo(map);
-            
-            let popupContent = `
-                <div style="min-width:180px; padding:5px;">
-                    <div class="fw-bold mb-1" style="color:${color}; font-size:1rem;">${pt.title}</div>
-                    <div class="text-muted small mb-2">
-                        <i class="bi bi-calendar"></i> ${pt.date} | <i class="bi bi-clock"></i> ${pt.time}
+            const marker = L.marker(latlng, { icon, zIndexOffset: 500 }).addTo(map);
+
+            // Premium popup (Pagarbook-style)
+            const photoHtml = pt.photo
+                ? `<img src="${baseUrl}${pt.photo}" style="width:100%;height:130px;object-fit:cover;display:block;">`
+                : '';
+            const infoHtml = pt.info
+                ? `<div style="margin-top:8px;padding:8px;background:#f8f9fa;border-radius:8px;font-size:12px;color:#555;border-left:3px solid ${cfg.color};">
+                    <i class="bi bi-chat-left-text me-1"></i>${pt.info}</div>` : '';
+
+            const popupHtml = `
+                <div style="width:260px;font-family:Inter,sans-serif;">
+                    ${photoHtml}
+                    <div style="padding:14px;">
+                        <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;">
+                            <div style="width:36px;height:36px;border-radius:50%;background:${cfg.color};display:flex;align-items:center;justify-content:center;color:#fff;font-size:14px;flex-shrink:0;">
+                                <i class="bi ${cfg.icon}"></i>
+                            </div>
+                            <div>
+                                <div style="font-weight:800;font-size:13px;color:#1a1a2e;">${cfg.label}</div>
+                                <div style="font-size:11px;color:#888;">#${seqNum} &mdash; ${staffName}</div>
+                            </div>
+                        </div>
+                        <div style="font-weight:700;font-size:14px;color:#2c3e50;margin-bottom:6px;">${pt.title}</div>
+                        <div style="font-size:12px;color:#666;line-height:1.8;">
+                            <i class="bi bi-calendar3 me-1" style="color:${cfg.color};"></i>${pt.date}<br>
+                            <i class="bi bi-clock me-1" style="color:${cfg.color};"></i>${pt.time}<br>
+                            <i class="bi bi-crosshair me-1" style="color:${cfg.color};"></i><span style="font-size:10px;color:#aaa;">${pt.lat.toFixed(6)}, ${pt.lng.toFixed(6)}</span>
+                        </div>
+                        ${infoHtml}
                     </div>
-            `;
+                </div>`;
 
-            if(pt.photo) {
-                popupContent += `<div class="mb-2"><img src="<?= BASE_URL ?>${pt.photo}" style="width:100%; border-radius:8px; border:2px solid ${color};"></div>`;
-            }
-
-            if(pt.info) {
-                popupContent += `<div class="p-2 bg-light rounded x-small text-dark mb-1"><b>Note:</b> ${pt.info}</div>`;
-            }
-
-            popupContent += `</div>`;
-            marker.bindPopup(popupContent);
+            marker.bindPopup(popupHtml, { maxWidth: 280 });
         }
     });
 
-    // Draw Animated Route and Bike
     if (latlngs.length > 1) {
-        // Simple animated polyline
-        const path = L.polyline.antPath(latlngs, {
-            delay: 1500,
-            dashArray: [10, 20],
+        // Animated route - Google-blue with white pulse (professional)
+        L.polyline.antPath(latlngs, {
+            delay: 1200,
+            dashArray: [12, 24],
             weight: 6,
-            color: '#3498db',
-            pulseColor: '#ffffff'
+            color: '#1a73e8',
+            pulseColor: '#c2e0ff',
+            hardwareAcceleration: true
         }).addTo(map);
 
-        // Moving Staff Badge Animation
-        const staffIcon = L.divIcon({
-            html: `
-                <div style="position:relative; width:45px; height:45px; border:3px solid #1e3a8a; border-radius:50%; background:#fff; overflow:hidden; box-shadow:0 0 10px rgba(0,0,0,0.3); display:flex; align-items:center; justify-content:center;">
-                    <?php if ($staffPhoto): ?>
-                        <img src="<?= $staffPhoto ?>" style="width:100%; height:100%; object-fit:cover;">
-                    <?php else: ?>
-                        <span style="font-weight:bold; color:#1e3a8a; font-size:16px;"><?= $staffInitial ?></span>
-                    <?php endif; ?>
+        // Moving staff avatar (Swiggy/Zomato style)
+        const avatarHtml = `
+            <div style="position:relative;width:50px;height:50px;">
+                <div style="width:50px;height:50px;border-radius:50%;border:4px solid #1a73e8;overflow:hidden;background:#fff;box-shadow:0 0 16px rgba(26,115,232,.5);display:flex;align-items:center;justify-content:center;">
+                    ${staffPhoto
+                        ? `<img src="${staffPhoto}" style="width:100%;height:100%;object-fit:cover;">`
+                        : `<span style="font-weight:900;color:#1a73e8;font-size:18px;">${staffInitial}</span>`}
                 </div>
-                <div style="position:absolute; bottom:-12px; left:50%; transform:translateX(-50%); background:#1e3a8a; color:#fff; font-size:9px; padding:1px 6px; border-radius:10px; white-space:nowrap; border:1px solid #fff; font-weight:bold;">
-                    <?= htmlspecialchars($staffName) ?>
+                <div style="position:absolute;top:-22px;left:50%;transform:translateX(-50%);background:#1a73e8;color:#fff;font-size:9px;padding:1px 8px;border-radius:12px;white-space:nowrap;border:2px solid #fff;font-weight:800;box-shadow:0 3px 8px rgba(0,0,0,.2);">
+                    ${staffName}
                 </div>
-            `,
-            iconSize: [45, 45],
-            iconAnchor: [22, 22]
-        });
-        const staffMarker = L.marker(latlngs[0], { icon: staffIcon, zIndexOffset: 1000 }).addTo(map);
+            </div>`;
 
-        let pos = 0;
-        function animateStaff() {
-            if (pos >= latlngs.length) {
-                pos = 0; // Restart animation
+        const avatarIcon = L.divIcon({ className:'', html: avatarHtml, iconSize:[50,50], iconAnchor:[25,25] });
+        const mover = L.marker(latlngs[0], { icon: avatarIcon, zIndexOffset: 2000 }).addTo(map);
+
+        // Smooth Swiggy-style eased movement (4s per segment, ease-in-out)
+        const DURATION = 4500, STEPS = 80;
+        const DELAY = DURATION / STEPS;
+        let seg = 0, step = 0;
+
+        function move() {
+            if (seg >= latlngs.length - 1) {
+                setTimeout(() => { seg = 0; step = 0; move(); }, 3000);
+                return;
             }
-            staffMarker.setLatLng(latlngs[pos]);
-            pos++;
-            setTimeout(animateStaff, 2500); // Reduced speed (2.5 seconds per point)
+            const s = latlngs[seg], e = latlngs[seg + 1];
+            const t = step / STEPS;
+            const ease = t < 0.5 ? 2*t*t : -1 + (4 - 2*t)*t;
+            mover.setLatLng([s[0] + (e[0]-s[0])*ease, s[1] + (e[1]-s[1])*ease]);
+            step++;
+            if (step > STEPS) { step = 0; seg++; }
+            setTimeout(move, DELAY);
         }
-        animateStaff();
+        setTimeout(move, 1800);
 
-        map.fitBounds(path.getBounds().pad(0.3));
+        const bounds = L.latLngBounds(latlngs);
+        map.fitBounds(bounds.pad(0.25), { maxZoom: 16 });
+
     } else if (latlngs.length === 1) {
         map.setView(latlngs[0], 16);
     }
