@@ -27,7 +27,7 @@ $staffInitial = strtoupper(substr($staffName, 0, 1));
 // 1. Fetch Attendance Start/End
 $stmtAtt = $pdo->prepare("
     SELECT check_in_time, check_out_time, check_in_lat, check_in_lng, check_out_lat, check_out_lng, 
-           attendance_in_date, attendance_out_date, check_in_photo, check_out_photo
+           attendance_in_date, attendance_out_date, check_in_photo, check_out_photo, check_in_address, check_out_address
     FROM attendance 
     WHERE user_id = ? AND attendance_in_date = ?
 ");
@@ -71,6 +71,8 @@ if ($att && (float)$att['check_in_lat'] != 0 && (float)$att['check_in_lng'] != 0
         'date' => date('d M Y', strtotime($att['check_in_time'])),
         'time' => date('h:i A', strtotime($att['check_in_time'])),
         'title' => 'Day Started (Punch In)',
+        'address' => $att['check_in_address'] ? rtrim(trim($att['check_in_address']), ',') : null,
+        'info' => null,
         'photo' => $att['check_in_photo'] ? 'assets/uploads/attendance/' . $att['check_in_photo'] : null
     ];
 }
@@ -86,6 +88,7 @@ foreach ($visits as $v) {
             'date' => date('d M Y', strtotime($v['visit_start_date'])),
             'time' => date('h:i A', strtotime($v['visit_start_date'])),
             'title' => 'Visit Start: ' . ($v['client_name'] ?: 'Unknown'),
+            'address' => $v['visit_start_address'] ? rtrim(trim($v['visit_start_address']), ',') : null,
             'info' => $v['visit_start_remark'],
             'photo' => $v['start_image'] ? 'assets/uploads/visits/' . $v['start_image'] : null
         ];
@@ -99,6 +102,7 @@ foreach ($visits as $v) {
             'date' => date('d M Y', strtotime($v['visit_stop_date'])),
             'time' => date('h:i A', strtotime($v['visit_stop_date'])),
             'title' => 'Visit End: ' . ($v['client_name'] ?: 'Unknown'),
+            'address' => $v['visit_stop_address'] ? rtrim(trim($v['visit_stop_address']), ',') : null,
             'info' => $v['visit_stop_remark'],
             'photo' => $v['stop_image'] ? 'assets/uploads/visits/' . $v['stop_image'] : null
         ];
@@ -115,7 +119,8 @@ foreach ($locs as $l) {
         'date'     => date('d M Y', strtotime($l['created_at'])),
         'time'     => date('h:i A', strtotime($l['created_at'])),
         'title'    => 'Live Location',
-        'info'     => $l['address'] ?: null,
+        'address'  => $l['address'] ? rtrim(trim($l['address']), ',') : null,
+        'info'     => null,
         'platform' => $l['platform'] ?? 'web'
     ];
 }
@@ -130,6 +135,8 @@ if ($att && (float)$att['check_out_lat'] != 0 && (float)$att['check_out_lng'] !=
         'date' => date('d M Y', strtotime($att['check_out_time'])),
         'time' => date('h:i A', strtotime($att['check_out_time'])),
         'title' => 'Day Ended (Punch Out)',
+        'address' => $att['check_out_address'] ? rtrim(trim($att['check_out_address']), ',') : null,
+        'info' => null,
         'photo' => $att['check_out_photo'] ? 'assets/uploads/attendance/' . $att['check_out_photo'] : null
     ];
 }
@@ -208,7 +215,13 @@ include '../includes/header.php';
                                 <span class="text-muted x-small"><?= $pt['time'] ?></span>
                             </div>
                             <div class="text-dark small fw-bold mb-1 ps-1"><?= htmlspecialchars($pt['title']) ?></div>
-                            <div class="text-muted" style="font-size:0.65rem;"><?= $pt['date'] ?></div>
+                            <?php if (!empty($pt['address'])): ?>
+                                <div class="text-muted x-small ps-1 mb-1 lh-sm"><i class="bi bi-geo-alt me-1 text-primary"></i><?= htmlspecialchars($pt['address']) ?></div>
+                            <?php endif; ?>
+                            <?php if (!empty($pt['info'])): ?>
+                                <div class="text-muted x-small ps-1 mb-1 lh-sm fst-italic border-start border-2 border-primary ms-1 ps-2"><i class="bi bi-chat-left-text me-1"></i><?= htmlspecialchars($pt['info']) ?></div>
+                            <?php endif; ?>
+                            <div class="text-muted ps-1" style="font-size:0.65rem;"><?= $pt['date'] ?></div>
                         </div>
                         <?php endforeach; ?>
                     </div>
@@ -421,6 +434,10 @@ document.addEventListener('DOMContentLoaded', function() {
         const photoHtml = pt.photo
             ? `<img src="${baseUrl}${pt.photo}" style="width:100%;height:130px;object-fit:cover;display:block;">`
             : '';
+        const addressHtml = pt.address
+            ? `<div style="margin-top:4px;font-size:11px;color:#444;line-height:1.4;">
+                <i class="bi bi-geo-alt me-1" style="color:${cfg.color};"></i>${pt.address}</div>` : '';
+                
         const infoHtml = pt.info
             ? `<div style="margin-top:8px;padding:8px;background:#f8f9fa;border-radius:8px;font-size:12px;color:#555;border-left:3px solid ${cfg.color};">
                 <i class="bi bi-chat-left-text me-1"></i>${pt.info}</div>` : '';
@@ -444,6 +461,7 @@ document.addEventListener('DOMContentLoaded', function() {
                         <i class="bi bi-clock me-1" style="color:${cfg.color};"></i>${pt.time}<br>
                         <i class="bi bi-crosshair me-1" style="color:${cfg.color};"></i><span style="font-size:11px; font-weight:600; color:#333;">${pt.lat.toFixed(7)}, ${pt.lng.toFixed(7)}</span>
                     </div>
+                    ${addressHtml}
                     ${infoHtml}
                 </div>
             </div>`;

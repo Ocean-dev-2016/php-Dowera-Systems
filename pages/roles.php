@@ -58,7 +58,7 @@ $rolePermIds = [];
 if ($currentRoleId) {
     $stmt = $pdo->prepare("SELECT permission_id FROM role_permissions WHERE role_id = ?");
     $stmt->execute([$currentRoleId]);
-    $rolePermIds = array_column($stmt->fetchAll(), 'permission_id');
+    $rolePermIds = array_map('intval', array_column($stmt->fetchAll(), 'permission_id'));
 }
 
 // Handle form submissions
