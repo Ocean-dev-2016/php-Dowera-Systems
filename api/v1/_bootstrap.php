@@ -338,7 +338,51 @@ function apiAutoPunchOut(PDO $pdo, array $user): bool {
  *
  * Also triggers auto punch-out when office hours have ended.
  */
+/**
+ * Heartbeat Location Tracking
+ * Automatically called by apiRequireAttendance to capture locations from ANY API request.
+ */
+function apiAutoTrackLocation(PDO $pdo, array $user): void {
+    $data = apiRequestData();
+    $lat  = (float)($data['tracking_latitude']  ?? $data['latitude']  ?? 0);
+    $lng  = (float)($data['tracking_longitude'] ?? $data['longitude'] ?? 0);
+    
+    if ($lat == 0 || $lng == 0) return;
+
+    $address  = trim($data['tracking_address']  ?? $data['address']  ?? '');
+    $accuracy = (float)($data['accuracy']       ?? 0);
+    $platform = trim($data['platform']          ?? 'web');
+
+    // Haversine helper
+    $getDist = function($l1, $o1, $l2, $o2) {
+        if ($l1 == $l2 && $o1 == $o2) return 0;
+        $theta = $o1 - $o2;
+        $dist = sin(deg2rad($l1)) * sin(deg2rad($l2)) + cos(deg2rad($l1)) * cos(deg2rad($l2)) * cos(deg2rad($theta));
+        return rad2deg(acos(min(1, max(-1, $dist)))) * 60 * 1.1515 * 1609.344;
+    };
+
+    // Check last point
+    $stmt = $pdo->prepare("SELECT latitude, longitude FROM user_locations WHERE user_id = ? ORDER BY created_at DESC LIMIT 1");
+    $stmt->execute([$user['id']]);
+    $last = $stmt->fetch();
+
+    if ($last) {
+        $dist = $getDist($lat, $lng, (float)$last['latitude'], (float)$last['longitude']);
+        if ($dist < 50) return; // Skip if moved < 50m
+    }
+
+    // Save
+    $ins = $pdo->prepare("INSERT INTO user_locations (user_id, latitude, longitude, accuracy, address, platform) VALUES (?, ?, ?, ?, ?, ?)");
+    $ins->execute([$user['id'], $lat, $lng, $accuracy, $address ?: null, $platform]);
+}
+
 function apiRequireAttendance(PDO $pdo, array $user, string $currentApi = ''): void {
+    // 1. Heartbeat Tracking: Capture location from any API if coordinates exist
+    // Skip if this IS the explicit tracking API to avoid double-insertion
+    if ($currentApi !== 'tracking') {
+        apiAutoTrackLocation($pdo, $user);
+    }
+
     // Skip attendance check for certain APIs
     $skipApis = ['attendance', 'login', 'logout', 'profile', 'permissions'];
     if (in_array($currentApi, $skipApis)) {
