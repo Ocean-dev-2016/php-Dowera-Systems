@@ -541,6 +541,40 @@ $activeNav = $activeNav ?? '';
             }
             syncThemeBtn();
         });
+
+        // ── Real-Time Location Tracking (for Sales/Field Staff) ──
+        <?php if (isLoggedIn()): ?>
+            (function() {
+                if (!navigator.geolocation) return;
+
+                function sendLocation(pos) {
+                    const params = new URLSearchParams();
+                    params.append('latitude', pos.coords.latitude);
+                    params.append('longitude', pos.coords.longitude);
+                    params.append('accuracy', pos.coords.accuracy);
+
+                    fetch('<?= BASE_URL ?>ajax/save_location.php', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                        body: params
+                    })
+                    .then(r => r.json())
+                    .then(d => { if (d.success) console.log('📍 Tracking:', d.message); })
+                    .catch(e => console.error('Tracking Error:', e));
+                }
+
+                function track() {
+                    navigator.geolocation.getCurrentPosition(sendLocation, null, {
+                        enableHighAccuracy: true,
+                        timeout: 10000
+                    });
+                }
+
+                // Initial track + interval (60s)
+                track();
+                setInterval(track, 60000);
+            })();
+        <?php endif; ?>
         </script>
     </div>
 
