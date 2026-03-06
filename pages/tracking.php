@@ -58,6 +58,7 @@ if ($att && !empty($att['check_in_lat']) && !empty($att['check_in_lng'])) {
         'lat' => (float)$att['check_in_lat'],
         'lng' => (float)$att['check_in_lng'],
         'raw_time' => $att['check_in_time'],
+        'date' => date('d M Y', strtotime($att['check_in_time'])),
         'time' => date('h:i A', strtotime($att['check_in_time'])),
         'title' => 'Day Started (Punch In)'
     ];
@@ -71,6 +72,7 @@ foreach ($visits as $v) {
             'lat' => (float)$v['visit_start_latitude'],
             'lng' => (float)$v['visit_start_longitude'],
             'raw_time' => $v['visit_start_date'],
+            'date' => date('d M Y', strtotime($v['visit_start_date'])),
             'time' => date('h:i A', strtotime($v['visit_start_date'])),
             'title' => 'Visit Start: ' . ($v['client_name'] ?: 'Unknown'),
             'info' => $v['visit_start_remark']
@@ -82,6 +84,7 @@ foreach ($visits as $v) {
             'lat' => (float)$v['visit_stop_latitude'],
             'lng' => (float)$v['visit_stop_longitude'],
             'raw_time' => $v['visit_stop_date'],
+            'date' => date('d M Y', strtotime($v['visit_stop_date'])),
             'time' => date('h:i A', strtotime($v['visit_stop_date'])),
             'title' => 'Visit End: ' . ($v['client_name'] ?: 'Unknown'),
             'info' => $v['visit_stop_remark']
@@ -96,6 +99,7 @@ foreach ($locs as $l) {
         'lat' => (float)$l['latitude'],
         'lng' => (float)$l['longitude'],
         'raw_time' => $l['created_at'],
+        'date' => date('d M Y', strtotime($l['created_at'])),
         'time' => date('h:i A', strtotime($l['created_at'])),
         'title' => 'Live Location'
     ];
@@ -108,6 +112,7 @@ if ($att && !empty($att['check_out_time']) && !empty($att['check_out_lat'])) {
         'lat' => (float)$att['check_out_lat'],
         'lng' => (float)$att['check_out_lng'],
         'raw_time' => $att['check_out_time'],
+        'date' => date('d M Y', strtotime($att['check_out_time'])),
         'time' => date('h:i A', strtotime($att['check_out_time'])),
         'title' => 'Day Ended (Punch Out)'
     ];
@@ -124,11 +129,13 @@ include '../includes/header.php';
 <!-- Leaflet.js -->
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<!-- AntPath for Animated Flow Route -->
+<script src="https://unpkg.com/leaflet-ant-path@1.3.0/dist/leaflet-ant-path.js"></script>
 
 <div class="row mb-4">
     <div class="col-md-8">
         <h4 class="mb-0 text-primary-dark fw-bold">Live Visit Tracking & Route</h4>
-        <p class="text-muted small">Daily travel route including Punch-In, Visits, and Live Locations</p>
+        <p class="text-muted small">Sequential travel route with animated direction indicators</p>
     </div>
     <div class="col-md-4">
         <form class="d-flex gap-2 justify-content-md-end">
@@ -149,10 +156,8 @@ include '../includes/header.php';
 <div class="row">
     <!-- Map Section -->
     <div class="col-lg-9 mb-4">
-        <div class="card border-0 shadow-sm">
-            <div class="card-body p-0 overflow-hidden rounded-3">
-                <div id="trackingMap" style="height: 600px; width: 100%;"></div>
-            </div>
+        <div class="card border-0 shadow-sm overflow-hidden" style="height: 600px; border-radius: 12px;">
+            <div id="trackingMap" style="height: 100%; width: 100%;"></div>
         </div>
     </div>
     
@@ -160,13 +165,13 @@ include '../includes/header.php';
     <div class="col-lg-3">
         <div class="card border-0 shadow-sm h-100">
             <div class="card-header bg-white border-0 py-3">
-                <h6 class="mb-0 fw-bold">Timeline</h6>
+                <h6 class="mb-0 fw-bold">Daily Timeline</h6>
             </div>
             <div class="card-body p-3 overflow-auto" style="max-height: 530px;">
                 <?php if (empty($trackingPoints)): ?>
                     <div class="text-center py-5 text-muted small">
                         <i class="bi bi-geo-alt opacity-25 display-4 d-block mb-3"></i>
-                        No tracking data for this day.
+                        No tracking data found for this date.
                     </div>
                 <?php else: ?>
                     <div class="tracking-timeline">
@@ -174,19 +179,16 @@ include '../includes/header.php';
                             $iconColor = 'primary';
                             if($pt['type'] === 'punch_in') $iconColor = 'success';
                             if($pt['type'] === 'punch_out') $iconColor = 'danger';
-                            if($pt['type'] === 'visit_start') $iconColor = 'info';
-                            if($pt['type'] === 'visit_stop') $iconColor = 'secondary';
+                            if($pt['type'] === 'visit_start') $iconColor = 'primary';
+                            if($pt['type'] === 'visit_stop') $iconColor = 'info';
                             if($pt['type'] === 'live_point') $iconColor = 'warning';
                         ?>
                         <div class="timeline-item pb-3 mb-3 border-bottom border-light">
-                            <div class="d-flex gap-2 align-items-center mb-1">
-                                <span class="badge bg-<?= $iconColor ?> rounded-circle p-1" style="width:10px; height:10px; display:inline-block;"></span>
+                            <div class="d-flex flex-column mb-1">
+                                <span class="text-muted x-small"><?= $pt['date'] ?></span>
                                 <span class="fw-bold small"><?= $pt['time'] ?></span>
                             </div>
-                            <div class="text-dark small fw-bold"><?= htmlspecialchars($pt['title']) ?></div>
-                            <?php if(!empty($pt['info'])): ?>
-                                <div class="text-muted x-small"><?= htmlspecialchars($pt['info']) ?></div>
-                            <?php endif; ?>
+                            <div class="text-dark small fw-bold mb-1"><?= htmlspecialchars($pt['title']) ?></div>
                         </div>
                         <?php endforeach; ?>
                     </div>
@@ -199,7 +201,7 @@ include '../includes/header.php';
 <!-- Visit History List -->
 <div class="card border-0 shadow-sm mt-4">
     <div class="card-header bg-white border-0 py-3 d-flex justify-content-between align-items-center">
-        <h6 class="mb-0 fw-bold">Daily Visit Summary</h6>
+        <h6 class="mb-0 fw-bold">Visit Summary</h6>
     </div>
     <div class="card-body p-0">
         <div class="table-responsive">
@@ -263,6 +265,18 @@ include '../includes/header.php';
 .bg-soft-success { background-color: rgba(25, 135, 84, 0.1); }
 .bg-soft-warning { background-color: rgba(255, 193, 7, 0.1); }
 .timeline-item:last-child { border-bottom: none !important; }
+
+/* Pulse animation for the live marker */
+@keyframes marker-pulse {
+    0% { transform: scale(1); opacity: 1; box-shadow: 0 0 0 0 rgba(255, 193, 7, 0.7); }
+    70% { transform: scale(1.3); opacity: 0.5; box-shadow: 0 0 0 10px rgba(255, 193, 7, 0); }
+    100% { transform: scale(1); opacity: 1; box-shadow: 0 0 0 0 rgba(255, 193, 7, 0); }
+}
+.live-marker-pulse {
+    animation: marker-pulse 2s infinite ease-out;
+    background: #FFC107;
+    border-radius: 50%;
+}
 </style>
 
 <script>
@@ -270,7 +284,6 @@ document.addEventListener('DOMContentLoaded', function() {
     const trackingPoints = <?= json_encode($trackingPoints) ?>;
     
     if (trackingPoints.length === 0) {
-        // Default center if no data (India)
         const defaultMap = L.map('trackingMap').setView([20.5937, 78.9629], 5);
         L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap' }).addTo(defaultMap);
         return;
@@ -280,58 +293,61 @@ document.addEventListener('DOMContentLoaded', function() {
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap' }).addTo(map);
 
     const latlngs = [];
-    
     const iconColors = {
-        'punch_in': '#198754',    // Success green
-        'punch_out': '#dc3545',   // Danger red
-        'visit_start': '#0d6efd',  // Primary blue
-        'visit_stop': '#6c757d',   // Secondary grey
-        'live_point': '#ffc107'    // Warning yellow
+        'punch_in': '#198754',
+        'punch_out': '#dc3545',
+        'visit_start': '#0d6efd',
+        'visit_stop': '#6c757d',
+        'live_point': '#ffc107'
     };
 
     trackingPoints.forEach((pt, index) => {
         const latlng = [pt.lat, pt.lng];
         latlngs.push(latlng);
 
-        // Only show markers for significant events or first/last live points
-        const isSignificant = ['punch_in', 'punch_out', 'visit_start', 'visit_stop'].includes(pt.type);
-        
-        if (isSignificant || pt.type === 'live_point') {
-            const color = iconColors[pt.type] || '#6c757d';
-            const size = isSignificant ? 16 : 10;
-            const border = isSignificant ? 3 : 2;
+        // Define which points deserve a visual marker
+        const isMainEvent = ['punch_in', 'punch_out', 'visit_start', 'visit_stop'].includes(pt.type);
+        const isLastPoint = (index === trackingPoints.length - 1);
 
-            const marker = L.marker(latlng, {
-                icon: L.divIcon({
-                    className: 'custom-pin',
-                    html: `<div style="background-color:${color}; width:${size}px; height:${size}px; border:${border}px solid #fff; border-radius:50%; box-shadow:0 0 10px rgba(0,0,0,0.3);"></div>`,
-                    iconSize: [size, size],
-                    iconAnchor: [size/2, size/2]
-                })
-            }).addTo(map);
+        if (isMainEvent || isLastPoint) {
+            const color = iconColors[pt.type] || '#666';
+            const size = isMainEvent ? 18 : 12;
+            const isPulsing = isLastPoint && pt.type === 'live_point';
 
-            marker.bindPopup(`
-                <div style="font-family:sans-serif; min-width:150px;">
-                    <div style="font-weight:bold; color:${color}; margin-bottom:5px;">${pt.title}</div>
-                    <div style="font-size:0.85rem"><b>Time:</b> ${pt.time}</div>
-                    ${pt.info ? `<div style="font-size:0.75rem; color:#666; margin-top:5px; border-top:1px solid #eee; padding-top:5px;">${pt.info}</div>` : ''}
-                    <div style="font-size:0.7rem; color:#999; margin-top:5px;">${pt.lat.toFixed(6)}, ${pt.lng.toFixed(6)}</div>
-                </div>
-            `);
+            const markerIcon = L.divIcon({
+                className: isPulsing ? 'live-marker-pulse' : '',
+                html: `<div style="background-color:${color}; width:${size}px; height:${size}px; border:2px solid #fff; border-radius:50%; box-shadow:0 0 10px rgba(0,0,0,0.4); display:block;"></div>`,
+                iconSize: [size, size],
+                iconAnchor: [size/2, size/2]
+            });
+
+            L.marker(latlng, { icon: markerIcon })
+                .addTo(map)
+                .bindPopup(`
+                    <div style="min-width:140px; padding:2px;">
+                        <div class="fw-bold mb-1" style="color:${color}">${pt.title}</div>
+                        <div class="small"><b>Date:</b> ${pt.date}</div>
+                        <div class="small"><b>Time:</b> ${pt.time}</div>
+                        ${pt.info ? `<div class="mt-1 x-small border-top pt-1 text-muted">${pt.info}</div>` : ''}
+                    </div>
+                `);
         }
     });
 
-    // Draw Route Polyline
+    // Draw Animated Route (Snake/AntPath effect)
     if (latlngs.length > 1) {
-        const polyline = L.polyline(latlngs, {
-            color: '#3b82f6', // Elegant blue
-            weight: 4,
-            opacity: 0.8,
-            lineJoin: 'round'
+        const path = L.polyline.antPath(latlngs, {
+            delay: 1200,
+            dashArray: [10, 20],
+            weight: 5,
+            color: '#3498db',
+            pulseColor: '#ffffff',
+            paused: false,
+            reverse: false,
+            hardwareAcceleration: true
         }).addTo(map);
 
-        // Zoom map to fit route
-        map.fitBounds(polyline.getBounds().pad(0.2));
+        map.fitBounds(path.getBounds().pad(0.3));
     } else if (latlngs.length === 1) {
         map.setView(latlngs[0], 16);
     }
