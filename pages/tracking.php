@@ -16,9 +16,18 @@ if (!can('visits', 'view_all') && !can('reports', 'view')) {
     $userIdFilter = $_SESSION['user_id'];
 }
 
+// Fetch user info for the map marker
+$stmtUser = $pdo->prepare("SELECT name, profile_photo FROM users WHERE id = ?");
+$stmtUser->execute([$userIdFilter]);
+$trackingUser = $stmtUser->fetch();
+$staffName = $trackingUser['name'] ?? 'Staff';
+$staffPhoto = ($trackingUser['profile_photo']) ? BASE_URL . 'assets/uploads/profiles/' . $trackingUser['profile_photo'] : null;
+$staffInitial = strtoupper(substr($staffName, 0, 1));
+
 // 1. Fetch Attendance Start/End
 $stmtAtt = $pdo->prepare("
-    SELECT check_in_time, check_out_time, check_in_lat, check_in_lng, check_out_lat, check_out_lng, attendance_in_date, attendance_out_date
+    SELECT check_in_time, check_out_time, check_in_lat, check_in_lng, check_out_lat, check_out_lng, 
+           attendance_in_date, attendance_out_date, check_in_photo, check_out_photo
     FROM attendance 
     WHERE user_id = ? AND attendance_in_date = ?
 ");
@@ -52,7 +61,7 @@ $locs = $stmtLocs->fetchAll();
 $trackingPoints = [];
 
 // Add Punch In
-if ($att && !empty($att['check_in_lat']) && !empty($att['check_in_lng'])) {
+if ($att && (float)$att['check_in_lat'] != 0 && (float)$att['check_in_lng'] != 0) {
     $trackingPoints[] = [
         'type' => 'punch_in',
         'lat' => (float)$att['check_in_lat'],
@@ -60,13 +69,14 @@ if ($att && !empty($att['check_in_lat']) && !empty($att['check_in_lng'])) {
         'raw_time' => $att['check_in_time'],
         'date' => date('d M Y', strtotime($att['check_in_time'])),
         'time' => date('h:i A', strtotime($att['check_in_time'])),
-        'title' => 'Day Started (Punch In)'
+        'title' => 'Day Started (Punch In)',
+        'photo' => $att['check_in_photo'] ? 'assets/uploads/attendance/' . $att['check_in_photo'] : null
     ];
 }
 
 // Add Visits
 foreach ($visits as $v) {
-    if (!empty($v['visit_start_latitude'])) {
+    if ((float)$v['visit_start_latitude'] != 0) {
         $trackingPoints[] = [
             'type' => 'visit_start',
             'lat' => (float)$v['visit_start_latitude'],
@@ -75,10 +85,11 @@ foreach ($visits as $v) {
             'date' => date('d M Y', strtotime($v['visit_start_date'])),
             'time' => date('h:i A', strtotime($v['visit_start_date'])),
             'title' => 'Visit Start: ' . ($v['client_name'] ?: 'Unknown'),
-            'info' => $v['visit_start_remark']
+            'info' => $v['visit_start_remark'],
+            'photo' => $v['start_image'] ? 'assets/uploads/visits/' . $v['start_image'] : null
         ];
     }
-    if (!empty($v['visit_stop_latitude'])) {
+    if ((float)$v['visit_stop_latitude'] != 0) {
         $trackingPoints[] = [
             'type' => 'visit_stop',
             'lat' => (float)$v['visit_stop_latitude'],
@@ -87,7 +98,8 @@ foreach ($visits as $v) {
             'date' => date('d M Y', strtotime($v['visit_stop_date'])),
             'time' => date('h:i A', strtotime($v['visit_stop_date'])),
             'title' => 'Visit End: ' . ($v['client_name'] ?: 'Unknown'),
-            'info' => $v['visit_stop_remark']
+            'info' => $v['visit_stop_remark'],
+            'photo' => $v['stop_image'] ? 'assets/uploads/visits/' . $v['stop_image'] : null
         ];
     }
 }
@@ -106,7 +118,7 @@ foreach ($locs as $l) {
 }
 
 // Add Punch Out
-if ($att && !empty($att['check_out_time']) && !empty($att['check_out_lat'])) {
+if ($att && (float)$att['check_out_lat'] != 0 && (float)$att['check_out_lng'] != 0) {
     $trackingPoints[] = [
         'type' => 'punch_out',
         'lat' => (float)$att['check_out_lat'],
@@ -114,7 +126,8 @@ if ($att && !empty($att['check_out_time']) && !empty($att['check_out_lat'])) {
         'raw_time' => $att['check_out_time'],
         'date' => date('d M Y', strtotime($att['check_out_time'])),
         'time' => date('h:i A', strtotime($att['check_out_time'])),
-        'title' => 'Day Ended (Punch Out)'
+        'title' => 'Day Ended (Punch Out)',
+        'photo' => $att['check_out_photo'] ? 'assets/uploads/attendance/' . $att['check_out_photo'] : null
     ];
 }
 
@@ -176,19 +189,21 @@ include '../includes/header.php';
                 <?php else: ?>
                     <div class="tracking-timeline">
                         <?php foreach($trackingPoints as $pt): 
-                            $iconColor = 'primary';
-                            if($pt['type'] === 'punch_in') $iconColor = 'success';
-                            if($pt['type'] === 'punch_out') $iconColor = 'danger';
-                            if($pt['type'] === 'visit_start') $iconColor = 'primary';
-                            if($pt['type'] === 'visit_stop') $iconColor = 'info';
-                            if($pt['type'] === 'live_point') $iconColor = 'warning';
+                            $badgeClass = 'bg-primary';
+                            $label = 'Location';
+                            if($pt['type'] === 'punch_in') { $badgeClass = 'bg-success'; $label = 'Punch In'; }
+                            if($pt['type'] === 'punch_out') { $badgeClass = 'bg-danger'; $label = 'Punch Out'; }
+                            if($pt['type'] === 'visit_start') { $badgeClass = 'bg-primary'; $label = 'Visit Start'; }
+                            if($pt['type'] === 'visit_stop') { $badgeClass = 'bg-info'; $label = 'Visit End'; }
+                            if($pt['type'] === 'live_point') { $badgeClass = 'bg-warning text-dark'; $label = 'Live'; }
                         ?>
                         <div class="timeline-item pb-3 mb-3 border-bottom border-light">
-                            <div class="d-flex flex-column mb-1">
-                                <span class="text-muted x-small"><?= $pt['date'] ?></span>
-                                <span class="fw-bold small"><?= $pt['time'] ?></span>
+                            <div class="d-flex justify-content-between align-items-start mb-1">
+                                <span class="badge <?= $badgeClass ?> border-0 x-small px-2 py-1"><?= $label ?></span>
+                                <span class="text-muted x-small"><?= $pt['time'] ?></span>
                             </div>
-                            <div class="text-dark small fw-bold mb-1"><?= htmlspecialchars($pt['title']) ?></div>
+                            <div class="text-dark small fw-bold mb-1 ps-1"><?= htmlspecialchars($pt['title']) ?></div>
+                            <div class="text-muted" style="font-size:0.65rem;"><?= $pt['date'] ?></div>
                         </div>
                         <?php endforeach; ?>
                     </div>
@@ -311,41 +326,80 @@ document.addEventListener('DOMContentLoaded', function() {
 
         if (isMainEvent || isLastPoint) {
             const color = iconColors[pt.type] || '#666';
-            const size = isMainEvent ? 18 : 12;
+            const size = isMainEvent ? 30 : 18; // Increased from 22:14
+            const border = isMainEvent ? 4 : 3;
             const isPulsing = isLastPoint && pt.type === 'live_point';
 
             const markerIcon = L.divIcon({
                 className: isPulsing ? 'live-marker-pulse' : '',
-                html: `<div style="background-color:${color}; width:${size}px; height:${size}px; border:2px solid #fff; border-radius:50%; box-shadow:0 0 10px rgba(0,0,0,0.4); display:block;"></div>`,
+                html: `<div style="background-color:${color}; width:${size}px; height:${size}px; border:${border}px solid #fff; border-radius:50%; box-shadow:0 0 15px rgba(0,0,0,0.4); display:block;"></div>`,
                 iconSize: [size, size],
                 iconAnchor: [size/2, size/2]
             });
 
-            L.marker(latlng, { icon: markerIcon })
-                .addTo(map)
-                .bindPopup(`
-                    <div style="min-width:140px; padding:2px;">
-                        <div class="fw-bold mb-1" style="color:${color}">${pt.title}</div>
-                        <div class="small"><b>Date:</b> ${pt.date}</div>
-                        <div class="small"><b>Time:</b> ${pt.time}</div>
-                        ${pt.info ? `<div class="mt-1 x-small border-top pt-1 text-muted">${pt.info}</div>` : ''}
+            const marker = L.marker(latlng, { icon: markerIcon }).addTo(map);
+            
+            let popupContent = `
+                <div style="min-width:180px; padding:5px;">
+                    <div class="fw-bold mb-1" style="color:${color}; font-size:1rem;">${pt.title}</div>
+                    <div class="text-muted small mb-2">
+                        <i class="bi bi-calendar"></i> ${pt.date} | <i class="bi bi-clock"></i> ${pt.time}
                     </div>
-                `);
+            `;
+
+            if(pt.photo) {
+                popupContent += `<div class="mb-2"><img src="<?= BASE_URL ?>${pt.photo}" style="width:100%; border-radius:8px; border:2px solid ${color};"></div>`;
+            }
+
+            if(pt.info) {
+                popupContent += `<div class="p-2 bg-light rounded x-small text-dark mb-1"><b>Note:</b> ${pt.info}</div>`;
+            }
+
+            popupContent += `</div>`;
+            marker.bindPopup(popupContent);
         }
     });
 
-    // Draw Animated Route (Snake/AntPath effect)
+    // Draw Animated Route and Bike
     if (latlngs.length > 1) {
+        // Simple animated polyline
         const path = L.polyline.antPath(latlngs, {
-            delay: 1200,
+            delay: 1500,
             dashArray: [10, 20],
-            weight: 5,
+            weight: 6,
             color: '#3498db',
-            pulseColor: '#ffffff',
-            paused: false,
-            reverse: false,
-            hardwareAcceleration: true
+            pulseColor: '#ffffff'
         }).addTo(map);
+
+        // Moving Staff Badge Animation
+        const staffIcon = L.divIcon({
+            html: `
+                <div style="position:relative; width:45px; height:45px; border:3px solid #1e3a8a; border-radius:50%; background:#fff; overflow:hidden; box-shadow:0 0 10px rgba(0,0,0,0.3); display:flex; align-items:center; justify-content:center;">
+                    <?php if ($staffPhoto): ?>
+                        <img src="<?= $staffPhoto ?>" style="width:100%; height:100%; object-fit:cover;">
+                    <?php else: ?>
+                        <span style="font-weight:bold; color:#1e3a8a; font-size:16px;"><?= $staffInitial ?></span>
+                    <?php endif; ?>
+                </div>
+                <div style="position:absolute; bottom:-12px; left:50%; transform:translateX(-50%); background:#1e3a8a; color:#fff; font-size:9px; padding:1px 6px; border-radius:10px; white-space:nowrap; border:1px solid #fff; font-weight:bold;">
+                    <?= htmlspecialchars($staffName) ?>
+                </div>
+            `,
+            iconSize: [45, 45],
+            iconAnchor: [22, 22]
+        });
+        const staffMarker = L.marker(latlngs[0], { icon: staffIcon, zIndexOffset: 1000 }).addTo(map);
+
+        let pos = 0;
+        function animateStaff() {
+            if (pos >= latlngs.length) {
+                pos = 0; // Restart animation
+            }
+            staffMarker.setLatLng(latlngs[pos]);
+            pos++;
+            setTimeout(animateStaff, 2500); // Reduced speed (2.5 seconds per point)
+        }
+        animateStaff();
 
         map.fitBounds(path.getBounds().pad(0.3));
     } else if (latlngs.length === 1) {
