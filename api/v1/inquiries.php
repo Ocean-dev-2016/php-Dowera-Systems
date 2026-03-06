@@ -411,7 +411,12 @@ try {
                 } elseif (in_array($f, ['dealer_id', 'architect_id', 'customer_id', 'assigned_to', 'basic_country_id', 'basic_state_id', 'basic_city_id'])) {
                     $setVal = ($val === '' || $val === null) ? null : (int)$val;
                     if (in_array($f, ['basic_country_id', 'basic_state_id', 'basic_city_id']) && $setVal !== null) {
-                        $table = str_replace(['basic_', '_id'], '', $f) . 's';
+                        $tableMap = [
+                            'basic_country_id' => 'countries',
+                            'basic_state_id' => 'states',
+                            'basic_city_id' => 'cities'
+                        ];
+                        $table = $tableMap[$f];
                         $stCheck = $pdo->prepare("SELECT COUNT(*) FROM $table WHERE id = ?");
                         $stCheck->execute([$setVal]);
                         if ((int)$stCheck->fetchColumn() === 0) apiJson(400, "Invalid $f: $setVal", new stdClass(), 400);
