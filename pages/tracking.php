@@ -396,24 +396,26 @@ document.addEventListener('DOMContentLoaded', function() {
         const seqNum = seq;
         const isLiveLast = isLast && pt.type === 'live_point';
 
+        // Uniform size for all pins to ensure "Live" locations are clearly visible
         const pinHtml = `
             <div class="track-pin">
-                <div class="pin-head" style="background:${cfg.color}; width:${isMain ? 38 : 28}px; height:${isMain ? 38 : 28}px;">
+                <div class="pin-head" style="background:${cfg.color}; width:38px; height:38px;">
                     ${isLiveLast ? '<div class="pin-pulse-outer"></div>' : ''}
-                    <i class="bi ${cfg.icon}" style="font-size:${isMain ? 15 : 12}px;"></i>
+                    <i class="bi ${cfg.icon}" style="font-size:15px;"></i>
                 </div>
-                <div class="pin-seq" style="width:${isMain ? 18 : 14}px; height:${isMain ? 18 : 14}px; font-size:${isMain ? 9 : 7}px;">${seqNum}</div>
+                <div class="pin-seq" style="width:18px; height:18px; font-size:9px;">${seqNum}</div>
                 <div class="pin-tail"></div>
             </div>`;
 
         const icon = L.divIcon({
             className: '',
             html: pinHtml,
-            iconSize: isMain ? [38, 52] : [28, 42],
-            iconAnchor: isMain ? [19, 52] : [14, 42]
+            iconSize: [38, 52],
+            iconAnchor: [19, 52]
         });
 
-        const marker = L.marker(latlng, { icon, zIndexOffset: isMain ? 1000 : 500 }).addTo(map);
+        // Use sequential zIndex so newer points are ALWAYS on top of older ones
+        const marker = L.marker(latlng, { icon, zIndexOffset: index * 10 }).addTo(map);
 
         // Premium popup with Precise Coordinates
         const photoHtml = pt.photo
