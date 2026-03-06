@@ -147,6 +147,8 @@ include '../includes/header.php';
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <!-- AntPath for Animated Flow Route -->
 <script src="https://unpkg.com/leaflet-ant-path@1.3.0/dist/leaflet-ant-path.js"></script>
+<!-- PolylineDecorator for Directional Arrows -->
+<script src="https://unpkg.com/leaflet-polyline-decorator@1.6.0/dist/leaflet.polylineDecorator.js"></script>
 
 <div class="row mb-4">
     <div class="col-md-8">
@@ -389,77 +391,88 @@ document.addEventListener('DOMContentLoaded', function() {
         const isLast    = index === trackingPoints.length - 1;
         const cfg       = pinConfig[pt.type] || pinConfig['live_point'];
 
-        if (isMain || (isLast && pt.type === 'live_point')) {
-            seq++;
-            const isLiveLast = isLast && pt.type === 'live_point';
-            const seqNum = seq;
+        // --- SHOW MARKER FOR EVERY POINT (Sequential flow) ---
+        seq++;
+        const seqNum = seq;
+        const isLiveLast = isLast && pt.type === 'live_point';
 
-            const pinHtml = `
-                <div class="track-pin">
-                    <div class="pin-head" style="background:${cfg.color};">
-                        ${isLiveLast ? '<div class="pin-pulse-outer"></div>' : ''}
-                        <i class="bi ${cfg.icon}"></i>
-                    </div>
-                    <div class="pin-seq">${seqNum}</div>
-                    <div class="pin-tail"></div>
-                </div>`;
+        const pinHtml = `
+            <div class="track-pin">
+                <div class="pin-head" style="background:${cfg.color}; width:${isMain ? 38 : 28}px; height:${isMain ? 38 : 28}px;">
+                    ${isLiveLast ? '<div class="pin-pulse-outer"></div>' : ''}
+                    <i class="bi ${cfg.icon}" style="font-size:${isMain ? 15 : 12}px;"></i>
+                </div>
+                <div class="pin-seq" style="width:${isMain ? 18 : 14}px; height:${isMain ? 18 : 14}px; font-size:${isMain ? 9 : 7}px;">${seqNum}</div>
+                <div class="pin-tail"></div>
+            </div>`;
 
-            const icon = L.divIcon({
-                className: '',
-                html: pinHtml,
-                iconSize: [38, 52],
-                iconAnchor: [19, 52]
-            });
+        const icon = L.divIcon({
+            className: '',
+            html: pinHtml,
+            iconSize: isMain ? [38, 52] : [28, 42],
+            iconAnchor: isMain ? [19, 52] : [14, 42]
+        });
 
-            const marker = L.marker(latlng, { icon, zIndexOffset: 500 }).addTo(map);
+        const marker = L.marker(latlng, { icon, zIndexOffset: isMain ? 1000 : 500 }).addTo(map);
 
-            // Premium popup (Pagarbook-style)
-            const photoHtml = pt.photo
-                ? `<img src="${baseUrl}${pt.photo}" style="width:100%;height:130px;object-fit:cover;display:block;">`
-                : '';
-            const infoHtml = pt.info
-                ? `<div style="margin-top:8px;padding:8px;background:#f8f9fa;border-radius:8px;font-size:12px;color:#555;border-left:3px solid ${cfg.color};">
-                    <i class="bi bi-chat-left-text me-1"></i>${pt.info}</div>` : '';
+        // Premium popup with Precise Coordinates
+        const photoHtml = pt.photo
+            ? `<img src="${baseUrl}${pt.photo}" style="width:100%;height:130px;object-fit:cover;display:block;">`
+            : '';
+        const infoHtml = pt.info
+            ? `<div style="margin-top:8px;padding:8px;background:#f8f9fa;border-radius:8px;font-size:12px;color:#555;border-left:3px solid ${cfg.color};">
+                <i class="bi bi-chat-left-text me-1"></i>${pt.info}</div>` : '';
 
-            const popupHtml = `
-                <div style="width:260px;font-family:Inter,sans-serif;">
-                    ${photoHtml}
-                    <div style="padding:14px;">
-                        <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;">
-                            <div style="width:36px;height:36px;border-radius:50%;background:${cfg.color};display:flex;align-items:center;justify-content:center;color:#fff;font-size:14px;flex-shrink:0;">
-                                <i class="bi ${cfg.icon}"></i>
-                            </div>
-                            <div>
-                                <div style="font-weight:800;font-size:13px;color:#1a1a2e;">${cfg.label}</div>
-                                <div style="font-size:11px;color:#888;">#${seqNum} &mdash; ${staffName}</div>
-                            </div>
+        const popupHtml = `
+            <div style="width:260px;font-family:Inter,sans-serif;">
+                ${photoHtml}
+                <div style="padding:14px;">
+                    <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;">
+                        <div style="width:36px;height:36px;border-radius:50%;background:${cfg.color};display:flex;align-items:center;justify-content:center;color:#fff;font-size:14px;flex-shrink:0;">
+                            <i class="bi ${cfg.icon}"></i>
                         </div>
-                        <div style="font-weight:700;font-size:14px;color:#2c3e50;margin-bottom:6px;">${pt.title}</div>
-                        <div style="font-size:12px;color:#666;line-height:1.8;">
-                            <i class="bi bi-calendar3 me-1" style="color:${cfg.color};"></i>${pt.date}<br>
-                            <i class="bi bi-clock me-1" style="color:${cfg.color};"></i>${pt.time}<br>
-                            <i class="bi bi-crosshair me-1" style="color:${cfg.color};"></i><span style="font-size:10px;color:#aaa;">${pt.lat.toFixed(6)}, ${pt.lng.toFixed(6)}</span>
+                        <div>
+                            <div style="font-weight:800;font-size:13px;color:#1a1a2e;">${cfg.label}</div>
+                            <div style="font-size:11px;color:#888;">#${seqNum} &mdash; ${staffName}</div>
                         </div>
-                        ${infoHtml}
                     </div>
-                </div>`;
+                    <div style="font-weight:700;font-size:14px;color:#2c3e50;margin-bottom:6px;">${pt.title}</div>
+                    <div style="font-size:12px;color:#666;line-height:1.8;">
+                        <i class="bi bi-calendar3 me-1" style="color:${cfg.color};"></i>${pt.date}<br>
+                        <i class="bi bi-clock me-1" style="color:${cfg.color};"></i>${pt.time}<br>
+                        <i class="bi bi-crosshair me-1" style="color:${cfg.color};"></i><span style="font-size:11px; font-weight:600; color:#333;">${pt.lat.toFixed(7)}, ${pt.lng.toFixed(7)}</span>
+                    </div>
+                    ${infoHtml}
+                </div>
+            </div>`;
 
-            marker.bindPopup(popupHtml, { maxWidth: 280 });
-        }
+        marker.bindPopup(popupHtml, { maxWidth: 280 });
     });
 
     if (latlngs.length > 1) {
-        // Animated route - Google-blue with white pulse (professional)
-        L.polyline.antPath(latlngs, {
-            delay: 1200,
-            dashArray: [12, 24],
-            weight: 6,
-            color: '#1a73e8',
-            pulseColor: '#c2e0ff',
+        // --- 1. Draw INITIAL Straight path immediately (Safe Fallback) ---
+        const mainPath = L.polyline.antPath(latlngs, {
+            delay: 1200, dashArray: [12, 24], weight: 6,
+            color: '#1a73e8', pulseColor: '#c2e0ff',
             hardwareAcceleration: true
         }).addTo(map);
 
-        // Moving staff avatar (Swiggy/Zomato style)
+        // Fit bounds immediately so map is not empty
+        const initialBounds = L.latLngBounds(latlngs);
+        map.fitBounds(initialBounds.pad(0.25), { maxZoom: 16 });
+
+        // Add initial arrows if plugin is available
+        let decorator = null;
+        if (typeof L.polylineDecorator === 'function') {
+            decorator = L.polylineDecorator(mainPath, {
+                patterns: [{ offset: '5%', repeat: '150px', symbol: L.Symbol.arrowHead({
+                    pixelSize: 10, polygon: false,
+                    pathOptions: { stroke: true, color: '#fff', weight: 2, opacity: 0.8 }
+                })}]
+            }).addTo(map);
+        }
+
+        // --- 2. Moving Scooter Avatar ---
         const avatarHtml = `
             <div style="position:relative;width:50px;height:50px;">
                 <div style="width:50px;height:50px;border-radius:50%;border:4px solid #1a73e8;overflow:hidden;background:#fff;box-shadow:0 0 16px rgba(26,115,232,.5);display:flex;align-items:center;justify-content:center;">
@@ -471,32 +484,59 @@ document.addEventListener('DOMContentLoaded', function() {
                     ${staffName}
                 </div>
             </div>`;
-
         const avatarIcon = L.divIcon({ className:'', html: avatarHtml, iconSize:[50,50], iconAnchor:[25,25] });
         const mover = L.marker(latlngs[0], { icon: avatarIcon, zIndexOffset: 2000 }).addTo(map);
 
-        // Smooth Swiggy-style eased movement (4s per segment, ease-in-out)
-        const DURATION = 4500, STEPS = 80;
-        const DELAY = DURATION / STEPS;
-        let seg = 0, step = 0;
+        // --- 3. Async Road-Snap (OSRM) ---
+        async function updateToRoadPath() {
+            if (latlngs.length > 50) return; // Skip road-snap if too many points (limit query length)
+            
+            try {
+                const osrmQuery = latlngs.map(c => `${c[1]},${c[0]}`).join(';');
+                const response = await fetch(`https://router.project-osrm.org/route/v1/driving/${osrmQuery}?overview=full&geometries=geojson`);
+                const data = await response.json();
+                
+                if (data.code === 'Ok' && data.routes.length > 0) {
+                    const roadPath = data.routes[0].geometry.coordinates.map(c => [c[1], c[0]]);
+                    
+                    // Update Polyline
+                    mainPath.setLatLngs(roadPath);
+                    if (decorator) {
+                        decorator.setPaths([roadPath]);
+                    }
 
-        function move() {
-            if (seg >= latlngs.length - 1) {
-                setTimeout(() => { seg = 0; step = 0; move(); }, 3000);
-                return;
+                    // Update local reference for animation
+                    animateRoadPath(roadPath);
+                } else { animateRoadPath(latlngs); }
+            } catch (e) { 
+                console.error('OSRM Error:', e);
+                animateRoadPath(latlngs);
             }
-            const s = latlngs[seg], e = latlngs[seg + 1];
-            const t = step / STEPS;
-            const ease = t < 0.5 ? 2*t*t : -1 + (4 - 2*t)*t;
-            mover.setLatLng([s[0] + (e[0]-s[0])*ease, s[1] + (e[1]-s[1])*ease]);
-            step++;
-            if (step > STEPS) { step = 0; seg++; }
-            setTimeout(move, DELAY);
         }
-        setTimeout(move, 1800);
 
-        const bounds = L.latLngBounds(latlngs);
-        map.fitBounds(bounds.pad(0.25), { maxZoom: 16 });
+        function animateRoadPath(pathData) {
+            let currentPathIndex = 0;
+            let currentStep = 0;
+            const STEPS_PER_SEGMENT = 10;
+
+            function move() {
+                if (currentPathIndex >= pathData.length - 1) {
+                    setTimeout(() => { currentPathIndex = 0; currentStep = 0; move(); }, 4000);
+                    return;
+                }
+                const s = pathData[currentPathIndex];
+                const e = pathData[currentPathIndex + 1];
+                const t = currentStep / STEPS_PER_SEGMENT;
+                mover.setLatLng([s[0] + (e[0] - s[0])*t, s[1] + (e[1] - s[1])*t]);
+                currentStep++;
+                if (currentStep > STEPS_PER_SEGMENT) { currentStep = 0; currentPathIndex++; }
+                setTimeout(move, 40);
+            }
+            move();
+        }
+
+        // Trigger upgrade
+        updateToRoadPath();
 
     } else if (latlngs.length === 1) {
         map.setView(latlngs[0], 16);
