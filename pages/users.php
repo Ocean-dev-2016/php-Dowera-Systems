@@ -25,6 +25,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['action'])) {
             $phone = sanitize($_POST['phone'] ?? '');
             $roleId = (int)$_POST['role_id'];
             $isActive = isset($_POST['is_active']) ? 1 : ($isEdit ? 0 : 1);
+            $disableAutoLogout = isset($_POST['disable_auto_logout']) ? 1 : 0;
             $password = (string)($_POST['password'] ?? '');
 
             // Uniqueness checks
@@ -69,8 +70,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['action'])) {
             }
 
             if ($isEdit) {
-                $sql = "UPDATE users SET name=?, username=?, email=?, phone=?, role_id=?, is_active=?, profile_photo=?";
-                $params = [$name, $username, $email, $phone, $roleId, $isActive, $profilePhoto];
+                $sql = "UPDATE users SET name=?, username=?, email=?, phone=?, role_id=?, is_active=?, disable_auto_logout=?, profile_photo=?";
+                $params = [$name, $username, $email, $phone, $roleId, $isActive, $disableAutoLogout, $profilePhoto];
                 if (trim($password) !== '') {
                     $sql .= ", password=?";
                     $params[] = password_hash($password, PASSWORD_DEFAULT);
@@ -81,8 +82,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['action'])) {
                 $stmt->execute($params);
                 setFlash('success', 'User updated successfully!');
             } else {
-                $stmt = $pdo->prepare("INSERT INTO users (name, username, email, phone, password, role_id, is_active, profile_photo) VALUES (?, ?, ?, ?, ?, ?, 1, ?)");
-                $stmt->execute([$name, $username, $email, $phone, password_hash($password, PASSWORD_DEFAULT), $roleId, $profilePhoto]);
+                $stmt = $pdo->prepare("INSERT INTO users (name, username, email, phone, password, role_id, is_active, disable_auto_logout, profile_photo) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)");
+                $stmt->execute([$name, $username, $email, $phone, password_hash($password, PASSWORD_DEFAULT), $roleId, $disableAutoLogout, $profilePhoto]);
                 setFlash('success', 'User added successfully!');
             }
         } elseif ($_POST['action'] == 'delete') {
@@ -178,6 +179,7 @@ include '../includes/header.php';
                                     data-phone="<?= htmlspecialchars($u['phone'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"
                                     data-role-id="<?= (int)$u['role_id']; ?>"
                                     data-is-active="<?= (int)$u['is_active']; ?>"
+                                    data-disable-auto-logout="<?= (int)($u['disable_auto_logout'] ?? 0); ?>"
                                     data-photo="<?= htmlspecialchars($u['profile_photo'] ?? '', ENT_QUOTES, 'UTF-8'); ?>">
                                 <i class="bi bi-pencil"></i>
                             </button>
@@ -248,6 +250,10 @@ include '../includes/header.php';
                         <?php endforeach; ?>
                     </select>
                 </div>
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" name="disable_auto_logout" id="disableAutoLogout" value="1">
+                    <label class="form-check-label fw-bold" for="disableAutoLogout">Disable Auto Logout</label>
+                </div>
             </div>
             <div class="modal-footer border-0">
                 <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
@@ -309,6 +315,10 @@ include '../includes/header.php';
                     <input class="form-check-input" type="checkbox" name="is_active" id="editIsActive" value="1">
                     <label class="form-check-label fw-bold" for="editIsActive">Active</label>
                 </div>
+                <div class="form-check mt-2">
+                    <input class="form-check-input" type="checkbox" name="disable_auto_logout" id="editDisableAutoLogout" value="1">
+                    <label class="form-check-label fw-bold" for="editDisableAutoLogout">Disable Auto Logout</label>
+                </div>
             </div>
             <div class="modal-footer border-0">
                 <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
@@ -334,6 +344,7 @@ document.addEventListener('DOMContentLoaded', function () {
         document.getElementById('editPhone').value = button.getAttribute('data-phone') || '';
         document.getElementById('editRoleId').value = button.getAttribute('data-role-id') || '';
         document.getElementById('editIsActive').checked = (button.getAttribute('data-is-active') === '1');
+        document.getElementById('editDisableAutoLogout').checked = (button.getAttribute('data-disable-auto-logout') === '1');
 
         const photo = button.getAttribute('data-photo');
         const preview = document.getElementById('editPhotoPreview');

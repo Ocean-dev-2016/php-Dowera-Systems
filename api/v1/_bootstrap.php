@@ -223,6 +223,13 @@ function apiUserPermissionsStructured(PDO $pdo, array $user): array {
  */
 function apiAutoPunchOut(PDO $pdo, array $user): bool {
 
+    // Skip auto logout if user has it disabled
+    if (isset($user['disable_auto_logout']) && (int)$user['disable_auto_logout'] === 1) {
+        return false;
+    }
+
+   
+
     $today              = date('Y-m-d');
     $currentTime        = date('H:i:s');
     $punchOutTimeConfig = (string)($user['punch_out_time'] ?? '18:00:00');
@@ -275,7 +282,7 @@ function apiAutoPunchOut(PDO $pdo, array $user): bool {
 
         return true; // Fired for previous day's record
     }
-
+    
     // ── Case 2: Open record from TODAY ────────────────────────────────────────
     // Only close if current time has passed the configured punch-out time
     if ($currentTime < $punchOutTimeConfig) return false;
@@ -320,7 +327,7 @@ function apiAutoPunchOut(PDO $pdo, array $user): bool {
         $pdo->prepare("DELETE FROM users_tokens WHERE token = ?")
             ->execute([$token]);
     }
-
+     
     return true; // Auto punch-out + logout fired
 }
 
