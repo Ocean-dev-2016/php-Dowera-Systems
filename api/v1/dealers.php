@@ -401,9 +401,9 @@ try {
             $st = $pdo->prepare($sql);
             $st->execute($updateParams);
         } catch (PDOException $e) {
-            if (dbIsDuplicateKey($e) && str_contains($e->getMessage(), 'dealer_code')) {
-                apiJson(400, 'Dealer code already exists', new stdClass(), 400);
-            }
+            // if (dbIsDuplicateKey($e) && str_contains($e->getMessage(), 'dealer_code')) {
+            //     apiJson(400, 'Dealer code already exists', new stdClass(), 400);
+            // }
             throw $e;
         }
 

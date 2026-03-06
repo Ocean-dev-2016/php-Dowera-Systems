@@ -400,9 +400,9 @@ try {
             $st = $pdo->prepare($sql);
             $st->execute($params);
         } catch (PDOException $e) {
-            if (dbIsDuplicateKey($e) && str_contains($e->getMessage(), 'architect_code')) {
-                apiJson(400, 'Architect code already exists', new stdClass(), 400);
-            }
+            // if (dbIsDuplicateKey($e) && str_contains($e->getMessage(), 'architect_code')) {
+            //     apiJson(400, 'Architect code already exists', new stdClass(), 400);
+            // }
             throw $e;
         }
 
