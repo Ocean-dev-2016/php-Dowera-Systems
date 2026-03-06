@@ -58,6 +58,7 @@ function dealersRow(array $r): array {
     $countryId = (int)($r['country_id'] ?? 0);
     $stateId = (int)($r['state_id'] ?? 0);
     $cityId = (int)($r['city_id'] ?? 0);
+    $assignedTo = (int)($r['assigned_to'] ?? 0);
 
     return [
         'id' => (int)($r['id'] ?? 0),
@@ -77,7 +78,7 @@ function dealersRow(array $r): array {
         'pincode' => (string)($r['pincode'] ?? ''),
         'gst_no' => (string)($r['gst_no'] ?? ''),
         'territory' => (string)($r['territory'] ?? ''),
-        'assigned_to' => (int)($r['assigned_to'] ?? 0),
+        'assigned_to' => $assignedTo > 0 ? $assignedTo : null,
         'assigned_to_name' => (string)($r['assigned_to_name'] ?? ''),
         'remarks' => (string)($r['remarks'] ?? ''),
         'is_active' => (int)($r['is_active'] ?? 0) === 1,

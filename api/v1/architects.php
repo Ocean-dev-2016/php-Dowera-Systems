@@ -56,6 +56,7 @@ function architectsRow(array $r): array {
     $countryId = (int)($r['country_id'] ?? 0);
     $stateId = (int)($r['state_id'] ?? 0);
     $cityId = (int)($r['city_id'] ?? 0);
+    $assignedTo = (int)($r['assigned_to'] ?? 0);
 
     return [
         'id' => (int)($r['id'] ?? 0),
@@ -74,7 +75,7 @@ function architectsRow(array $r): array {
         'state' => (string)($r['state'] ?? ''),
         'city' => (string)($r['city'] ?? ''),
         'pincode' => (string)($r['pincode'] ?? ''),
-        'assigned_to' => (int)($r['assigned_to'] ?? 0),
+        'assigned_to' => $assignedTo > 0 ? $assignedTo : null,
         'assigned_to_name' => (string)($r['assigned_to_name'] ?? ''),
         'remarks' => (string)($r['remarks'] ?? ''),
         'is_active' => (int)($r['is_active'] ?? 0) === 1,

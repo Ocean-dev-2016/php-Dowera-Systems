@@ -50,6 +50,7 @@ function inquiriesRow(array $r): array {
     $basicCountryId = (int)($r['basic_country_id'] ?? 0);
     $basicStateId = (int)($r['basic_state_id'] ?? 0);
     $basicCityId = (int)($r['basic_city_id'] ?? 0);
+    $assignedTo = (int)($r['assigned_to'] ?? 0);
 
     return [
         'id'          => (int)($r['id'] ?? 0),
@@ -63,7 +64,7 @@ function inquiriesRow(array $r): array {
         'customer_name' => (string)($r['customer_name'] ?? ''),
         'source_id'     => (int)($r['source_id'] ?? 0),
         'source_name'   => (string)($r['source_name'] ?? ''),
-        'assigned_to'   => (int)($r['assigned_to'] ?? 0),
+        'assigned_to'   => $assignedTo > 0 ? $assignedTo : null,
         'assigned_name' => (string)($r['assigned_name'] ?? ''),
         'status_id'     => (int)($r['status_id'] ?? 0),
         'status'        => (string)($r['status'] ?? ''),
