@@ -541,6 +541,13 @@ document.addEventListener('DOMContentLoaded', function() {
     } else if (latlngs.length === 1) {
         map.setView(latlngs[0], 16);
     }
+
+    // --- AUTO-REFRESH (Every 60 seconds) ---
+    // This ensures that new pins generated from the mobile app show up 
+    // without the admin needing to press refresh manually.
+    setTimeout(() => {
+        window.location.reload();
+    }, 60000); 
 });
 </script>
 

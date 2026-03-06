@@ -367,8 +367,10 @@ function apiAutoTrackLocation(PDO $pdo, array $user): void {
     $last = $stmt->fetch();
 
     if ($last) {
-        $dist = $getDist($lat, $lng, (float)$last['latitude'], (float)$last['longitude']);
-        if ($dist < 50) return; // Skip if moved < 50m
+        // Only skip if the coordinates are exactly the same as the last captured point
+        if ($lat == (float)$last['latitude'] && $lng == (float)$last['longitude']) {
+            return;
+        }
     }
 
     // Save
