@@ -41,16 +41,16 @@ try {
     if ($action === 'stats') {
 
         // Build WHERE clause based on role
-        $masterWhere = $isManager ? "WHERE is_active=1" : "WHERE is_active=1 AND assigned_to = ?";
-        $params = $isManager ? [] : [$userId];
+        $masterWhere = $isManager ? "WHERE is_active=1" : "WHERE is_active=1 AND (assigned_to = ? OR created_by = ?)";
+        $params = $isManager ? [] : [$userId, $userId];
 
         // Status counts
         $statusCountsSql = "SELECT status, COUNT(*) as cnt FROM inquiries WHERE is_active=1";
-        if (!$isManager) $statusCountsSql .= " AND assigned_to = ?";
+        if (!$isManager) $statusCountsSql .= " AND (assigned_to = ? OR created_by = ?)";
         $statusCountsSql .= " GROUP BY status";
 
         $statusStmt = $pdo->prepare($statusCountsSql);
-        if (!$isManager) $statusStmt->execute([$userId]);
+        if (!$isManager) $statusStmt->execute([$userId, $userId]);
         else $statusStmt->execute();
 
         $statusRows = $statusStmt->fetchAll(PDO::FETCH_ASSOC);
@@ -70,26 +70,26 @@ try {
             $totalArchitects = (int)$pdo->query("SELECT COUNT(*) FROM architects WHERE is_active=1")->fetchColumn();
             $totalCustomers = (int)$pdo->query("SELECT COUNT(*) FROM customers WHERE is_active=1")->fetchColumn();
         } else {
-            $stmt = $pdo->prepare("SELECT COUNT(*) FROM dealers WHERE is_active=1 AND assigned_to=?");
-            $stmt->execute([$userId]);
+            $stmt = $pdo->prepare("SELECT COUNT(*) FROM dealers WHERE is_active=1 AND (assigned_to=? OR created_by=?)");
+            $stmt->execute([$userId, $userId]);
             $totalDealers = (int)$stmt->fetchColumn();
 
-            $stmt = $pdo->prepare("SELECT COUNT(*) FROM architects WHERE is_active=1 AND assigned_to=?");
-            $stmt->execute([$userId]);
+            $stmt = $pdo->prepare("SELECT COUNT(*) FROM architects WHERE is_active=1 AND (assigned_to=? OR created_by=?)");
+            $stmt->execute([$userId, $userId]);
             $totalArchitects = (int)$stmt->fetchColumn();
 
-            $stmt = $pdo->prepare("SELECT COUNT(*) FROM customers WHERE is_active=1 AND assigned_to=?");
-            $stmt->execute([$userId]);
+            $stmt = $pdo->prepare("SELECT COUNT(*) FROM customers WHERE is_active=1 AND (assigned_to=? OR created_by=?)");
+            $stmt->execute([$userId, $userId]);
             $totalCustomers = (int)$stmt->fetchColumn();
         }
 
         // Pending followups
         $fuWhere = "WHERE f.status IN ('Scheduled','Rescheduled') AND f.followup_date <= CURDATE()";
-        if (!$isManager) $fuWhere .= " AND i.assigned_to = ?";
+        if (!$isManager) $fuWhere .= " AND (i.assigned_to = ? OR i.created_by = ?)";
 
         $fuSql = "SELECT COUNT(*) FROM followups f JOIN inquiries i ON f.inquiry_id = i.id $fuWhere";
         $fuStmt = $pdo->prepare($fuSql);
-        if (!$isManager) $fuStmt->execute([$userId]);
+        if (!$isManager) $fuStmt->execute([$userId, $userId]);
         else $fuStmt->execute();
         $pendingFollowups = (int)$fuStmt->fetchColumn();
 
@@ -101,11 +101,11 @@ try {
 
         // Lead type split
         $typeSql = "SELECT lead_type, COUNT(*) as cnt FROM inquiries WHERE is_active=1";
-        if (!$isManager) $typeSql .= " AND assigned_to = ?";
+        if (!$isManager) $typeSql .= " AND (assigned_to = ? OR created_by = ?)";
         $typeSql .= " GROUP BY lead_type";
 
         $typeStmt = $pdo->prepare($typeSql);
-        if (!$isManager) $typeStmt->execute([$userId]);
+        if (!$isManager) $typeStmt->execute([$userId, $userId]);
         else $typeStmt->execute();
 
         $byType = ['Dealer' => 0, 'Architect' => 0, 'Customer' => 0];
@@ -171,11 +171,11 @@ try {
     if ($action === 'status_counts') {
 
         $statusCountsSql = "SELECT status, COUNT(*) as cnt FROM inquiries WHERE is_active=1";
-        if (!$isManager) $statusCountsSql .= " AND assigned_to = ?";
+        if (!$isManager) $statusCountsSql .= " AND (assigned_to = ? OR created_by = ?)";
         $statusCountsSql .= " GROUP BY status";
 
         $statusStmt = $pdo->prepare($statusCountsSql);
-        if (!$isManager) $statusStmt->execute([$userId]);
+        if (!$isManager) $statusStmt->execute([$userId, $userId]);
         else $statusStmt->execute();
 
         $statusRows = $statusStmt->fetchAll(PDO::FETCH_ASSOC);
@@ -200,7 +200,7 @@ try {
         if ($limit > 50) $limit = 50;
 
         $recentWhere = "WHERE i.is_active = 1";
-        if (!$isManager) $recentWhere .= " AND i.assigned_to = ?";
+        if (!$isManager) $recentWhere .= " AND (i.assigned_to = ? OR i.created_by = ?)";
 
         $sql = "
             SELECT i.*,
@@ -218,7 +218,7 @@ try {
         ";
 
         $stmt = $pdo->prepare($sql);
-        if (!$isManager) $stmt->execute([$userId]);
+        if (!$isManager) $stmt->execute([$userId, $userId]);
         else $stmt->execute();
 
         $inquiries = [];
@@ -260,7 +260,7 @@ try {
         if ($limit > 50) $limit = 50;
 
         $upFuWhere = "WHERE f.status IN ('Scheduled','Rescheduled') AND f.followup_date <= DATE_ADD(CURDATE(), INTERVAL 3 DAY)";
-        if (!$isManager) $upFuWhere .= " AND i.assigned_to = ?";
+        if (!$isManager) $upFuWhere .= " AND (i.assigned_to = ? OR i.created_by = ?)";
 
         $sql = "
             SELECT f.*, i.inquiry_no, i.lead_type, u.name AS done_by_name
@@ -273,7 +273,7 @@ try {
         ";
 
         $stmt = $pdo->prepare($sql);
-        if (!$isManager) $stmt->execute([$userId]);
+        if (!$isManager) $stmt->execute([$userId, $userId]);
         else $stmt->execute();
 
         $followups = [];
@@ -312,11 +312,11 @@ try {
     if ($action === 'lead_type_split') {
 
         $typeSql = "SELECT lead_type, COUNT(*) as cnt FROM inquiries WHERE is_active=1";
-        if (!$isManager) $typeSql .= " AND assigned_to = ?";
+        if (!$isManager) $typeSql .= " AND (assigned_to = ? OR created_by = ?)";
         $typeSql .= " GROUP BY lead_type";
 
         $typeStmt = $pdo->prepare($typeSql);
-        if (!$isManager) $typeStmt->execute([$userId]);
+        if (!$isManager) $typeStmt->execute([$userId, $userId]);
         else $typeStmt->execute();
 
         $byType = [];

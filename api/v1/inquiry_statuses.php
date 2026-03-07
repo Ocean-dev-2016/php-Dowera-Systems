@@ -35,6 +35,9 @@ function statusRow(array $r): array {
 }
 
 $action = (string)((statusesInput()['action'] ?? null) ?? ($_GET['action'] ?? 'list'));
+$roleSlug = (string)($user['role_slug'] ?? '');
+$userId = (int)($user['id'] ?? 0);
+$isManager = ($roleSlug === 'super_admin' || $roleSlug === 'admin');
 
 try {
     if ($action === 'list') {
@@ -81,15 +84,27 @@ try {
         $rows = $listSt->fetchAll(PDO::FETCH_ASSOC);
 
         // Fetch inquiry counts for each status
-        $inqCountStmt = $pdo->prepare("SELECT status, COUNT(*) as cnt FROM inquiries WHERE is_active = 1 GROUP BY status");
-        $inqCountStmt->execute();
+        $inqCountSql = "SELECT status, COUNT(*) as cnt FROM inquiries WHERE is_active = 1";
+        if (!$isManager) $inqCountSql .= " AND (assigned_to = ? OR created_by = ?)";
+        $inqCountSql .= " GROUP BY status";
+
+        $inqCountStmt = $pdo->prepare($inqCountSql);
+        if (!$isManager) $inqCountStmt->execute([$userId, $userId]);
+        else $inqCountStmt->execute();
         $actualCounts = $inqCountStmt->fetchAll(PDO::FETCH_KEY_PAIR);
 
         $items = [];
         
         // Add "All" at the beginning if listing Inquiry types and on page 1
         if ($type === 'Inquiry' && $page === 1) {
-            $totalInq = (int)$pdo->query("SELECT COUNT(*) FROM inquiries WHERE is_active = 1")->fetchColumn();
+            $totalInqSql = "SELECT COUNT(*) FROM inquiries WHERE is_active = 1";
+            if (!$isManager) $totalInqSql .= " AND (assigned_to = ? OR created_by = ?)";
+
+            $totalInqStmt = $pdo->prepare($totalInqSql);
+            if (!$isManager) $totalInqStmt->execute([$userId, $userId]);
+            else $totalInqStmt->execute();
+            $totalInq = (int)$totalInqStmt->fetchColumn();
+
             $items[] = [
                 'id'            => 0,
                 'type'          => 'Inquiry',
