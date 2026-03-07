@@ -108,13 +108,14 @@ try {
         if ($id <= 0) apiJson(400, 'Invalid id', new stdClass(), 400);
 
         //$sql = "SELECT * FROM customers WHERE id=?";
-        $sql = "SELECT c.*, u.name as assigned_to_name 
-                FROM customers c 
-                LEFT JOIN users u ON c.assigned_to = u.id 
+        $sql = "SELECT c.*, u.name as assigned_to_name
+                FROM customers c
+                LEFT JOIN users u ON c.assigned_to = u.id
                 WHERE c.id=?";
         $params = [$id];
         if ($roleSlug !== 'super_admin') {
-            $sql .= " AND c.assigned_to = ?";
+            $sql .= " AND (c.assigned_to = ? OR c.created_by = ?)";
+            $params[] = $userId;
             $params[] = $userId;
         }
 
@@ -143,7 +144,8 @@ try {
         $where = [];
         $params = [];
         if ($roleSlug !== 'super_admin') {
-            $where[] = "c.assigned_to = ?";
+            $where[] = "(c.assigned_to = ? OR c.created_by = ?)";
+            $params[] = $userId;
             $params[] = $userId;
         } elseif ($reqUserId > 0) {
             $where[] = "c.assigned_to = ?";
