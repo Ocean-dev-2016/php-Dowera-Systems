@@ -51,6 +51,7 @@ function inquiriesRow(array $r): array {
     $basicStateId = (int)($r['basic_state_id'] ?? 0);
     $basicCityId = (int)($r['basic_city_id'] ?? 0);
     $assignedTo = (int)($r['assigned_to'] ?? 0);
+    $createdBy = (int)($r['created_by'] ?? 0);
 
     return [
         'id'          => (int)($r['id'] ?? 0),
@@ -89,7 +90,8 @@ function inquiriesRow(array $r): array {
         'basic_city_name'      => (string)($r['basic_city_name'] ?? ''),
         'basic_pincode'        => (string)($r['basic_pincode'] ?? ''),
         'is_active'            => (int)($r['is_active'] ?? 0) === 1,
-        'created_by'           => (int)($r['created_by'] ?? 0),
+        'created_by'           => $createdBy > 0 ? $createdBy : null,
+        'created_by_name'      => (string)($r['created_by_name'] ?? ''),
         'created_at'           => (string)($r['created_at'] ?? ''),
     ];
 }
@@ -106,19 +108,21 @@ try {
         if ($id <= 0) apiJson(400, 'Invalid id', new stdClass(), 400);
 
         $sql = "
-            SELECT i.*, 
-                   d.dealer_name, a.architect_name, c.customer_name, 
+            SELECT i.*,
+                   d.dealer_name, a.architect_name, c.customer_name,
                    u.name AS assigned_name, src.source_name,
                    ist.id AS status_id,
                    ist.color1 AS status_color1, ist.color2 AS status_color2, ist.text_color AS status_text_color,
                    bc.country_name AS basic_country_name,
                    bs.state_name AS basic_state_name,
-                   bci.city_name AS basic_city_name
+                   bci.city_name AS basic_city_name,
+                   creator.name AS created_by_name
             FROM inquiries i
             LEFT JOIN dealers d ON i.dealer_id = d.id
             LEFT JOIN architects a ON i.architect_id = a.id
             LEFT JOIN customers c ON i.customer_id = c.id
             LEFT JOIN users u ON i.assigned_to = u.id
+            LEFT JOIN users creator ON i.created_by = creator.id
             LEFT JOIN inquiry_sources src ON i.source_id = src.id
             LEFT JOIN inquiry_statuses ist ON i.status = ist.status_name AND ist.type = 'Inquiry'
             LEFT JOIN countries bc ON i.basic_country_id = bc.id
@@ -225,19 +229,21 @@ try {
         $total = (int)$countSt->fetchColumn();
 
         $listSt = $pdo->prepare("
-            SELECT i.*, 
-                   d.dealer_name, a.architect_name, c.customer_name, 
+            SELECT i.*,
+                   d.dealer_name, a.architect_name, c.customer_name,
                    u.name AS assigned_name, src.source_name,
                    ist.id AS status_id,
                    ist.color1 AS status_color1, ist.color2 AS status_color2, ist.text_color AS status_text_color,
                    bc.country_name AS basic_country_name,
                    bs.state_name AS basic_state_name,
-                   bci.city_name AS basic_city_name
+                   bci.city_name AS basic_city_name,
+                   creator.name AS created_by_name
             FROM inquiries i
             LEFT JOIN dealers d ON i.dealer_id = d.id
             LEFT JOIN architects a ON i.architect_id = a.id
             LEFT JOIN customers c ON i.customer_id = c.id
             LEFT JOIN users u ON i.assigned_to = u.id
+            LEFT JOIN users creator ON i.created_by = creator.id
             LEFT JOIN inquiry_sources src ON i.source_id = src.id
             LEFT JOIN inquiry_statuses ist ON i.status = ist.status_name AND ist.type = 'Inquiry'
             LEFT JOIN countries bc ON i.basic_country_id = bc.id
