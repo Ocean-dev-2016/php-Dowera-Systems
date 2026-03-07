@@ -238,7 +238,7 @@ include '../includes/header.php';
     </div>
     <div class="card-body p-0">
         <div class="table-responsive">
-            <table class="table table-hover align-middle mb-0">
+            <table class="table table-hover align-middle mb-0 no-datatable">
                 <thead class="bg-light text-secondary small text-uppercase">
                     <tr>
                         <th class="ps-4">Client / Inquiry</th>
