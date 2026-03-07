@@ -164,7 +164,8 @@ try {
         $params = [];
 
         if ($roleSlug !== 'super_admin' && $roleSlug !== 'admin') {
-            $where[] = "i.assigned_to = ?";
+            $where[] = "(i.assigned_to = ? OR i.created_by = ?)";
+            $params[] = $userId;
             $params[] = $userId;
         }
 
