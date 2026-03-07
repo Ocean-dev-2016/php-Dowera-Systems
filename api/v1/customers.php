@@ -434,7 +434,8 @@ try {
         $checkSql = "SELECT id FROM customers WHERE id=?";
         $checkParams = [$id];
         if ($roleSlug !== 'super_admin') {
-            $checkSql .= " AND assigned_to = ?";
+            $checkSql .= " AND (assigned_to = ? OR created_by = ?)";
+            $checkParams[] = $userId;
             $checkParams[] = $userId;
         }
         $checkSt = $pdo->prepare($checkSql);
@@ -447,7 +448,8 @@ try {
         $updateParams = array_merge($params, [$id]);
 
         if ($roleSlug !== 'super_admin') {
-            $sql .= " AND assigned_to = ?";
+            $sql .= " AND (assigned_to = ? OR created_by = ?)";
+            $updateParams[] = $userId;
             $updateParams[] = $userId;
         }
 
@@ -474,7 +476,8 @@ try {
         $sql = "DELETE FROM customers WHERE id=?";
         $params = [$id];
         if ($roleSlug !== 'super_admin') {
-            $sql .= " AND assigned_to = ?";
+            $sql .= " AND (assigned_to = ? OR created_by = ?)";
+            $params[] = $userId;
             $params[] = $userId;
         }
 

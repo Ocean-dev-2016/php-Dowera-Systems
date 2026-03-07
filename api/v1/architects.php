@@ -382,7 +382,8 @@ try {
         $checkSql = "SELECT id FROM architects WHERE id=?";
         $checkParams = [$id];
         if ($roleSlug !== 'super_admin') {
-            $checkSql .= " AND assigned_to = ?";
+            $checkSql .= " AND (assigned_to = ? OR created_by = ?)";
+            $checkParams[] = $userId;
             $checkParams[] = $userId;
         }
         $checkSt = $pdo->prepare($checkSql);
@@ -395,7 +396,8 @@ try {
         $params[] = $id;
 
         if ($roleSlug !== 'super_admin') {
-            $sql .= " AND assigned_to = ?";
+            $sql .= " AND (assigned_to = ? OR created_by = ?)";
+            $params[] = $userId;
             $params[] = $userId;
         }
 
@@ -422,7 +424,8 @@ try {
         $sql = "DELETE FROM architects WHERE id=?";
         $params = [$id];
         if ($roleSlug !== 'super_admin') {
-            $sql .= " AND assigned_to = ?";
+            $sql .= " AND (assigned_to = ? OR created_by = ?)";
+            $params[] = $userId;
             $params[] = $userId;
         }
 
