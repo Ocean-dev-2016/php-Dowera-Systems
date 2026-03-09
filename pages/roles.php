@@ -15,6 +15,7 @@ try {
         ['states','view','View States'],       ['states','add','Add State'],     ['states','edit','Edit State'],     ['states','delete','Delete State'],
         ['cities','view','View Cities'],       ['cities','add','Add City'],      ['cities','edit','Edit City'],      ['cities','delete','Delete City'],
         ['sources','view','View Inquiry Sources'], ['sources','add','Add Inquiry Source'], ['sources','edit','Edit Inquiry Source'], ['sources','delete','Delete Inquiry Source'],
+        ['site_types','view','View Site Types'], ['site_types','add','Add Site Type'], ['site_types','edit','Edit Site Type'], ['site_types','delete','Delete Site Type'],
         ['followups','view','View Follow-ups'], ['followups','add','Add Follow-up'], ['followups','edit','Edit Follow-up'],
         ['attendance','view','View Attendance'], ['attendance','add','Add Attendance'], ['attendance','view_all','View All Attendance'],
         ['visits','view','View Visits'], ['visits','add','Add Visit'], ['visits','edit','Edit Visit'], ['visits','delete','Delete Visit'], ['visits','view_all','View All Visits'],

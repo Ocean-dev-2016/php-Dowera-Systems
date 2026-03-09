@@ -64,6 +64,17 @@ CREATE TABLE IF NOT EXISTS `cities` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 ");
 
+$pdo->exec("
+CREATE TABLE IF NOT EXISTS `site_types` (
+    `id` int(11) NOT NULL AUTO_INCREMENT,
+    `site_type_name` varchar(100) NOT NULL,
+    `description` text DEFAULT NULL,
+    `is_active` tinyint(1) DEFAULT 1,
+    `created_at` timestamp DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+");
+
 // Add basic inquiry fields if missing.
 $basicCols = [
     'basic_customer_name'  => "ALTER TABLE inquiries ADD COLUMN basic_customer_name VARCHAR(150) NULL",
@@ -76,6 +87,7 @@ $basicCols = [
     'basic_state_id'       => "ALTER TABLE inquiries ADD COLUMN basic_state_id INT(11) NULL",
     'basic_city_id'        => "ALTER TABLE inquiries ADD COLUMN basic_city_id INT(11) NULL",
     'basic_pincode'        => "ALTER TABLE inquiries ADD COLUMN basic_pincode VARCHAR(10) NULL",
+    'site_type_id'         => "ALTER TABLE inquiries ADD COLUMN site_type_id INT(11) NULL",
 ];
 foreach ($basicCols as $col => $ddl) {
     try {
@@ -138,6 +150,7 @@ try {
         ['states','view','View States'],       ['states','add','Add State'],     ['states','edit','Edit State'],     ['states','delete','Delete State'],
         ['cities','view','View Cities'],       ['cities','add','Add City'],      ['cities','edit','Edit City'],      ['cities','delete','Delete City'],
         ['sources','view','View Inquiry Sources'], ['sources','add','Add Inquiry Source'], ['sources','edit','Edit Inquiry Source'], ['sources','delete','Delete Inquiry Source'],
+        ['site_types','view','View Site Types'], ['site_types','add','Add Site Type'], ['site_types','edit','Edit Site Type'], ['site_types','delete','Delete Site Type'],
         ['followups','view','View Follow-ups'], ['followups','add','Add Follow-up'], ['followups','edit','Edit Follow-up'],
     ];
     $ins = $pdo->prepare("INSERT IGNORE INTO permissions (module, permission_key, label) VALUES (?,?,?)");
@@ -148,6 +161,7 @@ $dealers   = $pdo->query("SELECT id, dealer_name, contact_person, address, count
 $architects= $pdo->query("SELECT id, architect_name, contact_person, address, country, country_id, state_id, city_id, city, state, pincode FROM architects WHERE is_active=1 ORDER BY architect_name")->fetchAll();
 $customers = $pdo->query("SELECT id, customer_name, contact_person, address, country, country_id, state_id, city_id, city, state, pincode FROM customers WHERE is_active=1 ORDER BY customer_name")->fetchAll();
 $sources   = $pdo->query("SELECT id, source_name FROM inquiry_sources WHERE is_active=1 ORDER BY source_name")->fetchAll();
+$siteTypes = $pdo->query("SELECT id, site_type_name FROM site_types WHERE is_active=1 ORDER BY site_type_name")->fetchAll();
 $users     = $pdo->query("SELECT id, name FROM users WHERE is_active=1 ORDER BY name")->fetchAll();
 $countries = $pdo->query("SELECT id, country_name FROM countries WHERE is_active=1 ORDER BY country_name")->fetchAll();
 
@@ -236,6 +250,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_action'])) {
         $arch_id    = (int)($_POST['architect_id'] ?? 0) ?: null;
         $cust_id    = (int)($_POST['customer_id']  ?? 0) ?: null;
         $source_id  = (int)($_POST['source_id']    ?? 0) ?: null;
+        $site_type_id = (int)($_POST['site_type_id']  ?? 0) ?: null;
         $assigned   = (int)($_POST['assigned_to']  ?? 0) ?: null;
         $status     = $_POST['status']     ?? 'New';
         $priority   = $_POST['priority']   ?? null;
@@ -444,7 +459,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_action'])) {
                     lead_type=?, dealer_id=?, architect_id=?, customer_id=?,
                     basic_customer_name=?, basic_contact_person=?, basic_mobile=?, basic_alt_mobile=?, basic_email=?, basic_address=?,
                     basic_country_id=?, basic_state_id=?, basic_city_id=?, basic_pincode=?,
-                    source_id=?, assigned_to=?, status=?, priority=?,
+                    source_id=?, site_type_id=?, assigned_to=?, status=?, priority=?,
                     {$inquiryBudgetCol}=?, {$inquiryNotesCol}=?, inquiry_date=?
                 WHERE id=?
             ");
@@ -452,7 +467,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_action'])) {
                 $lead_type,$dealer_id,$arch_id,$cust_id,
                 $basic_customer_name,$basic_contact_person,$basic_mobile,$basic_alt_mobile,$basic_email,$basic_address,
                 $basic_country_id,$basic_state_id,$basic_city_id,$basic_pincode,
-                $source_id,$assigned,$status,$priority,
+                $source_id,$site_type_id,$assigned,$status,$priority,
                 $budget,$notes,$inq_date,$id
             ]);
 
@@ -499,7 +514,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_action'])) {
                 inquiry_no, lead_type, dealer_id, architect_id, customer_id,
                 basic_customer_name, basic_contact_person, basic_mobile, basic_alt_mobile, basic_email, basic_address,
                 basic_country_id, basic_state_id, basic_city_id, basic_pincode,
-                source_id, assigned_to, status, priority,
+                source_id, site_type_id, assigned_to, status, priority,
                 {$inquiryBudgetCol}, {$inquiryNotesCol}, inquiry_date, is_active
             ";
             $insertVals = [
@@ -507,7 +522,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_action'])) {
                 $lead_type,$dealer_id,$arch_id,$cust_id,
                 $basic_customer_name,$basic_contact_person,$basic_mobile,$basic_alt_mobile,$basic_email,$basic_address,
                 $basic_country_id,$basic_state_id,$basic_city_id,$basic_pincode,
-                $source_id,$assigned,$status,$priority,
+                $source_id,$site_type_id,$assigned,$status,$priority,
                 $budget,$notes,$inq_date,
             ];
             $placeholders = implode(',', array_fill(0, count($insertVals), '?'));
@@ -783,13 +798,14 @@ $sql = "
         d.dealer_name, d.contact_person AS dealer_contact_person, d.phone AS dealer_phone, d.email AS dealer_email, d.address AS dealer_address,
         a.architect_name, a.contact_person AS architect_contact_person, a.phone AS architect_phone, a.email AS architect_email, a.address AS architect_address,
         c.customer_name, c.contact_person AS customer_contact_person, c.phone AS customer_phone, c.email AS customer_email, c.address AS customer_address,
-        u.name AS assigned_name, u.profile_photo AS assigned_photo, src.source_name
+        u.name AS assigned_name, u.profile_photo AS assigned_photo, src.source_name, st.site_type_name
     FROM inquiries i
     LEFT JOIN dealers        d   ON i.dealer_id   = d.id
     LEFT JOIN architects     a   ON i.architect_id = a.id
     LEFT JOIN customers      c   ON i.customer_id  = c.id
     LEFT JOIN users          u   ON i.assigned_to  = u.id
     LEFT JOIN inquiry_sources src ON i.source_id   = src.id
+    LEFT JOIN site_types     st  ON i.site_type_id = st.id
     WHERE " . implode(' AND ', $where) . "
     ORDER BY i.id DESC
 ";
@@ -1628,6 +1644,9 @@ require_once __DIR__ . '/../includes/header.php';
                     <div class="inq-lead-block">
                         <div class="inq-lead-name"><?= htmlspecialchars($leadContact !== '' ? $leadContact : $leadName) ?></div>
                     <div class="inq-lead-sub"><i class="bi bi-broadcast me-1"></i><?= htmlspecialchars($inq['source_name'] ?? '—') ?></div>
+                    <?php if (!empty($inq['site_type_name'])): ?>
+                    <div class="inq-lead-sub"><i class="bi bi-grid-3x3-gap me-1"></i><?= htmlspecialchars($inq['site_type_name']) ?></div>
+                    <?php endif; ?>
                     <?php if ($leadContact !== '' && $leadContact !== $leadName): ?>
                     <div class="inq-lead-sub"><i class="bi bi-building me-1"></i><?= htmlspecialchars($leadName) ?></div>
                     <?php endif; ?>
@@ -2324,6 +2343,15 @@ require_once __DIR__ . '/../includes/header.php';
                 </select>
             </div>
             <div>
+                <label class="lms-label">Site Type</label>
+                <select class="lms-control" name="site_type_id" id="site_type_id">
+                    <option value="">— Select Site Type —</option>
+                    <?php foreach ($siteTypes as $st): ?>
+                    <option value="<?= $st['id'] ?>"><?= htmlspecialchars($st['site_type_name']) ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <div>
                 <label class="lms-label">Assigned To</label>
                 <select class="lms-control" name="assigned_to">
                     <option value="">— Unassigned —</option>
@@ -2853,6 +2881,7 @@ function openEdit(id) {
             setSelectVal('dealer_id',   d.dealer_id);
             setSelectVal('architect_id',d.architect_id);
             setSelectVal('customer_id', d.customer_id);
+            setSelectVal('site_type_id', d.site_type_id);
             setSelectByName('source_id',  d.source_id);
             setSelectByName('assigned_to',d.assigned_to);
             toggleLeadFields();

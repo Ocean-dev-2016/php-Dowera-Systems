@@ -55,13 +55,14 @@
 
 html {
     scroll-behavior: smooth;
+    font-size: 20px;
 }
 
 body {
     font-family: 'Inter', sans-serif;
     background: var(--bg-body);
     color: var(--text-primary);
-    font-size: 14px;
+    font-size: 18px;
     line-height: 1.6;
     -webkit-font-smoothing: antialiased;
 }
@@ -691,7 +692,7 @@ img {
 
 
 .stat-label {
-    font-size: 0.72rem;
+    font-size: 1rem;
     font-weight: 600;
     letter-spacing: 1px;
     text-transform: uppercase;
@@ -701,14 +702,14 @@ img {
 
 .stat-value {
     font-family: 'Poppins', sans-serif;
-    font-size: 2rem;
+    font-size: 3.5rem;
     font-weight: 700;
     color: var(--text-primary);
     line-height: 1;
 }
 
 .stat-sub {
-    font-size: 0.72rem;
+    font-size: 1rem;
     color: var(--text-muted);
     margin-top: 4px;
 }
@@ -722,13 +723,13 @@ img {
 }
 
 .stat-icon {
-    width: 48px;
-    height: 48px;
+    width: 64px;
+    height: 64px;
     border-radius: var(--radius-sm);
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 1.25rem;
+    font-size: 2rem;
     flex-shrink: 0;
 }
 
