@@ -319,11 +319,11 @@ require_once __DIR__ . '/../includes/header.php';
 .isb-particle:nth-child(4) { left: 75%; animation-delay: 0.8s; }
 
 .isb-icon {
-    width: 38px; height: 38px;
+    width: 48px; height: 48px;
     border-radius: 10px;
     background: rgba(255,255,255,0.2);
     display: flex; align-items: center; justify-content: center;
-    font-size: 1.05rem;
+    font-size: 1.6rem;
     color: #fff;
     margin-bottom: 0.3rem;
     flex-shrink: 0;
@@ -333,14 +333,14 @@ require_once __DIR__ . '/../includes/header.php';
 
 .isb-count {
     font-family: 'Poppins', sans-serif;
-    font-size: 2.1rem;
+    font-size: 3.5rem;
     font-weight: 800;
     color: #fff;
     line-height: 1;
     animation: counterUp 0.6s ease both;
 }
 .isb-label {
-    font-size: 0.65rem;
+    font-size: 1rem;
     font-weight: 700;
     letter-spacing: 1.3px;
     text-transform: uppercase;
@@ -424,8 +424,8 @@ require_once __DIR__ . '/../includes/header.php';
     animation: shimmer 2s linear infinite;
     border: 1px solid rgba(204,0,0,0.2);
     border-radius: 10px;
-    padding: 0.6rem 1rem;
-    font-size: 0.78rem;
+    padding: 0.8rem 1.2rem;
+    font-size: 1.15rem;
     color: var(--text-muted);
     margin-bottom: 1.25rem;
     display: flex;
@@ -545,31 +545,31 @@ require_once __DIR__ . '/../includes/header.php';
 <!-- ── Stats Row 2 (Masters) ────────────────────────────────── -->
 <div class="dash-grid-3">
     <div class="lms-card" style="animation-delay:0.1s;">
-        <div class="lms-card-body" style="display:flex;align-items:center;gap:1rem;">
-            <div class="stat-icon bg-cyan" style="width:48px;height:48px;font-size:1.4rem;transition:transform 0.3s;"><i class="bi bi-shop"></i></div>
+        <div class="lms-card-body" style="display:flex;align-items:center;gap:1.5rem;">
+            <div class="stat-icon bg-cyan" style="width:64px;height:64px;font-size:2.2rem;transition:transform 0.3s;"><i class="bi bi-shop"></i></div>
             <div>
                 <div class="stat-label">Active Dealers</div>
-                <div style="font-family:'Poppins',sans-serif;font-size:1.75rem;font-weight:700;"><?= $totalDealers ?></div>
+                <div style="font-family:'Poppins',sans-serif;font-size:2.8rem;font-weight:700;"><?= $totalDealers ?></div>
             </div>
             <a href="<?= BASE_URL ?>pages/dealers.php" class="btn-lms btn-lms-ghost btn-lms-sm ms-auto">View</a>
         </div>
     </div>
     <div class="lms-card" style="animation-delay:0.17s;">
-        <div class="lms-card-body" style="display:flex;align-items:center;gap:1rem;">
-            <div class="stat-icon bg-purple" style="width:48px;height:48px;font-size:1.4rem;"><i class="bi bi-building"></i></div>
+        <div class="lms-card-body" style="display:flex;align-items:center;gap:1.5rem;">
+            <div class="stat-icon bg-purple" style="width:64px;height:64px;font-size:2.2rem;"><i class="bi bi-building"></i></div>
             <div>
                 <div class="stat-label">Architects</div>
-                <div style="font-family:'Poppins',sans-serif;font-size:1.75rem;font-weight:700;"><?= $totalArchitects ?></div>
+                <div style="font-family:'Poppins',sans-serif;font-size:2.8rem;font-weight:700;"><?= $totalArchitects ?></div>
             </div>
             <a href="<?= BASE_URL ?>pages/architects.php" class="btn-lms btn-lms-ghost btn-lms-sm ms-auto">View</a>
         </div>
     </div>
     <div class="lms-card" style="animation-delay:0.24s;">
-        <div class="lms-card-body" style="display:flex;align-items:center;gap:1rem;">
-            <div class="stat-icon bg-green" style="width:48px;height:48px;font-size:1.4rem;"><i class="bi bi-person-fill"></i></div>
+        <div class="lms-card-body" style="display:flex;align-items:center;gap:1.5rem;">
+            <div class="stat-icon bg-green" style="width:64px;height:64px;font-size:2.2rem;"><i class="bi bi-person-fill"></i></div>
             <div>
                 <div class="stat-label">Customers</div>
-                <div style="font-family:'Poppins',sans-serif;font-size:1.75rem;font-weight:700;"><?= $totalCustomers ?></div>
+                <div style="font-family:'Poppins',sans-serif;font-size:2.8rem;font-weight:700;"><?= $totalCustomers ?></div>
             </div>
             <a href="<?= BASE_URL ?>pages/customers.php" class="btn-lms btn-lms-ghost btn-lms-sm ms-auto">View</a>
         </div>
@@ -582,7 +582,7 @@ require_once __DIR__ . '/../includes/header.php';
     <!-- Recent Inquiries -->
     <div class="lms-card" style="animation-delay:0.15s;">
         <div class="lms-card-header">
-            <div class="lms-card-title"><i class="bi bi-diagram-3-fill text-red"></i> Recent Inquiries</div>
+            <div class="lms-card-title" style="font-size:1.15rem;"><i class="bi bi-diagram-3-fill text-red"></i> Recent Inquiries</div>
             <a href="<?= BASE_URL ?>pages/inquiries.php" class="btn-lms btn-lms-ghost btn-lms-sm">View All</a>
         </div>
         <div style="overflow-x:auto;">
@@ -618,15 +618,15 @@ require_once __DIR__ . '/../includes/header.php';
                     [$sc1,$sc2,$stc] = $statusStylesMap[$inq['status']] ?? ['#6b7280','#374151','#fff'];
                 ?>
                 <tr>
-                    <td><span class="fw-600 text-red" style="font-size:0.78rem;"><?= htmlspecialchars($inq['inquiry_no']) ?></span></td>
+                    <td><span class="fw-600 text-red" style="font-size:1.1rem;"><?= htmlspecialchars($inq['inquiry_no']) ?></span></td>
                     <td>
-                        <div style="font-weight:500;font-size:0.82rem;max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><?= htmlspecialchars($leadName) ?></div>
-                        <div class="fs-xs text-faint"><?= htmlspecialchars($inq['source_name'] ?? '') ?></div>
+                        <div style="font-weight:500;font-size:1.15rem;max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><?= htmlspecialchars($leadName) ?></div>
+                        <div class="text-faint" style="font-size:0.95rem;"><?= htmlspecialchars($inq['source_name'] ?? '') ?></div>
                     </td>
                     <td><span class="lead-type <?= $typeClass ?>"><?= $inq['lead_type'] ?></span></td>
                     <td><?= priorityBadge($inq['priority']) ?></td>
                     <td>
-                        <span style="background:linear-gradient(135deg,<?= $sc1 ?>,<?= $sc2 ?>);color:<?= $stc ?>;padding:3px 10px;border-radius:999px;font-size:0.7rem;font-weight:700;white-space:nowrap;">
+                        <span style="background:linear-gradient(135deg,<?= $sc1 ?>,<?= $sc2 ?>);color:<?= $stc ?>;padding:3px 10px;border-radius:999px;font-size:0.85rem;font-weight:700;white-space:nowrap;">
                             <?= htmlspecialchars($inq['status']) ?>
                         </span>
                     </td>
@@ -720,13 +720,13 @@ require_once __DIR__ . '/../includes/header.php';
                 $cls    = $diff < 0 ? 'fu-overdue' : ($diff === 0 ? 'fu-today' : 'fu-upcoming');
                 $label  = $diff < 0 ? abs($diff).'d overdue' : ($diff === 0 ? 'Today' : 'In '.$diff.'d');
             ?>
-            <div style="padding:0.65rem 0.9rem;background:var(--bg-card-alt);border-radius:8px;border-left:3px solid transparent;font-size:0.82rem;transition:transform 0.2s;" class="<?= $cls ?>"
+            <div style="padding:0.8rem 1.1rem;background:var(--bg-card-alt);border-radius:8px;border-left:3px solid transparent;font-size:1.05rem;transition:transform 0.2s;" class="<?= $cls ?>"
                 onmouseenter="this.style.transform='translateX(4px)'" onmouseleave="this.style.transform=''">
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem;">
                     <span class="fw-600"><?= htmlspecialchars($fu['inquiry_no']) ?></span>
-                    <span class="badge badge-<?= $diff < 0 ? 'danger' : ($diff === 0 ? 'warning' : 'info') ?>"><?= $label ?></span>
+                    <span class="badge badge-<?= $diff < 0 ? 'danger' : ($diff === 0 ? 'warning' : 'info') ?>" style="font-size:0.95rem;"><?= $label ?></span>
                 </div>
-                <div class="text-muted mt-1" style="font-size:0.75rem;">
+                <div class="text-muted mt-1" style="font-size:0.95rem;">
                     <i class="bi bi-telephone me-1"></i><?= htmlspecialchars($fu['followup_type']) ?>
                     <?php if ($fu['done_by_name']): ?> · <?= htmlspecialchars($fu['done_by_name']) ?><?php endif; ?>
                 </div>

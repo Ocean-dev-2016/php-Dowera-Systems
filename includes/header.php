@@ -168,7 +168,7 @@ $activeNav = $activeNav ?? '';
             <?php endif; ?>
         <?php endif; ?>
 
-        <?php if (can('dealers','view') || can('architects','view') || can('customers','view') || can('countries','view') || can('states','view') || can('cities','view') || can('sources','view')): ?>
+        <?php if (can('dealers','view') || can('architects','view') || can('customers','view') || can('countries','view') || can('states','view') || can('cities','view') || can('sources','view') || can('site_types','view')): ?>
         <div class="nav-section-label mt-3">Masters</div>
             <?php if (can('dealers','view')): ?>
             <a href="<?= BASE_URL ?>pages/dealers.php" class="nav-item <?= ($activeNav==='dealers') ? 'active' : '' ?>">
@@ -210,6 +210,12 @@ $activeNav = $activeNav ?? '';
             <a href="<?= BASE_URL ?>pages/inquiry_sources.php" class="nav-item <?= ($activeNav==='sources') ? 'active' : '' ?>">
                 <div class="nav-icon"><i class="bi bi-funnel-fill"></i></div>
                 Inquiry Sources
+            </a>
+            <?php endif; ?>
+            <?php if (can('site_types','view')): ?>
+            <a href="<?= BASE_URL ?>pages/site_types.php" class="nav-item <?= ($activeNav==='site_types') ? 'active' : '' ?>">
+                <div class="nav-icon"><i class="bi bi-grid-3x3-gap-fill"></i></div>
+                Site Types
             </a>
             <?php endif; ?>
             <?php if (can('inquiries','view')): ?>

@@ -43,7 +43,7 @@ $current_page = basename($_SERVER['PHP_SELF']);
         </a>
         <?php endif; ?>
 
-        <?php if (can('dealers','view') || can('architects','view') || can('customers','view') || can('sources','view')): ?>
+        <?php if (can('dealers','view') || can('architects','view') || can('customers','view') || can('sources','view') || can('site_types','view')): ?>
         <div class="text-uppercase text-muted fs-7 fw-bold px-4 mt-3 mb-2"><span>Masters</span></div>
         <?php endif; ?>
 
@@ -68,6 +68,12 @@ $current_page = basename($_SERVER['PHP_SELF']);
         <?php if (can('sources','view')): ?>
         <a href="sources.php" class="nav-link <?php echo in_array($current_page, ['sources.php', 'inquiry_sources.php'], true) ? 'active' : ''; ?>">
             <i class="bi bi-funnel-fill"></i> <span>Inquiry Sources</span>
+        </a>
+        <?php endif; ?>
+
+        <?php if (can('site_types','view')): ?>
+        <a href="site_types.php" class="nav-link <?php echo $current_page == 'site_types.php' ? 'active' : ''; ?>">
+            <i class="bi bi-grid-3x3-gap-fill"></i> <span>Site Types</span>
         </a>
         <?php endif; ?>
 
