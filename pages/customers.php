@@ -474,7 +474,7 @@ include '../includes/header.php';
 
                 <div class="row">
                     <div class="col-md-4 mb-3">
-                        <label class="form-label text-muted small fw-bold">Country</label>
+                        <label class="form-label text-muted small fw-bold d-flex align-items-center justify-content-between">Country <a href="#" class="text-primary small fw-normal ms-1" onclick="openQuickAddLocation('country',null,null,'country_id','state_id','city_id');return false;"><i class="bi bi-plus-circle"></i> Add</a></label>
                         <select name="country_id" id="country_id" class="form-select">
                             <option value="">-- Select Country --</option>
                             <?php foreach ($countries as $ct): ?>
@@ -483,13 +483,13 @@ include '../includes/header.php';
                         </select>
                     </div>
                     <div class="col-md-4 mb-3">
-                        <label class="form-label text-muted small fw-bold">State</label>
+                        <label class="form-label text-muted small fw-bold d-flex align-items-center justify-content-between">State <a href="#" class="text-primary small fw-normal ms-1" id="addStateLinkCust" onclick="openQuickAddLocation('state',null,document.getElementById('country_id').value,'','state_id','city_id');return false;"><i class="bi bi-plus-circle"></i> Add</a></label>
                         <select name="state_id" id="state_id" class="form-select" disabled>
                             <option value="">-- Select State --</option>
                         </select>
                     </div>
                     <div class="col-md-4 mb-3">
-                        <label class="form-label text-muted small fw-bold">City</label>
+                        <label class="form-label text-muted small fw-bold d-flex align-items-center justify-content-between">City <a href="#" class="text-primary small fw-normal ms-1" id="addCityLinkCust" onclick="openQuickAddLocation('city',document.getElementById('state_id').value,document.getElementById('country_id').value,'','','city_id');return false;"><i class="bi bi-plus-circle"></i> Add</a></label>
                         <select name="city_id" id="city_id" class="form-select" disabled>
                             <option value="">-- Select City --</option>
                         </select>
@@ -511,6 +511,26 @@ include '../includes/header.php';
                 <button type="submit" class="btn btn-primary">Save Customer</button>
             </div>
         </form>
+    </div>
+</div>
+
+<!-- Quick-Add Location Mini-Modal -->
+<div class="modal fade" id="quickAddLocationModal" tabindex="-1" style="z-index:1060;">
+    <div class="modal-dialog modal-sm">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h6 class="modal-title fw-bold" id="quickAddLocationTitle">Add Country</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <input type="text" id="quickAddLocationInput" class="form-control" placeholder="Enter name" autofocus>
+                <div id="quickAddLocationError" class="text-danger small mt-1" style="display:none;"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-primary btn-sm" id="quickAddLocationSaveBtn">Save Ahora</button>
+            </div>
+        </div>
     </div>
 </div>
 
@@ -637,6 +657,62 @@ if (countrySel) countrySel.addEventListener('change', function () {
 var stateSel = document.getElementById('state_id');
 if (stateSel) stateSel.addEventListener('change', function () {
     loadCities(this.value);
+});
+
+
+// ── Quick-Add Country / State / City ──────────────────────────────────────
+var _qlApiPath = '<?= BASE_URL ?>pages/api/locations.php';
+var _qlType = '', _qlStateId = null, _qlCountryId = null;
+var _qlCountrySel = null, _qlStateSel = null, _qlCitySel = null;
+
+function openQuickAddLocation(type, stateId, countryId, countrySelId, stateSelId, citySelId) {
+    _qlType      = type;
+    _qlStateId   = stateId   || null;
+    _qlCountryId = countryId || null;
+    _qlCountrySel = countrySelId ? document.getElementById(countrySelId) : null;
+    _qlStateSel   = stateSelId   ? document.getElementById(stateSelId)   : null;
+    _qlCitySel    = citySelId    ? document.getElementById(citySelId)     : null;
+    var titles = { country:'Add New Country', state:'Add New State', city:'Add New City' };
+    var placeholders = { country:'Country name', state:'State name', city:'City name' };
+    document.getElementById('quickAddLocationTitle').innerText = titles[type] || 'Add';
+    var inp = document.getElementById('quickAddLocationInput');
+    inp.value = '';
+    inp.placeholder = placeholders[type] || 'Enter name';
+    document.getElementById('quickAddLocationError').style.display = 'none';
+    new bootstrap.Modal(document.getElementById('quickAddLocationModal')).show();
+    setTimeout(function(){ inp.focus(); }, 400);
+}
+document.getElementById('quickAddLocationSaveBtn').addEventListener('click', function() {
+    var inp  = document.getElementById('quickAddLocationInput');
+    var err  = document.getElementById('quickAddLocationError');
+    var name = inp.value.trim();
+    if (!name) { err.textContent = 'Name cannot be empty.'; err.style.display = ''; return; }
+    var body = new FormData();
+    body.append('action', 'add_' + _qlType);
+    if (_qlType === 'country') body.append('country_name', name);
+    if (_qlType === 'state')   { body.append('state_name', name); body.append('country_id', _qlCountryId || ''); }
+    if (_qlType === 'city')    { body.append('city_name',  name); body.append('state_id',   _qlStateId   || ''); }
+    fetch(_qlApiPath, { method:'POST', body: body })
+        .then(function(r){ return r.json(); })
+        .then(function(d) {
+            if (!d.ok) { err.textContent = d.msg || 'Error saving.'; err.style.display = ''; return; }
+            bootstrap.Modal.getInstance(document.getElementById('quickAddLocationModal')).hide();
+            var newOpt = document.createElement('option');
+            newOpt.value = String(d.id); newOpt.textContent = d.name;
+            if (_qlType === 'country' && _qlCountrySel) {
+                _qlCountrySel.appendChild(newOpt); _qlCountrySel.value = String(d.id);
+                _qlCountrySel.dispatchEvent(new Event('change'));
+            } else if (_qlType === 'state' && _qlStateSel) {
+                _qlStateSel.disabled = false; _qlStateSel.appendChild(newOpt); _qlStateSel.value = String(d.id);
+                _qlStateSel.dispatchEvent(new Event('change'));
+            } else if (_qlType === 'city' && _qlCitySel) {
+                _qlCitySel.disabled = false; _qlCitySel.appendChild(newOpt); _qlCitySel.value = String(d.id);
+            }
+        })
+        .catch(function(){ err.textContent = 'Network error. Please try again.'; err.style.display = ''; });
+});
+document.getElementById('quickAddLocationInput').addEventListener('keydown', function(e){
+    if (e.key === 'Enter') { e.preventDefault(); document.getElementById('quickAddLocationSaveBtn').click(); }
 });
 
 <?php if ($convInq): ?>
