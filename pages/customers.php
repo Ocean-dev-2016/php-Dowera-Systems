@@ -528,7 +528,7 @@ include '../includes/header.php';
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
-                <button type="button" class="btn btn-primary btn-sm" id="quickAddLocationSaveBtn">Save Ahora</button>
+                <button type="button" class="btn btn-primary btn-sm" id="quickAddLocationSaveBtn">Save Location</button>
             </div>
         </div>
     </div>
