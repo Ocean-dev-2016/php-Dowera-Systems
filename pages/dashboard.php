@@ -175,7 +175,7 @@ if (!$isManager) $recentWhere .= " AND i.assigned_to = $userId";
 
 $recentInquiries = $pdo->query("
     SELECT i.*,
-        d.dealer_name, a.architect_name, c.customer_name,
+        d.dealer_name, a.architect_name, a.institute AS architect_institute, c.customer_name,
         u.name AS assigned_name, src.source_name
     FROM inquiries i
     LEFT JOIN dealers   d ON i.dealer_id   = d.id
@@ -323,7 +323,7 @@ require_once __DIR__ . '/../includes/header.php';
     border-radius: 10px;
     background: rgba(255,255,255,0.2);
     display: flex; align-items: center; justify-content: center;
-    font-size: 1.6rem;
+    font-size: 1.25rem;
     color: #fff;
     margin-bottom: 0.3rem;
     flex-shrink: 0;
@@ -333,23 +333,23 @@ require_once __DIR__ . '/../includes/header.php';
 
 .isb-count {
     font-family: 'Poppins', sans-serif;
-    font-size: 3.5rem;
+    font-size: 1.85rem;
     font-weight: 800;
     color: #fff;
     line-height: 1;
     animation: counterUp 0.6s ease both;
 }
 .isb-label {
-    font-size: 1rem;
+    font-size: 0.75rem;
     font-weight: 700;
-    letter-spacing: 1.3px;
+    letter-spacing: 0.8px;
     text-transform: uppercase;
     color: rgba(255,255,255,0.82);
 }
 .isb-wave {
     position: absolute;
     bottom: -10px; right: -8px;
-    font-size: 4.5rem;
+    font-size: 3rem;
     opacity: 0.09;
     color: #fff;
     pointer-events: none;
@@ -424,8 +424,8 @@ require_once __DIR__ . '/../includes/header.php';
     animation: shimmer 2s linear infinite;
     border: 1px solid rgba(204,0,0,0.2);
     border-radius: 10px;
-    padding: 0.8rem 1.2rem;
-    font-size: 1.15rem;
+    padding: 0.6rem 1rem;
+    font-size: 0.85rem;
     color: var(--text-muted);
     margin-bottom: 1.25rem;
     display: flex;
@@ -603,7 +603,7 @@ require_once __DIR__ . '/../includes/header.php';
                     $statusStylesMap[$sm['status_name']] = [$sm['color1'], $sm['color2'], $sm['text_color']];
                 }
                 foreach ($recentInquiries as $inq):
-                    $leadName = match($inq['lead_type']) {
+                    $rawLeadName = match($inq['lead_type']) {
                         'Dealer'    => $inq['dealer_name']    ?? '—',
                         'Architect' => $inq['architect_name'] ?? '—',
                         'Customer'  => $inq['customer_name']  ?? '—',
@@ -618,10 +618,17 @@ require_once __DIR__ . '/../includes/header.php';
                     [$sc1,$sc2,$stc] = $statusStylesMap[$inq['status']] ?? ['#6b7280','#374151','#fff'];
                 ?>
                 <tr>
-                    <td><span class="fw-600 text-red" style="font-size:1.1rem;"><?= htmlspecialchars($inq['inquiry_no']) ?></span></td>
+                    <td><span class="fw-600 text-red" style="font-size:0.85rem;"><?= htmlspecialchars($inq['inquiry_no']) ?></span></td>
                     <td>
-                        <div style="font-weight:500;font-size:1.15rem;max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><?= htmlspecialchars($leadName) ?></div>
-                        <div class="text-faint" style="font-size:0.95rem;"><?= htmlspecialchars($inq['source_name'] ?? '') ?></div>
+                        <div style="font-weight:600;font-size:0.9rem;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                            <?= htmlspecialchars($rawLeadName) ?>
+                            <?php if ($inq['lead_type'] === 'Architect' && !empty($inq['architect_institute'])): ?>
+                                <span class="ms-1 badge bg-info-subtle border border-info-subtle" style="font-size: 0.6rem; font-weight: 600; color: #0891b2; vertical-align: middle;">
+                                    <?= htmlspecialchars($inq['architect_institute']); ?>
+                                </span>
+                            <?php endif; ?>
+                        </div>
+                        <div class="text-faint" style="font-size:0.75rem;"><?= htmlspecialchars($inq['source_name'] ?? '') ?></div>
                     </td>
                     <td><span class="lead-type <?= $typeClass ?>"><?= $inq['lead_type'] ?></span></td>
                     <td><?= priorityBadge($inq['priority']) ?></td>

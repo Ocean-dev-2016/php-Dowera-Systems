@@ -55,15 +55,15 @@
 
 html {
     scroll-behavior: smooth;
-    font-size: 20px;
+    font-size: 16px;
 }
 
 body {
     font-family: 'Inter', sans-serif;
     background: var(--bg-body);
     color: var(--text-primary);
-    font-size: 18px;
-    line-height: 1.6;
+    font-size: 14px;
+    line-height: 1.5;
     -webkit-font-smoothing: antialiased;
 }
 
@@ -181,10 +181,10 @@ img {
     display: flex;
     align-items: center;
     gap: 0.75rem;
-    padding: 0.65rem 0.85rem;
+    padding: 0.6rem 0.85rem;
     border-radius: var(--radius-sm);
     color: var(--text-muted);
-    font-size: 0.875rem;
+    font-size: 0.82rem;
     font-weight: 500;
     cursor: pointer;
     transition: all 0.2s ease;
@@ -556,7 +556,7 @@ img {
 
 .page-title-wrap h2 {
     font-family: 'Poppins', sans-serif;
-    font-size: 1.4rem;
+    font-size: 1.25rem;
     font-weight: 700;
     color: var(--text-primary);
     line-height: 1.3;
@@ -692,9 +692,9 @@ img {
 
 
 .stat-label {
-    font-size: 1.4rem;
-    font-weight: 900;
-    letter-spacing: 1px;
+    font-size: 0.8rem;
+    font-weight: 700;
+    letter-spacing: 0.5px;
     text-transform: uppercase;
     color: var(--text-faint);
     margin-bottom: 0.4rem;
@@ -702,14 +702,14 @@ img {
 
 .stat-value {
     font-family: 'Poppins', sans-serif;
-    font-size: 3.5rem;
+    font-size: 1.85rem;
     font-weight: 700;
     color: var(--text-primary);
     line-height: 1;
 }
 
 .stat-sub {
-    font-size: 1rem;
+    font-size: 0.8rem;
     color: var(--text-muted);
     margin-top: 4px;
 }
@@ -788,9 +788,9 @@ img {
 .lms-table thead th {
     padding: 0.75rem 1rem;
     text-align: left;
-    font-size: 1.1rem;
-    font-weight: 900;
-    letter-spacing: 1px;
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.5px;
     text-transform: uppercase;
     color: var(--text-faint);
     white-space: nowrap;
