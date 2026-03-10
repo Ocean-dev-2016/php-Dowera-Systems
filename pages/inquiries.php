@@ -2036,7 +2036,7 @@ require_once __DIR__ . '/../includes/header.php';
                         <input class="lms-control" type="text" name="basic_customer_name" id="basic_customer_name" placeholder="Customer Name" style="text-transform: uppercase;" oninput="this.value = this.value.toUpperCase()" required>
                     </div>
                     <div>
-                        <label class="lms-label">Contact Person Name</label>
+                        <label class="lms-label">Contact Person name</label>
                         <input class="lms-control" type="text" name="basic_contact_person" id="basic_contact_person" placeholder="Contact Person Name" style="text-transform: uppercase;" oninput="this.value = this.value.toUpperCase()">
                     </div>
                 </div>
