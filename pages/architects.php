@@ -249,7 +249,14 @@ include '../includes/header.php';
                     <?php foreach ($architects as $a): ?>
                     <tr>
                         <td class="ps-4">
-                            <div class="fw-semibold text-dark"><?= htmlspecialchars($a['architect_name']); ?></div>
+                            <div class="fw-semibold text-dark">
+                                <?= htmlspecialchars($a['architect_name']); ?>
+                                <?php if (!empty($a['institute'])): ?>
+                                    <span class="ms-1 badge bg-info-subtle border border-info-subtle" style="font-size: 0.7rem; font-weight: 600; color: #0891b2;">
+                                        <?= htmlspecialchars($a['institute']); ?>
+                                    </span>
+                                <?php endif; ?>
+                            </div>
                             <div class="small text-muted">
                                 <?= htmlspecialchars($a['architect_code'] ?: '-'); ?>
                                 <?php if (!empty($a['firm_name'])): ?> · <?= htmlspecialchars($a['firm_name']); ?><?php endif; ?>
