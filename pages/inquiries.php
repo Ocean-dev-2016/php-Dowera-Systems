@@ -1581,7 +1581,7 @@ require_once __DIR__ . '/../includes/header.php';
                         </div>
                     </th>
                     <th>#</th>
-                    <th>Inquiry No</th>
+                    <th>Inquiry Number</th>
                     <th>Lead / Source</th>
                     <th>Type</th>
                     <th>Assigned</th>
