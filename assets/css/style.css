@@ -1901,3 +1901,58 @@ body,
 .lms-toast {
     transition: background-color 0.25s ease, border-color 0.25s ease, color 0.25s ease, box-shadow 0.25s ease;
 }
+
+/* ================================================================
+   QUICK-ADD LOCATION MODAL VISIBILITY
+   ================================================================ */
+#quickAddLocationModal .modal-content,
+#quickAddLocationModal .inq-modal {
+    box-shadow: 0 1rem 3rem rgba(0, 0, 0, 0.4) !important;
+    border: 1px solid rgba(204, 0, 0, 0.35) !important;
+    border-radius: var(--radius-md) !important;
+}
+
+#quickAddLocationModal .modal-header,
+#quickAddLocationModal .inq-modal-header {
+    background: rgba(204, 0, 0, 0.04);
+    border-bottom: 1px solid rgba(0, 0, 0, 0.08) !important;
+    padding: 1rem !important;
+}
+
+#quickAddLocationModal .modal-title,
+#quickAddLocationModal .inq-modal-title {
+    color: var(--red-primary) !important;
+    font-size: 1rem !important;
+    font-weight: 700 !important;
+}
+
+#quickAddLocationModal .modal-body,
+#quickAddLocationModal .inq-modal-body {
+    padding: 1.25rem !important;
+}
+
+#quickAddLocationModal .lms-control,
+#quickAddLocationModal .form-control {
+    border: 1px solid rgba(0, 0, 0, 0.15) !important;
+    background: #fff !important;
+    color: #333 !important;
+}
+
+/* Light theme overrides */
+[data-theme="light"] #quickAddLocationModal .modal-content,
+[data-theme="light"] #quickAddLocationModal .inq-modal {
+    background: #ffffff;
+    border-color: rgba(204, 0, 0, 0.2) !important;
+}
+
+[data-theme="dark"] #quickAddLocationModal .modal-content,
+[data-theme="dark"] #quickAddLocationModal .inq-modal {
+    background: #1e1e1e;
+}
+
+[data-theme="dark"] #quickAddLocationModal .lms-control,
+[data-theme="dark"] #quickAddLocationModal .form-control {
+    background: #252525 !important;
+    color: #fff !important;
+    border-color: rgba(255, 255, 255, 0.1) !important;
+}

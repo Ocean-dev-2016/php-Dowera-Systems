@@ -38,8 +38,55 @@ try {
         exit;
     }
 
+    // ── POST: Add new Country / State / City ────────────────────────────────
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        $postAction = $_POST['action'] ?? '';
+
+        if ($postAction === 'add_country') {
+            requirePermission('countries', 'add');
+            $name = trim((string)($_POST['country_name'] ?? ''));
+            if ($name === '') { echo json_encode(['ok' => false, 'msg' => 'Country name is required']); exit; }
+            $stmt = $pdo->prepare("INSERT IGNORE INTO countries (country_name, is_active, created_by) VALUES (?, 1, ?)");
+            $stmt->execute([$name, (int)($_SESSION['user_id'] ?? 0)]);
+            $stmt2 = $pdo->prepare("SELECT id FROM countries WHERE country_name=?");
+            $stmt2->execute([$name]);
+            $id = (int)$stmt2->fetchColumn();
+            echo json_encode(['ok' => true, 'id' => $id, 'name' => $name]);
+            exit;
+        }
+
+        if ($postAction === 'add_state') {
+            requirePermission('states', 'add');
+            $name      = trim((string)($_POST['state_name'] ?? ''));
+            $countryId = (int)($_POST['country_id'] ?? 0);
+            if ($name === '')     { echo json_encode(['ok' => false, 'msg' => 'State name is required']); exit; }
+            if ($countryId <= 0) { echo json_encode(['ok' => false, 'msg' => 'Country is required for adding a state']); exit; }
+            $stmt = $pdo->prepare("INSERT IGNORE INTO states (country_id, state_name, is_active, created_by) VALUES (?, ?, 1, ?)");
+            $stmt->execute([$countryId, $name, (int)($_SESSION['user_id'] ?? 0)]);
+            $stmt2 = $pdo->prepare("SELECT id FROM states WHERE country_id=? AND state_name=?");
+            $stmt2->execute([$countryId, $name]);
+            $id = (int)$stmt2->fetchColumn();
+            echo json_encode(['ok' => true, 'id' => $id, 'name' => $name]);
+            exit;
+        }
+
+        if ($postAction === 'add_city') {
+            requirePermission('cities', 'add');
+            $name    = trim((string)($_POST['city_name'] ?? ''));
+            $stateId = (int)($_POST['state_id'] ?? 0);
+            if ($name === '')   { echo json_encode(['ok' => false, 'msg' => 'City name is required']); exit; }
+            if ($stateId <= 0) { echo json_encode(['ok' => false, 'msg' => 'State is required for adding a city']); exit; }
+            $stmt = $pdo->prepare("INSERT IGNORE INTO cities (state_id, city_name, is_active, created_by) VALUES (?, ?, 1, ?)");
+            $stmt->execute([$stateId, $name, (int)($_SESSION['user_id'] ?? 0)]);
+            $stmt2 = $pdo->prepare("SELECT id FROM cities WHERE state_id=? AND city_name=?");
+            $stmt2->execute([$stateId, $name]);
+            $id = (int)$stmt2->fetchColumn();
+            echo json_encode(['ok' => true, 'id' => $id, 'name' => $name]);
+            exit;
+        }
+    }
+
     echo json_encode(['ok' => false, 'rows' => [], 'msg' => 'Unknown action']);
 } catch (Throwable $e) {
-    echo json_encode(['ok' => false, 'rows' => [], 'msg' => 'Request failed']);
+    echo json_encode(['ok' => false, 'rows' => [], 'msg' => 'Request failed: ' . $e->getMessage()]);
 }
-

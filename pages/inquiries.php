@@ -2064,7 +2064,7 @@ require_once __DIR__ . '/../includes/header.php';
                 </div>
                 <div class="form-grid-2" style="margin-top:0.75rem;">
                     <div>
-                        <label class="lms-label">Country</label>
+                        <label class="lms-label d-flex align-items-center justify-content-between">Country <a href="#" class="text-primary small fw-normal ms-1" onclick="openQuickAddLocation('country',null,null,'basic_country_id','basic_state_id','basic_city_id');return false;"><i class="bi bi-plus-circle"></i> Add</a></label>
                         <select class="lms-control" name="basic_country_id" id="basic_country_id">
                             <option value="">— Select Country —</option>
                             <?php foreach ($countries as $ct): ?>
@@ -2073,7 +2073,7 @@ require_once __DIR__ . '/../includes/header.php';
                         </select>
                     </div>
                     <div>
-                        <label class="lms-label">State</label>
+                        <label class="lms-label d-flex align-items-center justify-content-between">State <a href="#" class="text-primary small fw-normal ms-1" onclick="openQuickAddLocation('state',null,document.getElementById('basic_country_id').value,'','basic_state_id','basic_city_id');return false;"><i class="bi bi-plus-circle"></i> Add</a></label>
                         <select class="lms-control" name="basic_state_id" id="basic_state_id" disabled>
                             <option value="">— Select State —</option>
                         </select>
@@ -2081,7 +2081,7 @@ require_once __DIR__ . '/../includes/header.php';
                 </div>
                 <div class="form-grid-2" style="margin-top:0.75rem;">
                     <div style="grid-column:1 / -1;">
-                        <label class="lms-label">City</label>
+                        <label class="lms-label d-flex align-items-center justify-content-between">City <a href="#" class="text-primary small fw-normal ms-1" onclick="openQuickAddLocation('city',document.getElementById('basic_state_id').value,document.getElementById('basic_country_id').value,'','','basic_city_id');return false;"><i class="bi bi-plus-circle"></i> Add</a></label>
                         <select class="lms-control" name="basic_city_id" id="basic_city_id" disabled>
                             <option value="">— Select City —</option>
                         </select>
@@ -2130,8 +2130,9 @@ require_once __DIR__ . '/../includes/header.php';
                             <label class="lms-label">Email</label>
                             <input class="lms-control" type="email" name="dealer_email_new" id="dealer_email_new" placeholder="Email">
                         </div>
+                    <div class="form-grid-2" style="margin-top:0.75rem;">
                         <div>
-                            <label class="lms-label">Country</label>
+                            <label class="lms-label d-flex align-items-center justify-content-between">Country <a href="#" class="text-primary small fw-normal ms-1" onclick="openQuickAddLocation('country',null,null,'dealer_country_id_new','dealer_state_id_new','dealer_city_id_new');return false;"><i class="bi bi-plus-circle"></i> Add</a></label>
                             <select class="lms-control" name="dealer_country_id_new" id="dealer_country_id_new">
                                 <option value="">— Select Country —</option>
                                 <?php foreach ($countries as $ct): ?>
@@ -2142,13 +2143,13 @@ require_once __DIR__ . '/../includes/header.php';
                     </div>
                     <div class="form-grid-2" style="margin-top:0.75rem;">
                         <div>
-                            <label class="lms-label">State</label>
+                            <label class="lms-label d-flex align-items-center justify-content-between">State <a href="#" class="text-primary small fw-normal ms-1" onclick="openQuickAddLocation('state',null,document.getElementById('dealer_country_id_new').value,'','dealer_state_id_new','dealer_city_id_new');return false;"><i class="bi bi-plus-circle"></i> Add</a></label>
                             <select class="lms-control" name="dealer_state_id_new" id="dealer_state_id_new" disabled>
                                 <option value="">— Select State —</option>
                             </select>
                         </div>
                         <div>
-                            <label class="lms-label">City</label>
+                            <label class="lms-label d-flex align-items-center justify-content-between">City <a href="#" class="text-primary small fw-normal ms-1" onclick="openQuickAddLocation('city',document.getElementById('dealer_state_id_new').value,document.getElementById('dealer_country_id_new').value,'','','dealer_city_id_new');return false;"><i class="bi bi-plus-circle"></i> Add</a></label>
                             <select class="lms-control" name="dealer_city_id_new" id="dealer_city_id_new" disabled>
                                 <option value="">— Select City —</option>
                             </select>
@@ -2204,8 +2205,9 @@ require_once __DIR__ . '/../includes/header.php';
                         </div>
                     </div>
                     <div class="form-grid-2" style="margin-top:0.75rem;">
+                    <div class="form-grid-2" style="margin-top:0.75rem;">
                         <div>
-                            <label class="lms-label">Country</label>
+                            <label class="lms-label d-flex align-items-center justify-content-between">Country <a href="#" class="text-primary small fw-normal ms-1" onclick="openQuickAddLocation('country',null,null,'architect_country_id_new','architect_state_id_new','architect_city_id_new');return false;"><i class="bi bi-plus-circle"></i> Add</a></label>
                             <select class="lms-control" name="architect_country_id_new" id="architect_country_id_new">
                                 <option value="">— Select Country —</option>
                                 <?php foreach ($countries as $ct): ?>
@@ -2214,14 +2216,14 @@ require_once __DIR__ . '/../includes/header.php';
                             </select>
                         </div>
                         <div>
-                            <label class="lms-label">State</label>
+                            <label class="lms-label d-flex align-items-center justify-content-between">State <a href="#" class="text-primary small fw-normal ms-1" onclick="openQuickAddLocation('state',null,document.getElementById('architect_country_id_new').value,'','architect_state_id_new','architect_city_id_new');return false;"><i class="bi bi-plus-circle"></i> Add</a></label>
                             <select class="lms-control" name="architect_state_id_new" id="architect_state_id_new" disabled>
                                 <option value="">— Select State —</option>
                             </select>
                         </div>
                     </div>
                     <div style="margin-top:0.75rem;">
-                        <label class="lms-label">City</label>
+                        <label class="lms-label d-flex align-items-center justify-content-between">City <a href="#" class="text-primary small fw-normal ms-1" onclick="openQuickAddLocation('city',document.getElementById('architect_state_id_new').value,document.getElementById('architect_country_id_new').value,'','','architect_city_id_new');return false;"><i class="bi bi-plus-circle"></i> Add</a></label>
                         <select class="lms-control" name="architect_city_id_new" id="architect_city_id_new" disabled>
                             <option value="">— Select City —</option>
                         </select>
@@ -2276,8 +2278,9 @@ require_once __DIR__ . '/../includes/header.php';
                         </div>
                     </div>
                     <div class="form-grid-2" style="margin-top:0.75rem;">
+                    <div class="form-grid-2" style="margin-top:0.75rem;">
                         <div>
-                            <label class="lms-label">Country</label>
+                            <label class="lms-label d-flex align-items-center justify-content-between">Country <a href="#" class="text-primary small fw-normal ms-1" onclick="openQuickAddLocation('country',null,null,'customer_country_id_new','customer_state_id_new','customer_city_id_new');return false;"><i class="bi bi-plus-circle"></i> Add</a></label>
                             <select class="lms-control" name="customer_country_id_new" id="customer_country_id_new">
                                 <option value="">— Select Country —</option>
                                 <?php foreach ($countries as $ct): ?>
@@ -2286,14 +2289,14 @@ require_once __DIR__ . '/../includes/header.php';
                             </select>
                         </div>
                         <div>
-                            <label class="lms-label">State</label>
+                            <label class="lms-label d-flex align-items-center justify-content-between">State <a href="#" class="text-primary small fw-normal ms-1" onclick="openQuickAddLocation('state',null,document.getElementById('customer_country_id_new').value,'','customer_state_id_new','customer_city_id_new');return false;"><i class="bi bi-plus-circle"></i> Add</a></label>
                             <select class="lms-control" name="customer_state_id_new" id="customer_state_id_new" disabled>
                                 <option value="">— Select State —</option>
                             </select>
                         </div>
                     </div>
                     <div style="margin-top:0.75rem;">
-                        <label class="lms-label">City</label>
+                        <label class="lms-label d-flex align-items-center justify-content-between">City <a href="#" class="text-primary small fw-normal ms-1" onclick="openQuickAddLocation('city',document.getElementById('customer_state_id_new').value,document.getElementById('customer_country_id_new').value,'','','customer_city_id_new');return false;"><i class="bi bi-plus-circle"></i> Add</a></label>
                         <select class="lms-control" name="customer_city_id_new" id="customer_city_id_new" disabled>
                             <option value="">— Select City —</option>
                         </select>
@@ -2483,6 +2486,26 @@ require_once __DIR__ . '/../includes/header.php';
         </button>
     </div>
   </div>
+</div>
+
+<!-- Quick-Add Location Mini-Modal -->
+<div class="inq-modal-overlay" id="quickAddLocationModal" style="z-index: 2000;">
+    <div class="inq-modal" style="max-width: 350px;">
+        <div class="inq-modal-top-bar"></div>
+        <div class="inq-modal-header">
+            <div class="inq-modal-title fw-bold" id="quickAddLocationTitle">Add</div>
+            <button type="button" class="inq-modal-close" onclick="closeQuickAddModal()"><i class="bi bi-x-lg"></i></button>
+        </div>
+        <div class="inq-modal-body">
+            <label class="lms-label">Name</label>
+            <input type="text" id="quickAddLocationInput" class="lms-control" placeholder="Enter name">
+            <div id="quickAddLocationError" class="text-danger small mt-1" style="display:none; font-size: 0.75rem;"></div>
+        </div>
+        <div class="inq-modal-footer">
+            <button type="button" class="btn-lms btn-lms-ghost btn-lms-sm" onclick="closeQuickAddModal()">Cancel</button>
+            <button type="button" class="btn-lms btn-lms-primary btn-lms-sm" id="quickAddLocationSaveBtn">Save Location</button>
+        </div>
+    </div>
 </div>
 
 <script>
@@ -3352,6 +3375,102 @@ function showToast(msg, type='ok') {
     wrap.appendChild(t);
     setTimeout(() => { t.style.opacity='0'; t.style.transition='opacity 0.4s'; setTimeout(()=>t.remove(),400); }, 3000);
 }
+
+// ── Quick-Add Location JS ──────────────────────────────────────
+const qlModal = document.getElementById('quickAddLocationModal');
+let qlType = '', qlStateId = null, qlCountryId = null;
+let qlCountrySel = null, qlStateSel = null, qlCitySel = null;
+
+function openQuickAddLocation(type, stateId, countryId, countrySelId, stateSelId, citySelId) {
+    qlType = type;
+    qlStateId = stateId || null;
+    qlCountryId = countryId || null;
+    qlCountrySel = countrySelId ? document.getElementById(countrySelId) : null;
+    qlStateSel = stateSelId ? document.getElementById(stateSelId) : null;
+    qlCitySel = citySelId ? document.getElementById(citySelId) : null;
+
+    const titles = { country: 'Add New Country', state: 'Add New State', city: 'Add New City' };
+    document.getElementById('quickAddLocationTitle').innerText = titles[type] || 'Add';
+    
+    const inp = document.getElementById('quickAddLocationInput');
+    inp.value = '';
+    inp.placeholder = type === 'country' ? 'Country name' : type === 'state' ? 'State name' : 'City name';
+    document.getElementById('quickAddLocationError').style.display = 'none';
+    
+    qlModal.classList.add('open');
+    setTimeout(() => inp.focus(), 200);
+}
+
+function closeQuickAddModal() {
+    qlModal.classList.remove('open');
+}
+
+document.getElementById('quickAddLocationSaveBtn').addEventListener('click', function() {
+    const inp = document.getElementById('quickAddLocationInput');
+    const err = document.getElementById('quickAddLocationError');
+    const name = inp.value.trim();
+    
+    if (!name) {
+        err.textContent = 'Name is required';
+        err.style.display = 'block';
+        return;
+    }
+
+    const body = new FormData();
+    body.append('action', 'add_' + qlType);
+    if (qlType === 'country') body.append('country_name', name);
+    if (qlType === 'state') {
+        if (!qlCountryId) { err.textContent = 'Select Country first'; err.style.display='block'; return; }
+        body.append('state_name', name);
+        body.append('country_id', qlCountryId);
+    }
+    if (qlType === 'city') {
+        if (!qlStateId) { err.textContent = 'Select State first'; err.style.display='block'; return; }
+        body.append('city_name', name);
+        body.append('state_id', qlStateId);
+    }
+
+    fetch('api/locations.php', { method: 'POST', body: body })
+        .then(r => r.json())
+        .then(d => {
+            if (!d.ok) {
+                err.textContent = d.msg || 'Save failed';
+                err.style.display = 'block';
+                return;
+            }
+            closeQuickAddModal();
+            const opt = document.createElement('option');
+            opt.value = String(d.id);
+            opt.textContent = name;
+            
+            if (qlType === 'country' && qlCountrySel) {
+                qlCountrySel.appendChild(opt);
+                qlCountrySel.value = String(d.id);
+                qlCountrySel.dispatchEvent(new Event('change'));
+            } else if (qlType === 'state' && qlStateSel) {
+                qlStateSel.disabled = false;
+                qlStateSel.appendChild(opt);
+                qlStateSel.value = String(d.id);
+                qlStateSel.dispatchEvent(new Event('change'));
+            } else if (qlType === 'city' && qlCitySel) {
+                qlCitySel.disabled = false;
+                qlCitySel.appendChild(opt);
+                qlCitySel.value = String(d.id);
+            }
+            showToast(`${qlType.charAt(0).toUpperCase() + qlType.slice(1)} added successfully`, 'ok');
+        })
+        .catch(e => {
+            err.textContent = 'Network error';
+            err.style.display = 'block';
+        });
+});
+
+document.getElementById('quickAddLocationInput').addEventListener('keydown', e => {
+    if (e.key === 'Enter') {
+        e.preventDefault();
+        document.getElementById('quickAddLocationSaveBtn').click();
+    }
+});
 </script>
 
 <?php require_once __DIR__ . '/../includes/footer.php'; ?>
