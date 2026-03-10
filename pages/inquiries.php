@@ -2033,11 +2033,11 @@ require_once __DIR__ . '/../includes/header.php';
                 <div class="form-grid-2">
                     <div>
                         <label class="lms-label">Customer Name <span class="required">*</span></label>
-                        <input class="lms-control" type="text" name="basic_customer_name" id="basic_customer_name" placeholder="Customer Name" required>
+                        <input class="lms-control" type="text" name="basic_customer_name" id="basic_customer_name" placeholder="Customer Name" style="text-transform: uppercase;" oninput="this.value = this.value.toUpperCase()" required>
                     </div>
                     <div>
                         <label class="lms-label">Contact Person Name</label>
-                        <input class="lms-control" type="text" name="basic_contact_person" id="basic_contact_person" placeholder="Contact Person Name">
+                        <input class="lms-control" type="text" name="basic_contact_person" id="basic_contact_person" placeholder="Contact Person Name" style="text-transform: uppercase;" oninput="this.value = this.value.toUpperCase()">
                     </div>
                 </div>
                 <div class="form-grid-2" style="margin-top:0.75rem;">
@@ -2118,11 +2118,11 @@ require_once __DIR__ . '/../includes/header.php';
                 </div>
                 <div class="lead-mode lead-mode-new" id="dealerNewWrap" style="display:none;">
                     <label class="lms-label">Dealer Name <span class="required">*</span></label>
-                    <input class="lms-control" type="text" name="dealer_name_new" id="dealer_name_new" placeholder="Dealer Name" required>
+                    <input class="lms-control" type="text" name="dealer_name_new" id="dealer_name_new" placeholder="Dealer Name" style="text-transform: uppercase;" oninput="this.value = this.value.toUpperCase()" required>
                     <div class="form-grid-2" style="margin-top:0.75rem;">
                         <div>
                             <label class="lms-label">Contact Person Name</label>
-                            <input class="lms-control" type="text" name="dealer_contact_person_new" id="dealer_contact_person_new" placeholder="Contact Person Name">
+                            <input class="lms-control" type="text" name="dealer_contact_person_new" id="dealer_contact_person_new" placeholder="Contact Person Name" style="text-transform: uppercase;" oninput="this.value = this.value.toUpperCase()">
                         </div>
                         <div>
                             <label class="lms-label">Phone</label>
@@ -2186,7 +2186,7 @@ require_once __DIR__ . '/../includes/header.php';
                 </div>
                 <div class="lead-mode lead-mode-new" id="architectNewWrap" style="display:none;">
                     <label class="lms-label">Architect Name <span class="required">*</span></label>
-                    <input class="lms-control" type="text" name="architect_name_new" id="architect_name_new" placeholder="Architect Name" required>
+                    <input class="lms-control" type="text" name="architect_name_new" id="architect_name_new" placeholder="Architect Name" style="text-transform: uppercase;" oninput="this.value = this.value.toUpperCase()" required>
                     <div class="form-grid-2" style="margin-top:0.75rem;">
                         <div>
                             <label class="lms-label">Firm Name</label>
@@ -2194,7 +2194,7 @@ require_once __DIR__ . '/../includes/header.php';
                         </div>
                         <div>
                             <label class="lms-label">Contact Person Name</label>
-                            <input class="lms-control" type="text" name="architect_contact_person_new" id="architect_contact_person_new" placeholder="Contact Person Name">
+                            <input class="lms-control" type="text" name="architect_contact_person_new" id="architect_contact_person_new" placeholder="Contact Person Name" style="text-transform: uppercase;" oninput="this.value = this.value.toUpperCase()">
                         </div>
                     </div>
                     <div class="form-grid-2" style="margin-top:0.75rem;">
@@ -2258,11 +2258,11 @@ require_once __DIR__ . '/../includes/header.php';
                 </div>
                 <div class="lead-mode lead-mode-new" id="customerNewWrap" style="display:none;">
                     <label class="lms-label">Customer Name <span class="required">*</span></label>
-                    <input class="lms-control" type="text" name="customer_name_new" id="customer_name_new" placeholder="Customer Name" required>
+                    <input class="lms-control" type="text" name="customer_name_new" id="customer_name_new" placeholder="Customer Name" style="text-transform: uppercase;" oninput="this.value = this.value.toUpperCase()" required>
                     <div class="form-grid-2" style="margin-top:0.75rem;">
                         <div>
                             <label class="lms-label">Contact Person Name</label>
-                            <input class="lms-control" type="text" name="customer_contact_person_new" id="customer_contact_person_new" placeholder="Contact Person Name">
+                            <input class="lms-control" type="text" name="customer_contact_person_new" id="customer_contact_person_new" placeholder="Contact Person Name" style="text-transform: uppercase;" oninput="this.value = this.value.toUpperCase()">
                         </div>
                         <div>
                             <label class="lms-label">Phone</label>
@@ -2308,7 +2308,7 @@ require_once __DIR__ . '/../includes/header.php';
 
             <div class="lead-contact-row" id="leadContactRow" style="display:none;">
                 <label class="lms-label">Contact Person</label>
-                <input class="lms-control" type="text" id="lead_contact_person" name="lead_contact_person" placeholder="Contact Person">
+                <input class="lms-control" type="text" id="lead_contact_person" name="lead_contact_person" placeholder="Contact Person" style="text-transform: uppercase;" oninput="this.value = this.value.toUpperCase()">
             </div>
         </div>
 
