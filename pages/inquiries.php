@@ -1264,21 +1264,25 @@ require_once __DIR__ . '/../includes/header.php';
     border: 1px solid var(--border);
     border-radius: var(--radius-lg);
     width: 100%; max-width: 750px;
+    max-height: 92vh;
     box-shadow: 0 30px 70px rgba(0,0,0,0.6);
     transform: translateY(30px) scale(0.97);
     transition: transform 0.25s ease;
     position: relative;
-    overflow: hidden;
+    display: flex;
+    flex-direction: column;
 }
 .inq-modal-overlay.open .inq-modal { transform: translateY(0) scale(1); }
 .inq-modal-top-bar {
     height: 3px;
     background: linear-gradient(90deg, #CC0000, #FF3333, #CC0000);
+    flex-shrink: 0;
 }
 .inq-modal-header {
     display: flex; align-items: center; justify-content: space-between;
     padding: 1.25rem 1.5rem;
     border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
 }
 .inq-modal-title { font-family:'Poppins',sans-serif; font-size:1.05rem; font-weight:700; color:var(--text-primary); display:flex;align-items:center;gap:0.5rem; }
 .inq-modal-close {
@@ -1288,8 +1292,8 @@ require_once __DIR__ . '/../includes/header.php';
     cursor:pointer;transition:all 0.2s;font-size:1.1rem;
 }
 .inq-modal-close:hover { background:rgba(204,0,0,0.15);border-color:#CC0000;color:#CC0000; }
-.inq-modal-body { padding: 1.5rem; }
-.inq-modal-footer { padding: 1rem 1.5rem; border-top:1px solid var(--border); display:flex;justify-content:flex-end;gap:0.75rem; }
+.inq-modal-body { padding: 1.5rem; overflow-y: auto; flex: 1; }
+.inq-modal-footer { padding: 1rem 1.5rem; border-top:1px solid var(--border); display:flex;justify-content:flex-end;gap:0.75rem; flex-shrink: 0; }
 
 /* Form sections */
 .form-section-title {
@@ -2130,7 +2134,6 @@ require_once __DIR__ . '/../includes/header.php';
                             <label class="lms-label">Email</label>
                             <input class="lms-control" type="email" name="dealer_email_new" id="dealer_email_new" placeholder="Email">
                         </div>
-                    <div class="form-grid-2" style="margin-top:0.75rem;">
                         <div>
                             <label class="lms-label d-flex align-items-center justify-content-between">Country <a href="#" class="text-primary small fw-normal ms-1" onclick="openQuickAddLocation('country',null,null,'dealer_country_id_new','dealer_state_id_new','dealer_city_id_new');return false;"><i class="bi bi-plus-circle"></i> Add</a></label>
                             <select class="lms-control" name="dealer_country_id_new" id="dealer_country_id_new">
@@ -2205,7 +2208,6 @@ require_once __DIR__ . '/../includes/header.php';
                         </div>
                     </div>
                     <div class="form-grid-2" style="margin-top:0.75rem;">
-                    <div class="form-grid-2" style="margin-top:0.75rem;">
                         <div>
                             <label class="lms-label d-flex align-items-center justify-content-between">Country <a href="#" class="text-primary small fw-normal ms-1" onclick="openQuickAddLocation('country',null,null,'architect_country_id_new','architect_state_id_new','architect_city_id_new');return false;"><i class="bi bi-plus-circle"></i> Add</a></label>
                             <select class="lms-control" name="architect_country_id_new" id="architect_country_id_new">
@@ -2277,7 +2279,6 @@ require_once __DIR__ . '/../includes/header.php';
                             <input class="lms-control" type="text" name="customer_reference_new" id="customer_reference_new" placeholder="Reference Name (optional)">
                         </div>
                     </div>
-                    <div class="form-grid-2" style="margin-top:0.75rem;">
                     <div class="form-grid-2" style="margin-top:0.75rem;">
                         <div>
                             <label class="lms-label d-flex align-items-center justify-content-between">Country <a href="#" class="text-primary small fw-normal ms-1" onclick="openQuickAddLocation('country',null,null,'customer_country_id_new','customer_state_id_new','customer_city_id_new');return false;"><i class="bi bi-plus-circle"></i> Add</a></label>
