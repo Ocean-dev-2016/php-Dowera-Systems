@@ -51,6 +51,7 @@ foreach ([
     'country_id' => "ALTER TABLE architects ADD COLUMN country_id INT(11) NULL",
     'state_id'   => "ALTER TABLE architects ADD COLUMN state_id INT(11) NULL",
     'city_id'    => "ALTER TABLE architects ADD COLUMN city_id INT(11) NULL",
+    'institute'  => "ALTER TABLE architects ADD COLUMN institute VARCHAR(255) NULL",
 ] as $col => $ddl) {
     try { $pdo->query("SELECT $col FROM architects LIMIT 1"); }
     catch (Throwable $e) { try { $pdo->exec($ddl); } catch (Throwable $e2) {} }
@@ -97,15 +98,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             $architectCodeRaw = trim((string)($_POST['architect_code'] ?? ''));
             $stmt = $pdo->prepare("
                 INSERT INTO architects
-                    (architect_code, architect_name, firm_name, contact_person, phone, alternate_phone, email, address,
+                    (architect_code, architect_name, institute, firm_name, contact_person, phone, alternate_phone, email, address,
                      country, country_id, state_id, city_id, city, state, pincode,
                      assigned_to, remarks, is_active, created_by)
                 VALUES
-                    (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ");
+            $instituteValues = isset($_POST['institute']) ? implode(',', $_POST['institute']) : '';
             $stmt->execute([
                 $architectCodeRaw === '' ? null : sanitize($architectCodeRaw),
                 sanitize($_POST['architect_name'] ?? ''),
+                sanitize($instituteValues),
                 sanitize($_POST['firm_name'] ?? ''),
                 sanitize($_POST['contact_person'] ?? ''),
                 sanitize($_POST['phone'] ?? ''),
@@ -142,6 +145,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                 UPDATE architects SET
                     architect_code=?,
                     architect_name=?,
+                    institute=?,
                     firm_name=?,
                     contact_person=?,
                     phone=?,
@@ -160,9 +164,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                     is_active=?
                 WHERE id=?
             ");
+            $instituteValues = isset($_POST['institute']) ? implode(',', $_POST['institute']) : '';
             $stmt->execute([
                 $architectCodeRaw === '' ? null : sanitize($architectCodeRaw),
                 sanitize($_POST['architect_name'] ?? ''),
+                sanitize($instituteValues),
                 sanitize($_POST['firm_name'] ?? ''),
                 sanitize($_POST['contact_person'] ?? ''),
                 sanitize($_POST['phone'] ?? ''),
@@ -328,16 +334,36 @@ include '../includes/header.php';
                         <input type="text" name="architect_name" id="architect_name" class="form-control" required>
                     </div>
                     <div class="col-md-6 mb-3">
-                        <label class="form-label text-muted small fw-bold">Firm Name</label>
-                        <input type="text" name="firm_name" id="firm_name" class="form-control">
+                        <label class="form-label text-muted small fw-bold">Institute</label>
+                        <div class="d-flex gap-3 mt-2">
+                             <div class="form-check">
+                                 <input class="form-check-input inst-check" type="checkbox" name="institute[]" id="inst_iiid" value="IIID">
+                                 <label class="form-check-label" for="inst_iiid">IIID</label>
+                             </div>
+                             <div class="form-check">
+                                 <input class="form-check-input inst-check" type="checkbox" name="institute[]" id="inst_iia" value="IIA">
+                                 <label class="form-check-label" for="inst_iia">IIA</label>
+                             </div>
+                             <div class="form-check">
+                                 <input class="form-check-input inst-check" type="checkbox" name="institute[]" id="inst_other" value="Other">
+                                 <label class="form-check-label" for="inst_other">Other</label>
+                             </div>
+                        </div>
                     </div>
                 </div>
 
                 <div class="row">
                     <div class="col-md-6 mb-3">
+                        <label class="form-label text-muted small fw-bold">Firm Name</label>
+                        <input type="text" name="firm_name" id="firm_name" class="form-control">
+                    </div>
+                    <div class="col-md-6 mb-3">
                         <label class="form-label text-muted small fw-bold">Contact Person</label>
                         <input type="text" name="contact_person" id="contact_person" class="form-control">
                     </div>
+                </div>
+
+                <div class="row">
                     <div class="col-md-6 mb-3">
                         <label class="form-label text-muted small fw-bold">Assigned To</label>
                         <select name="assigned_to" id="assigned_to" class="form-select">
@@ -347,20 +373,20 @@ include '../includes/header.php';
                             <?php endforeach; ?>
                         </select>
                     </div>
+                    <div class="col-md-6 mb-3">
+                        <label class="form-label text-muted small fw-bold">Email</label>
+                        <input type="email" name="email" id="email" class="form-control">
+                    </div>
                 </div>
 
                 <div class="row">
-                    <div class="col-md-4 mb-3">
+                    <div class="col-md-6 mb-3">
                         <label class="form-label text-muted small fw-bold">Phone <span class="text-danger">*</span></label>
                         <input type="text" name="phone" id="phone" class="form-control" required>
                     </div>
-                    <div class="col-md-4 mb-3">
+                    <div class="col-md-6 mb-3">
                         <label class="form-label text-muted small fw-bold">Alternate Phone</label>
                         <input type="text" name="alternate_phone" id="alternate_phone" class="form-control">
-                    </div>
-                    <div class="col-md-4 mb-3">
-                        <label class="form-label text-muted small fw-bold">Email</label>
-                        <input type="email" name="email" id="email" class="form-control">
                     </div>
                 </div>
 
@@ -431,6 +457,7 @@ function resetArchitectForm() {
     if (city)  { city.innerHTML  = '<option value=\"\">-- Select City --</option>'; city.disabled = true; }
     document.getElementById('assigned_to').value = CURRENT_USER_ID;
     document.getElementById('architect_is_active').checked = true;
+    document.querySelectorAll('.inst-check').forEach(function(ck){ ck.checked = false; });
     if (document.getElementById('converted_from_inq_id')) {
         document.getElementById('converted_from_inq_id').value = '';
     }
@@ -453,6 +480,16 @@ function editArchitect(a) {
     document.getElementById('assigned_to').value = (a.assigned_to === null || typeof a.assigned_to === 'undefined') ? '' : String(a.assigned_to);
     document.getElementById('remarks').value = a.remarks || '';
     document.getElementById('architect_is_active').checked = String(a.is_active) === '1';
+
+    // Handle Institute checkboxes
+    document.querySelectorAll('.inst-check').forEach(function(ck){ ck.checked = false; });
+    if (a.institute) {
+        var values = a.institute.split(',');
+        values.forEach(function(val){
+            var ck = document.querySelector('.inst-check[value=\"' + val.trim() + '\"]');
+            if (ck) ck.checked = true;
+        });
+    }
 
     var country = document.getElementById('country_id');
     var state   = document.getElementById('state_id');

@@ -75,6 +75,7 @@ function architectsRow(array $r): array {
         'state' => (string)($r['state'] ?? ''),
         'city' => (string)($r['city'] ?? ''),
         'pincode' => (string)($r['pincode'] ?? ''),
+        'institute' => (string)($r['institute'] ?? ''),
         'assigned_to' => $assignedTo > 0 ? $assignedTo : null,
         'assigned_to_name' => (string)($r['assigned_to_name'] ?? ''),
         'remarks' => (string)($r['remarks'] ?? ''),
@@ -208,16 +209,20 @@ try {
 
         $stmt = $pdo->prepare("
             INSERT INTO architects
-                (architect_code, architect_name, firm_name, contact_person, phone, alternate_phone, email, address,
+                (architect_code, architect_name, institute, firm_name, contact_person, phone, alternate_phone, email, address,
                  country, country_id, state_id, city_id, city, state, pincode,
                  assigned_to, remarks, is_active, created_by)
             VALUES
-                (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ");
+        $instituteRaw = $in['institute'] ?? '';
+        $instituteVal = is_array($instituteRaw) ? implode(',', $instituteRaw) : (string)$instituteRaw;
+
         try {
             $stmt->execute([
                 $architectCodeRaw === '' ? null : sanitize($architectCodeRaw),
                 $architectName,
+                sanitize($instituteVal),
                 sanitize((string)($in['firm_name'] ?? '')),
                 sanitize((string)($in['contact_person'] ?? '')),
                 sanitize((string)$phoneRaw),
@@ -274,6 +279,12 @@ try {
             if ($architectName === '') apiJson(400, 'Architect name is required', new stdClass(), 400);
             $set[] = "architect_name=?";
             $params[] = $architectName;
+        }
+        if (array_key_exists('institute', $in)) {
+            $instituteRaw = $in['institute'] ?? '';
+            $instituteVal = is_array($instituteRaw) ? implode(',', $instituteRaw) : (string)$instituteRaw;
+            $set[] = "institute=?";
+            $params[] = sanitize($instituteVal);
         }
         if (array_key_exists('firm_name', $in)) {
             $set[] = "firm_name=?";

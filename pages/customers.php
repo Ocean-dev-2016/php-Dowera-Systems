@@ -407,8 +407,8 @@ include '../includes/header.php';
 
                 <div class="row">
                     <div class="col-md-4 mb-3">
-                        <label class="form-label text-muted small fw-bold">Customer Code</label>
-                        <input type="text" name="customer_code" id="customer_code" class="form-control" placeholder="Optional">
+                        <label class="form-label text-muted small fw-bold">Customer Code <span class="text-danger">*</span></label>
+                        <input type="text" name="customer_code" id="customer_code" class="form-control" required>
                     </div>
                     <div class="col-md-4 mb-3">
                         <label class="form-label text-muted small fw-bold">GST No</label>
