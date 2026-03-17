@@ -290,12 +290,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
     redirect('pages/customers.php');
 }
 
-$roleSlug = $_SESSION['role_slug'] ?? ($_SESSION['role'] ?? null);
-if ($roleSlug === 'super_admin') {
+$roleSlug = $_SESSION['role_slug'] ?? ($_SESSION['role'] ?? '');
+$isManager = ($roleSlug === 'super_admin' || $roleSlug === 'admin');
+$userId = (int)$_SESSION['user_id'];
+
+if ($isManager) {
     $customers = $pdo->query("SELECT * FROM customers ORDER BY id DESC")->fetchAll();
 } else {
     $stmt = $pdo->prepare("SELECT * FROM customers WHERE assigned_to = ? ORDER BY id DESC");
-    $stmt->execute([(int)$_SESSION['user_id']]);
+    $stmt->execute([$userId]);
     $customers = $stmt->fetchAll();
 }
 $users = [];

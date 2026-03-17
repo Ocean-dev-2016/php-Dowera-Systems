@@ -9,11 +9,21 @@ $activeNav = 'tracking';
 
 $today = date('Y-m-d');
 $dateFilter = $_GET['date'] ?? $today;
-$userIdFilter = isset($_GET['user_id']) ? (int)$_GET['user_id'] : $_SESSION['user_id'];
+$roleSlug = $_SESSION['role_slug'] ?? ($_SESSION['role'] ?? '');
+$isManager = ($roleSlug === 'super_admin' || $roleSlug === 'admin');
+$userId    = (int)$_SESSION['user_id'];
+$dealerId  = $_SESSION['dealer_id'] ?? null;
 
-// If not admin, can only see own tracking
-if (!can('visits', 'view_all') && !can('reports', 'view')) {
-    $userIdFilter = $_SESSION['user_id'];
+// If not manager or dealer, can only see own tracking
+if (!$isManager && !($roleSlug === 'dealer' && $dealerId)) {
+    $userIdFilter = $userId;
+} else if ($roleSlug === 'dealer' && $dealerId) {
+    // If dealer, ensure they choice is one of their own or their staff
+    $stmtCh = $pdo->prepare("SELECT COUNT(*) FROM users WHERE id = ? AND (id = ? OR dealer_id = ?)");
+    $stmtCh->execute([$userIdFilter, $userId, (int)$dealerId]);
+    if ((int)$stmtCh->fetchColumn() === 0) {
+        $userIdFilter = $userId;
+    }
 }
 
 // Fetch user info for the map marker
@@ -164,11 +174,20 @@ include '../includes/header.php';
     </div>
     <div class="col-md-4">
         <form class="d-flex gap-2 justify-content-md-end">
-            <?php if (can('visits', 'view_all')): ?>
+            <?php if ($isManager || ($roleSlug === 'dealer' && $dealerId)): ?>
             <select name="user_id" class="form-select form-select-sm" onchange="this.form.submit()">
                 <?php 
-                $staff = $pdo->query("SELECT id, name FROM users WHERE is_active=1 ORDER BY name ASC")->fetchAll();
-                foreach($staff as $s): ?>
+                $staffSql = "SELECT id, name FROM users WHERE is_active=1";
+                $staffParams = [];
+                if ($roleSlug === 'dealer' && $dealerId) {
+                    $staffSql .= " AND (id = ? OR dealer_id = ?)";
+                    $staffParams = [$userId, (int)$dealerId];
+                }
+                $staffSql .= " ORDER BY name";
+                $staffStmt = $pdo->prepare($staffSql);
+                $staffStmt->execute($staffParams);
+                $staffList = $staffStmt->fetchAll();
+                foreach($staffList as $s): ?>
                     <option value="<?= $s['id'] ?>" <?= ($userIdFilter == $s['id']) ? 'selected' : '' ?>><?= htmlspecialchars($s['name']) ?></option>
                 <?php endforeach; ?>
             </select>

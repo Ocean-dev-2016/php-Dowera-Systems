@@ -32,6 +32,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $_SESSION['role_slug'] = $user['role_slug'];
         $_SESSION['role_name'] = $user['role_name'];
         $_SESSION['role_id']   = $user['role_id'];
+        $_SESSION['dealer_id'] = $user['dealer_id'] ?? null;
 
         // Cache permissions to reduce DB hits per request
         loadUserPermissions($pdo, $user['id']);

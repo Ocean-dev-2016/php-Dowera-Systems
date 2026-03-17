@@ -28,9 +28,18 @@ $sql = "
 ";
 $params = [$fromDate, $toDate];
 
-if (!can('visits', 'view_all')) {
+$roleSlug = $_SESSION['role_slug'] ?? ($_SESSION['role'] ?? '');
+$isManager = ($roleSlug === 'super_admin' || $roleSlug === 'admin');
+$userId    = (int)$_SESSION['user_id'];
+$dealerId  = $_SESSION['dealer_id'] ?? null;
+
+if ($roleSlug === 'dealer' && $dealerId) {
+    $sql .= " AND (v.created_by = ? OR u.dealer_id = ?)";
+    $params[] = $userId;
+    $params[] = (int)$dealerId;
+} elseif (!$isManager) {
     $sql .= " AND v.created_by = ?";
-    $params[] = $_SESSION['user_id'];
+    $params[] = $userId;
 } elseif ($userIdFilter) {
     $sql .= " AND v.created_by = ?";
     $params[] = $userIdFilter;
@@ -68,7 +77,16 @@ include '../includes/header.php';
             <select name="user_id" class="form-select form-select-sm" style="min-width: 140px;">
                 <option value="">All Staff</option>
                 <?php 
-                $staffList = $pdo->query("SELECT id, name FROM users WHERE is_active=1 ORDER BY name")->fetchAll();
+                $staffSql = "SELECT id, name FROM users WHERE is_active=1";
+                $staffParams = [];
+                if ($roleSlug === 'dealer' && $dealerId) {
+                    $staffSql .= " AND (id = ? OR dealer_id = ?)";
+                    $staffParams = [$userId, (int)$dealerId];
+                }
+                $staffSql .= " ORDER BY name";
+                $staffStmt = $pdo->prepare($staffSql);
+                $staffStmt->execute($staffParams);
+                $staffList = $staffStmt->fetchAll();
                 foreach($staffList as $s): ?>
                     <option value="<?= $s['id'] ?>" <?= ($userIdFilter == $s['id']) ? 'selected' : '' ?>><?= htmlspecialchars($s['name']) ?></option>
                 <?php endforeach; ?>

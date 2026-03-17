@@ -70,8 +70,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['action'])) {
             }
 
             if ($isEdit) {
-                $sql = "UPDATE users SET name=?, username=?, email=?, phone=?, role_id=?, is_active=?, disable_auto_logout=?, profile_photo=?, punch_in_time=?, punch_out_time=?";
-                $params = [$name, $username, $email, $phone, $roleId, $isActive, $disableAutoLogout, $profilePhoto, $_POST['punch_in_time'] ?: null, $_POST['punch_out_time'] ?: null];
+                $sql = "UPDATE users SET name=?, username=?, email=?, phone=?, role_id=?, dealer_id=?, is_active=?, disable_auto_logout=?, profile_photo=?, punch_in_time=?, punch_out_time=?";
+                $params = [$name, $username, $email, $phone, $roleId, (int)$_POST['dealer_id'] ?: null, $isActive, $disableAutoLogout, $profilePhoto, $_POST['punch_in_time'] ?: null, $_POST['punch_out_time'] ?: null];
                 if (trim($password) !== '') {
                     $sql .= ", password=?";
                     $params[] = password_hash($password, PASSWORD_DEFAULT);
@@ -82,8 +82,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['action'])) {
                 $stmt->execute($params);
                 setFlash('success', 'User updated successfully!');
             } else {
-                $stmt = $pdo->prepare("INSERT INTO users (name, username, email, phone, password, role_id, is_active, disable_auto_logout, profile_photo, punch_in_time, punch_out_time) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)");
-                $stmt->execute([$name, $username, $email, $phone, password_hash($password, PASSWORD_DEFAULT), $roleId, $disableAutoLogout, $profilePhoto, $_POST['punch_in_time'] ?: '09:00:00', $_POST['punch_out_time'] ?: '18:00:00']);
+                $stmt = $pdo->prepare("INSERT INTO users (name, username, email, phone, password, role_id, dealer_id, is_active, disable_auto_logout, profile_photo, punch_in_time, punch_out_time) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)");
+                $stmt->execute([$name, $username, $email, $phone, password_hash($password, PASSWORD_DEFAULT), $roleId, (int)$_POST['dealer_id'] ?: null, $isActive, $disableAutoLogout, $profilePhoto, $_POST['punch_in_time'] ?: '09:00:00', $_POST['punch_out_time'] ?: '18:00:00']);
                 setFlash('success', 'User added successfully!');
             }
         } elseif ($_POST['action'] == 'delete') {
@@ -103,14 +103,39 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['action'])) {
     redirect('pages/users.php');
 }
 
-$users = $pdo->query("
-    SELECT u.*, r.role_name, r.role_slug
-    FROM users u
-    JOIN roles r ON u.role_id = r.id
-    ORDER BY u.id DESC
-")->fetchAll();
+$roleSlug = $_SESSION['role_slug'] ?? ($_SESSION['role'] ?? '');
+$isManager = ($roleSlug === 'super_admin' || $roleSlug === 'admin');
+$userId    = (int)$_SESSION['user_id'];
+$dealerId  = $_SESSION['dealer_id'] ?? null;
 
-$roles = $pdo->query("SELECT id, role_name FROM roles WHERE is_active = 1 ORDER BY role_name")->fetchAll();
+$usersSql = "SELECT u.*, r.role_name, r.role_slug FROM users u JOIN roles r ON u.role_id = r.id";
+$usersParams = [];
+
+if ($roleSlug === 'dealer' && $dealerId) {
+    $usersSql .= " WHERE u.id = ? OR u.dealer_id = ?";
+    $usersParams = [$userId, (int)$dealerId];
+} elseif (!$isManager) {
+    $usersSql .= " WHERE u.id = ?";
+    $usersParams = [$userId];
+}
+$usersSql .= " ORDER BY u.id DESC";
+$uStmt = $pdo->prepare($usersSql);
+$uStmt->execute($usersParams);
+$users = $uStmt->fetchAll();
+
+$rolesSql = "SELECT id, role_name, role_slug FROM roles WHERE is_active = 1";
+if (!$isManager) {
+    $rolesSql .= " AND role_slug NOT IN ('super_admin', 'admin')";
+}
+$rolesSql .= " ORDER BY role_name";
+$roles = $pdo->query($rolesSql)->fetchAll();
+
+$dealerListSql = "SELECT id, dealer_name FROM dealers WHERE is_active = 1";
+if ($roleSlug === 'dealer' && $dealerId) {
+    $dealerListSql .= " AND id = " . (int)$dealerId;
+}
+$dealerListSql .= " ORDER BY dealer_name";
+$allDealers = $pdo->query($dealerListSql)->fetchAll();
 
 include '../includes/header.php';
 ?>
@@ -178,6 +203,7 @@ include '../includes/header.php';
                                     data-email="<?= htmlspecialchars($u['email'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"
                                     data-phone="<?= htmlspecialchars($u['phone'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"
                                     data-role-id="<?= (int)$u['role_id']; ?>"
+                                    data-dealer-id="<?= (int)($u['dealer_id'] ?? 0); ?>"
                                     data-is-active="<?= (int)$u['is_active']; ?>"
                                     data-disable-auto-logout="<?= (int)($u['disable_auto_logout'] ?? 0); ?>"
                                     data-photo="<?= htmlspecialchars($u['profile_photo'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"
@@ -246,9 +272,18 @@ include '../includes/header.php';
                 </div>
                 <div class="mb-3">
                     <label class="form-label fw-bold">Role</label>
-                    <select name="role_id" class="form-select" required>
+                    <select name="role_id" class="form-select user-role-select" required>
                         <?php foreach ($roles as $r): ?>
-                            <option value="<?= $r['id']; ?>"><?= htmlspecialchars($r['role_name']); ?></option>
+                            <option value="<?= $r['id']; ?>" data-slug="<?= $r['role_slug']; ?>"><?= htmlspecialchars($r['role_name']); ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div class="mb-3 dealer-select-wrap" style="display:none;">
+                    <label class="form-label fw-bold">Link to Dealer</label>
+                    <select name="dealer_id" class="form-select">
+                        <option value="">-- Select Dealer --</option>
+                        <?php foreach ($allDealers as $d): ?>
+                            <option value="<?= $d['id']; ?>"><?= htmlspecialchars($d['dealer_name']); ?></option>
                         <?php endforeach; ?>
                     </select>
                 </div>
@@ -317,9 +352,18 @@ include '../includes/header.php';
                 </div>
                 <div class="mb-3">
                     <label class="form-label fw-bold">Role</label>
-                    <select name="role_id" id="editRoleId" class="form-select" required>
+                    <select name="role_id" id="editRoleId" class="form-select user-role-select" required>
                         <?php foreach ($roles as $r): ?>
-                            <option value="<?= $r['id']; ?>"><?= htmlspecialchars($r['role_name']); ?></option>
+                            <option value="<?= $r['id']; ?>" data-slug="<?= $r['role_slug']; ?>"><?= htmlspecialchars($r['role_name']); ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div class="mb-3 dealer-select-wrap" style="display:none;">
+                    <label class="form-label fw-bold">Link to Dealer</label>
+                    <select name="dealer_id" id="editDealerId" class="form-select">
+                        <option value="">-- Select Dealer --</option>
+                        <?php foreach ($allDealers as $d): ?>
+                            <option value="<?= $d['id']; ?>"><?= htmlspecialchars($d['dealer_name']); ?></option>
                         <?php endforeach; ?>
                     </select>
                 </div>
@@ -365,10 +409,17 @@ document.addEventListener('DOMContentLoaded', function () {
         document.getElementById('editEmail').value = button.getAttribute('data-email') || '';
         document.getElementById('editPhone').value = button.getAttribute('data-phone') || '';
         document.getElementById('editRoleId').value = button.getAttribute('data-role-id') || '';
+        document.getElementById('editDealerId').value = button.getAttribute('data-dealer-id') || '';
         document.getElementById('editIsActive').checked = (button.getAttribute('data-is-active') === '1');
         document.getElementById('editDisableAutoLogout').checked = (button.getAttribute('data-disable-auto-logout') === '1');
         document.getElementById('editPunchIn').value = button.getAttribute('data-punch-in') || '09:00:00';
         document.getElementById('editPunchOut').value = button.getAttribute('data-punch-out') || '18:00:00';
+
+        // Trigger role change visibility
+        const roleSel = document.getElementById('editRoleId');
+        const slug = roleSel.options[roleSel.selectedIndex].getAttribute('data-slug');
+        const dWrap = editModal.querySelector('.dealer-select-wrap');
+        if (dWrap) dWrap.style.display = (slug === 'dealer') ? 'block' : 'none';
 
         const photo = button.getAttribute('data-photo');
         const preview = document.getElementById('editPhotoPreview');
@@ -381,6 +432,14 @@ document.addEventListener('DOMContentLoaded', function () {
         // Clear any previously typed password
         const pwd = editModal.querySelector('input[name="password"]');
         if (pwd) pwd.value = '';
+    });
+
+    document.querySelectorAll('.user-role-select').forEach(sel => {
+        sel.addEventListener('change', function() {
+            const slug = this.options[this.selectedIndex].getAttribute('data-slug');
+            const wrap = this.closest('.modal-body').querySelector('.dealer-select-wrap');
+            if (wrap) wrap.style.display = (slug === 'dealer') ? 'block' : 'none';
+        });
     });
 });
 </script>

@@ -360,15 +360,23 @@ $activeNav = $activeNav ?? '';
                     <a href="<?= BASE_URL ?>pages/profile.php" class="sd-item">
                         <i class="bi bi-person-circle"></i> My Profile
                     </a>
+                    <?php if (can('users','view')): ?>
                     <a href="<?= BASE_URL ?>pages/users.php" class="sd-item">
-        <i class="bi bi-people-fill"></i> User Management
-    </a>
-    <a href="<?= BASE_URL ?>pages/roles.php" class="sd-item">
-        <i class="bi bi-shield-lock-fill"></i> Roles & Permissions
-    </a>
-    <a href="<?= BASE_URL ?>pages/inquiry_sources.php" class="sd-item">
-        <i class="bi bi-funnel-fill"></i> Inquiry Sources
-    </a>
+                        <i class="bi bi-people-fill"></i> User Management
+                    </a>
+                    <?php endif; ?>
+
+                    <?php if (can('roles','view')): ?>
+                    <a href="<?= BASE_URL ?>pages/roles.php" class="sd-item">
+                        <i class="bi bi-shield-lock-fill"></i> Roles & Permissions
+                    </a>
+                    <?php endif; ?>
+
+                    <?php if (can('sources','view')): ?>
+                    <a href="<?= BASE_URL ?>pages/inquiry_sources.php" class="sd-item">
+                        <i class="bi bi-funnel-fill"></i> Inquiry Sources
+                    </a>
+                    <?php endif; ?>
     <?php if (can('followups','edit')): ?>
     <a href="<?= BASE_URL ?>pages/followup_statuses.php" class="sd-item">
         <i class="bi bi-telephone-forward-fill"></i> Follow-up Statuses
