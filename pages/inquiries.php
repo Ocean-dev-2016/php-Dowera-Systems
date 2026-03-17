@@ -88,6 +88,7 @@ $basicCols = [
     'basic_city_id'        => "ALTER TABLE inquiries ADD COLUMN basic_city_id INT(11) NULL",
     'basic_pincode'        => "ALTER TABLE inquiries ADD COLUMN basic_pincode VARCHAR(10) NULL",
     'site_type_id'         => "ALTER TABLE inquiries ADD COLUMN site_type_id INT(11) NULL",
+    'lost_reason'          => "ALTER TABLE inquiries ADD COLUMN lost_reason TEXT NULL",
 ];
 foreach ($basicCols as $col => $ddl) {
     try {
@@ -247,11 +248,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_action'])) {
             exit;
         }
         $dealer_id  = (int)($_POST['dealer_id']   ?? 0) ?: null;
+
+        // If dealer is logged in, auto-set dealer_id and restrict lead_type
+        $roleSlug = $_SESSION['role_slug'] ?? ($_SESSION['role'] ?? '');
+        if ($roleSlug === 'dealer' && isset($_SESSION['dealer_id'])) {
+            $dealer_id = (int)$_SESSION['dealer_id'];
+        }
+
         $arch_id    = (int)($_POST['architect_id'] ?? 0) ?: null;
         $cust_id    = (int)($_POST['customer_id']  ?? 0) ?: null;
         $source_id  = (int)($_POST['source_id']    ?? 0) ?: null;
         $site_type_id = (int)($_POST['site_type_id']  ?? 0) ?: null;
         $assigned   = (int)($_POST['assigned_to']  ?? 0) ?: null;
+
+        if ($roleSlug === 'dealer') {
+             $assigned = $currentUserId; // Dealers always assigned to themselves
+        }
         $status     = $_POST['status']     ?? 'New';
         $priority   = $_POST['priority']   ?? null;
         $budget     = $_POST['budget'] ?? null;
@@ -285,9 +297,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_action'])) {
                 echo json_encode(['ok'=>false,'msg'=>'Mobile Number is required']);
                 exit;
             }
-            $dealer_id = null;
-            $arch_id = null;
-            $cust_id = null;
+            // Logic removed: don't nullify IDs, allow linking.
         } else {
             // Keep a per-inquiry contact snapshot for selected leads as well,
             // so contact person can be edited without changing master records.
@@ -306,7 +316,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_action'])) {
         }
 
         // Optional: create lead master on-the-fly when not selecting an existing one.
-        if ($lead_type === 'Dealer' && !$dealer_id) {
+        if (($lead_type === 'Dealer' || $lead_type === 'Other') && !$dealer_id) {
             $name = trim((string)($_POST['dealer_name_new'] ?? ''));
             if ($name === '') {
                 echo json_encode(['ok'=>false,'msg'=>'Dealer Name is required']);
@@ -344,7 +354,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_action'])) {
             ]);
             $dealer_id = (int)$pdo->lastInsertId();
         }
-        if ($lead_type === 'Architect' && !$arch_id) {
+        if (($lead_type === 'Architect' || $lead_type === 'Other') && !$arch_id) {
             $name = trim((string)($_POST['architect_name_new'] ?? ''));
             if ($name === '') {
                 echo json_encode(['ok'=>false,'msg'=>'Architect Name is required']);
@@ -461,7 +471,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_action'])) {
                     lead_type=?, dealer_id=?, architect_id=?, customer_id=?,
                     basic_customer_name=?, basic_contact_person=?, basic_mobile=?, basic_alt_mobile=?, basic_email=?, basic_address=?,
                     basic_country_id=?, basic_state_id=?, basic_city_id=?, basic_pincode=?,
-                    source_id=?, site_type_id=?, assigned_to=?, status=?, priority=?,
+                    source_id=?, site_type_id=?, assigned_to=?, status=?, lost_reason=?, priority=?,
                     {$inquiryBudgetCol}=?, {$inquiryNotesCol}=?, inquiry_date=?
                 WHERE id=?
             ");
@@ -469,7 +479,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_action'])) {
                 $lead_type,$dealer_id,$arch_id,$cust_id,
                 $basic_customer_name,$basic_contact_person,$basic_mobile,$basic_alt_mobile,$basic_email,$basic_address,
                 $basic_country_id,$basic_state_id,$basic_city_id,$basic_pincode,
-                $source_id,$site_type_id,$assigned,$status,$priority,
+                $source_id,$site_type_id,$assigned,$status,$_POST['lost_reason'] ?? null,$priority,
                 $budget,$notes,$inq_date,$id
             ]);
 
@@ -516,7 +526,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_action'])) {
                 inquiry_no, lead_type, dealer_id, architect_id, customer_id,
                 basic_customer_name, basic_contact_person, basic_mobile, basic_alt_mobile, basic_email, basic_address,
                 basic_country_id, basic_state_id, basic_city_id, basic_pincode,
-                source_id, site_type_id, assigned_to, status, priority,
+                source_id, site_type_id, assigned_to, status, lost_reason, priority,
                 {$inquiryBudgetCol}, {$inquiryNotesCol}, inquiry_date, is_active
             ";
             $insertVals = [
@@ -524,7 +534,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_action'])) {
                 $lead_type,$dealer_id,$arch_id,$cust_id,
                 $basic_customer_name,$basic_contact_person,$basic_mobile,$basic_alt_mobile,$basic_email,$basic_address,
                 $basic_country_id,$basic_state_id,$basic_city_id,$basic_pincode,
-                $source_id,$site_type_id,$assigned,$status,$priority,
+                $source_id,$site_type_id,$assigned,$status,$_POST['lost_reason'] ?? null,$priority,
                 $budget,$notes,$inq_date,
             ];
             $placeholders = implode(',', array_fill(0, count($insertVals), '?'));
@@ -636,7 +646,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_action'])) {
         requirePermission('inquiries', 'edit');
         $id     = (int)($_POST['id'] ?? 0);
         $status = $_POST['status'] ?? '';
-        $pdo->prepare("UPDATE inquiries SET status=? WHERE id=?")->execute([$status,$id]);
+        $reason = $_POST['lost_reason'] ?? null;
+        $pdo->prepare("UPDATE inquiries SET status=?, lost_reason=? WHERE id=?")->execute([$status,$reason,$id]);
         echo json_encode(['ok'=>true]);
         exit;
     }
@@ -769,12 +780,16 @@ $viewQueryJoin  = ($viewMode !== 'grid') ? ('&view=' . urlencode($viewMode)) : '
 $where = ["i.is_active = 1"];
 $params = [];
 
-// User-wise filter: regular users see only their inquiries. Managers see all.
-$roleSlug = $_SESSION['role_slug'] ?? ($_SESSION['role'] ?? null);
-if ($roleSlug !== 'super_admin' && $roleSlug !== 'admin') {
+// User-wise filter
+$roleSlug = $_SESSION['role_slug'] ?? ($_SESSION['role'] ?? '');
+if ($roleSlug === 'dealer' && isset($_SESSION['dealer_id'])) {
+    $where[] = "i.dealer_id = ?";
+    $params[] = (int)$_SESSION['dealer_id'];
+} elseif ($roleSlug !== 'super_admin' && $roleSlug !== 'admin') {
     $where[] = "i.assigned_to = ?";
     $params[] = (int)$_SESSION['user_id'];
 }
+
 if ($filterStatus) { $where[] = "i.status = ?"; $params[] = $filterStatus; }
 if ($filterType)   { $where[] = "i.lead_type = ?"; $params[] = $filterType; }
 if ($search)       {
@@ -818,7 +833,10 @@ $inquiries = $stmt->fetchAll();
 // ── Status counts for filter tabs ─────────────────────────────
 $scWhere = "WHERE is_active=1";
 $scParams = [];
-if ($roleSlug !== 'super_admin' && $roleSlug !== 'admin') {
+if ($roleSlug === 'dealer' && isset($_SESSION['dealer_id'])) {
+    $scWhere .= " AND dealer_id = ?";
+    $scParams[] = (int)$_SESSION['dealer_id'];
+} elseif ($roleSlug !== 'super_admin' && $roleSlug !== 'admin') {
     $scWhere .= " AND assigned_to = ?";
     $scParams[] = (int)$_SESSION['user_id'];
 }
@@ -1401,8 +1419,25 @@ require_once __DIR__ . '/../includes/header.php';
 [data-theme="light"] .inq-lead-sub  { color:#5b6474; }
 [data-theme="light"] .toast-msg { background:#fff;border-color:rgba(0,0,0,0.08);box-shadow:0 6px 20px rgba(0,0,0,0.12); }
 .required { color: #CC0000; font-weight: bold; margin-left: 2px; }
-.inq-btn-convert { border-color: rgba(16, 185, 129, 0.3); color: #10b981; }
 .inq-btn-convert:hover { background: rgba(16, 185, 129, 0.15); border-color: #10b981; }
+.lost-remark-wrap {
+    margin-top: 5px;
+    padding: 6px 10px;
+    background: rgba(239, 68, 68, 0.08);
+    border-left: 3px solid #ef4444;
+    border-radius: 4px;
+    font-size: 0.72rem;
+    color: #f87171;
+    line-height: 1.3;
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    max-width: 180px;
+    word-break: break-word;
+}
+.lost-remark-wrap i { color: #fca5a5; font-size: 0.8rem; margin-top: 1px; }
+.inq-card .lost-remark-wrap, .inq-k-card .lost-remark-wrap { max-width: 100%; margin-bottom: 5px; }
+.inq-table td .lost-remark-wrap { max-width: 150px; margin-top: 4px; }
 .bulk-bar {
     position: fixed; bottom: 1.5rem; left: 50%; transform: translateX(-50%) translateY(100px);
     background: var(--bg-card); border: 2px solid var(--red-primary); border-radius: 14px;
@@ -1501,14 +1536,16 @@ require_once __DIR__ . '/../includes/header.php';
 <!-- Page Header -->
 <div class="page-header">
     <div class="page-title-wrap">
-        <h2>All Inquiries</h2>
+        <div class="d-flex align-items-center gap-3">
+            <h2 class="mb-0">All Inquiries</h2>
+            <?php if ($canAdd): ?>
+                <button class="btn-lms btn-lms-primary btn-lms-sm" id="btnAddInquiry">
+                    <i class="bi bi-plus-lg"></i> Add Inquiry
+                </button>
+            <?php endif; ?>
+        </div>
         <div class="page-breadcrumb">Home / <span>Inquiries</span></div>
     </div>
-    <?php if ($canAdd): ?>
-        <button class="btn-lms btn-lms-primary" id="btnAddInquiry">
-            <i class="bi bi-plus-lg"></i> New Inquiry
-        </button>
-    <?php endif; ?>
 </div>
 
 <!-- Status Filter Tabs (Dynamic from Inquiry Status Master) -->
@@ -1586,6 +1623,7 @@ require_once __DIR__ . '/../includes/header.php';
                     <th>Type</th>
                     <th>Assigned</th>
                     <th>Status</th>
+                    <th>Lost Reason</th>
                     <th>Date</th>
                     <?php if ($canEdit || $canDelete || $canFollowups): ?>
                     <th>Actions</th>
@@ -1712,6 +1750,14 @@ require_once __DIR__ . '/../includes/header.php';
                         </option>
                         <?php endforeach; ?>
                     </select>
+                </td>
+                <td>
+                    <?php if ($inq['status'] === 'Lost' && !empty($inq['lost_reason'])): ?>
+                    <div class="lost-remark-wrap" title="<?= htmlspecialchars($inq['lost_reason']) ?>">
+                        <i class="bi bi-info-circle"></i>
+                        <span><?= htmlspecialchars($inq['lost_reason']) ?></span>
+                    </div>
+                    <?php endif; ?>
                 </td>
                 <td style="font-size:0.78rem;color:var(--text-muted);white-space:nowrap;">
                     <?= date('d M Y', strtotime($inq['inquiry_date'])) ?>
@@ -1874,18 +1920,25 @@ require_once __DIR__ . '/../includes/header.php';
                 </div>
                 <div class="inq-card-date"><?= date('d M Y', strtotime((string)$inq['inquiry_date'])) ?></div>
             </div>
-            <div class="inq-status-cell" style="margin-top:0.6rem;">
+            <div style="margin-top: 8px;">
                 <select class="status-sel"
-                    style="background:linear-gradient(135deg,<?= $sc1 ?>,<?= $sc2 ?>);color:<?= $stc ?>;"
-                    onchange="changeStatusDyn(<?= (int)$inq['id'] ?>, this)"
-                    data-id="<?= (int)$inq['id'] ?>"
+                    style="background:linear-gradient(135deg,<?= $sc1 ?>,<?= $sc2 ?>);color:<?= $stc ?>;width:100%;"
+                    onchange="changeStatusDyn(<?= $inq['id'] ?>, this)"
+                    data-id="<?= $inq['id'] ?>"
                     <?= $canEdit ? '' : 'disabled' ?>>
                     <?php foreach ($statusMasterRows as $smOpt): ?>
-                    <option value="<?= htmlspecialchars($smOpt['status_name']) ?>" <?= $inq['status']===$smOpt['status_name'] ? 'selected':'' ?>>
+                    <option value="<?= htmlspecialchars($smOpt['status_name']) ?>"
+                        <?= $inq['status']===$smOpt['status_name'] ? 'selected':'' ?>>
                         <?= htmlspecialchars($smOpt['status_name']) ?>
                     </option>
                     <?php endforeach; ?>
                 </select>
+                <?php if ($inq['status'] === 'Lost' && !empty($inq['lost_reason'])): ?>
+                <div class="lost-remark-wrap">
+                    <i class="bi bi-info-circle"></i>
+                    <span><?= htmlspecialchars($inq['lost_reason']) ?></span>
+                </div>
+                <?php endif; ?>
             </div>
             <?php if ($canEdit || $canDelete || $canFollowups): ?>
             <div class="inq-card-actions">
@@ -1993,6 +2046,12 @@ require_once __DIR__ . '/../includes/header.php';
                         </div>
                     <?php endif; ?>
                     <div class="inq-k-sub"><?= htmlspecialchars($displayInquiryNo) ?></div>
+                    <?php if ($inq['status'] === 'Lost' && !empty($inq['lost_reason'])): ?>
+                    <div class="lost-remark-wrap">
+                        <i class="bi bi-info-circle"></i>
+                        <span><?= htmlspecialchars($inq['lost_reason']) ?></span>
+                    </div>
+                    <?php endif; ?>
                     <div class="inq-k-sub"><?= date('d M Y', strtotime((string)$inq['inquiry_date'])) ?></div>
                     <div class="inq-k-foot">
                         <div class="d-flex align-items-center gap-2">
@@ -2064,23 +2123,167 @@ require_once __DIR__ . '/../includes/header.php';
 
         <!-- Lead Info -->
         <div class="form-section-title"><i class="bi bi-person-lines-fill"></i> Lead Information</div>
-        <div class="form-grid-2">
+        <div class="form-grid-2 align-items-start">
             <div>
-                <label class="lms-label">Lead Type <span class="required">*</span></label>
+                <div class="lead-label-row">
+                    <label class="lms-label mb-0">Lead Type <span class="required">*</span></label>
+                </div>
                 <select class="lms-control" id="lead_type" name="lead_type" onchange="toggleLeadFields()" required>
                     <option value="">— Select Type —</option>
-                    <option value="Dealer">Dealer</option>
+                    <?php if (($_SESSION['role_slug'] ?? '') !== 'dealer'): ?>
+                        <option value="Dealer">Dealer</option>
+                    <?php endif; ?>
                     <option value="Architect">Architect</option>
                     <option value="Customer">Customer</option>
                     <option value="Other">Other</option>
                 </select>
             </div>
+            <div id="lead_addon_container">
+                <!-- Dealer Area (Selection only) -->
+                <div id="field_dealer" style="display:none;">
+                    <div class="lead-label-row">
+                        <label class="lms-label mb-0">Dealer</label>
+                        <a href="#" class="lead-label-action" id="dealerAddNewLink" onclick="setLeadMode('dealer','new');return false;">+ Add new dealer</a>
+                        <a href="#" class="lead-label-action" id="dealerSelectExistingLink" onclick="setLeadMode('dealer','select');return false;" style="display:none;">Select existing</a>
+                    </div>
+                    <div class="lead-mode lead-mode-select" id="dealerSelectWrap">
+                        <select class="lms-control" name="dealer_id" id="dealer_id">
+                            <option value="">— Select Dealer —</option>
+                            <?php foreach ($dealers as $d): ?>
+                            <option value="<?= (int)$d['id'] ?>"
+                                    data-contact-person="<?= htmlspecialchars($d['contact_person'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"
+                                    data-address="<?= htmlspecialchars($d['address'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"
+                                    data-city="<?= htmlspecialchars($d['city'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"
+                                    data-state="<?= htmlspecialchars($d['state'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"
+                                    data-country="<?= htmlspecialchars($d['country'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"
+                                    data-pincode="<?= htmlspecialchars($d['pincode'] ?? '', ENT_QUOTES, 'UTF-8'); ?>">
+                                <?= htmlspecialchars($d['dealer_name']) ?>
+                            </option>
+                            <?php endforeach; ?>
+                        </select>
+                        <div id="dealer_address_display" class="lead-address-display" style="display:none;"></div>
+                    </div>
+                </div>
+
+                <!-- Architect Area (Selection only) -->
+                <div id="field_architect" style="display:none;">
+                    <div class="lead-label-row">
+                        <label class="lms-label mb-0">Architect</label>
+                        <a href="#" class="lead-label-action" id="architectAddNewLink" onclick="setLeadMode('architect','new');return false;">+ Add new architect</a>
+                        <a href="#" class="lead-label-action" id="architectSelectExistingLink" onclick="setLeadMode('architect','select');return false;" style="display:none;">Select existing</a>
+                    </div>
+                    <div class="lead-mode lead-mode-select" id="architectSelectWrap">
+                        <select class="lms-control" name="architect_id" id="architect_id">
+                            <option value="">— Select Architect —</option>
+                            <?php foreach ($architects as $a): ?>
+                            <option value="<?= (int)$a['id'] ?>"
+                                    data-contact-person="<?= htmlspecialchars($a['contact_person'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"
+                                    data-address="<?= htmlspecialchars($a['address'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"
+                                    data-city="<?= htmlspecialchars($a['city'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"
+                                    data-state="<?= htmlspecialchars($a['state'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"
+                                    data-country="<?= htmlspecialchars($a['country'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"
+                                    data-pincode="<?= htmlspecialchars($a['pincode'] ?? '', ENT_QUOTES, 'UTF-8'); ?>">
+                                <?= htmlspecialchars($a['architect_name']) ?><?php if (!empty($a['institute'])): ?> (<?= htmlspecialchars($a['institute']) ?>)<?php endif; ?>
+                            </option>
+                            <?php endforeach; ?>
+                        </select>
+                        <div id="architect_address_display" class="lead-address-display" style="display:none;"></div>
+                    </div>
+                </div>
+
+                <!-- Customer Selection (Selection only) -->
+                <div id="field_customer_hdr" style="display:none;">
+                    <div class="lead-label-row">
+                        <label class="lms-label mb-0">Customer</label>
+                        <a href="#" class="lead-label-action" id="customerAddNewLink" onclick="setLeadMode('customer','new');return false;">+ Add new customer</a>
+                        <a href="#" class="lead-label-action" id="customerSelectExistingLink" onclick="setLeadMode('customer','select');return false;" style="display:none;">Select existing</a>
+                    </div>
+                    <div class="lead-mode lead-mode-select" id="customerSelectWrap">
+                        <select class="lms-control" name="customer_id" id="customer_id">
+                            <option value="">— Select Customer —</option>
+                            <?php foreach ($customers as $c): ?>
+                            <option value="<?= (int)$c['id'] ?>"
+                                    data-contact-person="<?= htmlspecialchars($c['contact_person'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"
+                                    data-address="<?= htmlspecialchars($c['address'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"
+                                    data-city="<?= htmlspecialchars($c['city'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"
+                                    data-state="<?= htmlspecialchars($c['state'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"
+                                    data-country="<?= htmlspecialchars($c['country'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"
+                                    data-pincode="<?= htmlspecialchars($c['pincode'] ?? '', ENT_QUOTES, 'UTF-8'); ?>">
+                                <?= htmlspecialchars($c['customer_name']) ?>
+                            </option>
+                            <?php endforeach; ?>
+                        </select>
+                        <div id="customer_address_display" class="lead-address-display" style="display:none;"></div>
+                    </div>
+                </div>
+            </div>
+        </div><!-- End form-grid-2 -->
+
+        <!-- Lead Details / Displays / Add New Forms -->
+        <div id="lead_supplemental_container">
+            <!-- Selected Contact display -->
+            <div class="lead-basic-row" id="leadContactRow" style="display:none; margin-top:0.75rem;">
+                <label class="lms-label">Contact Person</label>
+                <input class="lms-control" type="text" id="lead_contact_person" name="lead_contact_person" placeholder="Contact Person" style="text-transform: uppercase;" oninput="this.value = this.value.toUpperCase()">
+            </div>
+
+            <!-- Full-width 'Add New' forms list -->
+            <div id="lead_new_details_container" style="margin-top:0.75rem;">
+                <!-- Dealer New Form -->
+                <div class="lead-mode lead-mode-new" id="dealerNewWrap" style="display:none;">
+                    <label class="lms-label">Dealer Name <span class="required">*</span></label>
+                    <input class="lms-control" type="text" name="dealer_name_new" id="dealer_name_new" placeholder="Dealer Name" style="text-transform: uppercase;" oninput="this.value = this.value.toUpperCase()">
+                    <div class="form-grid-2" style="margin-top:0.75rem;">
+                        <div>
+                            <label class="lms-label">Contact Person Name</label>
+                            <input class="lms-control" type="text" name="dealer_contact_person_new" id="dealer_contact_person_new" placeholder="Contact Person Name" style="text-transform: uppercase;" oninput="this.value = this.value.toUpperCase()">
+                        </div>
+                        <div>
+                            <label class="lms-label">Phone</label>
+                            <input class="lms-control" type="text" name="dealer_phone_new" id="dealer_phone_new" placeholder="Phone">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Architect New Form -->
+                <div class="lead-mode lead-mode-new" id="architectNewWrap" style="display:none;">
+                    <label class="lms-label">Architect Name <span class="required">*</span></label>
+                    <input class="lms-control" type="text" name="architect_name_new" id="architect_name_new" placeholder="Architect Name" style="text-transform: uppercase;" oninput="this.value = this.value.toUpperCase()">
+                    <div class="form-grid-2" style="margin-top:0.75rem;">
+                        <div>
+                            <label class="lms-label">Firm Name</label>
+                            <input class="lms-control" type="text" name="architect_firm_new" id="architect_firm_new" placeholder="Firm Name">
+                        </div>
+                        <div>
+                            <label class="lms-label">Contact Person Name</label>
+                            <input class="lms-control" type="text" name="architect_contact_person_new" id="architect_contact_person_new" placeholder="Contact Person Name" style="text-transform: uppercase;" oninput="this.value = this.value.toUpperCase()">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Customer New Form -->
+                <div class="lead-mode lead-mode-new" id="customerNewWrap" style="display:none;">
+                    <label class="lms-label">Customer Name <span class="required">*</span></label>
+                    <input class="lms-control" type="text" name="customer_name_new" id="customer_name_new" placeholder="Customer Name" style="text-transform: uppercase;" oninput="this.value = this.value.toUpperCase()">
+                    <div class="form-grid-2" style="margin-top:0.75rem;">
+                        <div>
+                            <label class="lms-label">Contact Person Name</label>
+                            <input class="lms-control" type="text" name="customer_contact_person_new" id="customer_contact_person_new" placeholder="Contact Person Name" style="text-transform: uppercase;" oninput="this.value = this.value.toUpperCase()">
+                        </div>
+                        <div>
+                            <label class="lms-label">Phone</label>
+                            <input class="lms-control" type="text" name="customer_phone_new" id="customer_phone_new" placeholder="Phone">
+                        </div>
+                    </div>
+                </div>
+            </div>
+
             <!-- Other Lead (basic fields) -->
-            <div id="field_basic" class="lead-basic-row" style="display:none;">
+            <div id="field_basic" style="display:none; margin-top:0.75rem;">
                 <div class="form-grid-2">
                     <div>
                         <label class="lms-label">Customer Name <span class="required">*</span></label>
-                        <input class="lms-control" type="text" name="basic_customer_name" id="basic_customer_name" placeholder="Customer Name" style="text-transform: uppercase;" oninput="this.value = this.value.toUpperCase()" required>
+                        <input class="lms-control" type="text" name="basic_customer_name" id="basic_customer_name" placeholder="Customer Name" style="text-transform: uppercase;" oninput="this.value = this.value.toUpperCase()">
                     </div>
                     <div>
                         <label class="lms-label">Contact Person Name</label>
@@ -2090,7 +2293,7 @@ require_once __DIR__ . '/../includes/header.php';
                 <div class="form-grid-2" style="margin-top:0.75rem;">
                     <div>
                         <label class="lms-label">Mobile Number <span class="required">*</span></label>
-                        <input class="lms-control" type="text" name="basic_mobile" id="basic_mobile" placeholder="Mobile Number" required>
+                        <input class="lms-control" type="text" name="basic_mobile" id="basic_mobile" placeholder="Mobile Number">
                     </div>
                     <div>
                         <label class="lms-label">Alternative Number</label>
@@ -2107,11 +2310,9 @@ require_once __DIR__ . '/../includes/header.php';
                         <input class="lms-control" type="text" name="basic_pincode" id="basic_pincode" placeholder="Pincode">
                     </div>
                 </div>
-                <div class="form-grid-2" style="margin-top:0.75rem;">
-                    <div style="grid-column:1 / -1;">
-                        <label class="lms-label">Address</label>
-                        <textarea class="lms-control" name="basic_address" id="basic_address" rows="2" placeholder="Address"></textarea>
-                    </div>
+                <div style="margin-top:0.75rem;">
+                    <label class="lms-label">Address</label>
+                    <textarea class="lms-control" name="basic_address" id="basic_address" rows="2" placeholder="Address"></textarea>
                 </div>
                 <div class="form-grid-2" style="margin-top:0.75rem;">
                     <div>
@@ -2130,245 +2331,12 @@ require_once __DIR__ . '/../includes/header.php';
                         </select>
                     </div>
                 </div>
-                <div class="form-grid-2" style="margin-top:0.75rem;">
-                    <div style="grid-column:1 / -1;">
-                        <label class="lms-label d-flex align-items-center justify-content-between">City <a href="#" class="text-primary small fw-normal ms-1" onclick="openQuickAddLocation('city',document.getElementById('basic_state_id').value,document.getElementById('basic_country_id').value,'','','basic_city_id');return false;"><i class="bi bi-plus-circle"></i> Add</a></label>
-                        <select class="lms-control" name="basic_city_id" id="basic_city_id" disabled>
-                            <option value="">— Select City —</option>
-                        </select>
-                    </div>
-                </div>
-            </div>
-
-            <div id="field_dealer">
-                <div class="lead-label-row">
-                    <label class="lms-label mb-0">Dealer</label>
-                    <a href="#" class="lead-label-action" id="dealerAddNewLink" onclick="setLeadMode('dealer','new');return false;">+ Add new dealer</a>
-                    <a href="#" class="lead-label-action" id="dealerSelectExistingLink" onclick="setLeadMode('dealer','select');return false;" style="display:none;">Select existing</a>
-                </div>
-                <div class="lead-mode lead-mode-select" id="dealerSelectWrap">
-                    <select class="lms-control" name="dealer_id" id="dealer_id">
-                        <option value="">— Select Dealer —</option>
-                        <?php foreach ($dealers as $d): ?>
-                        <option value="<?= (int)$d['id'] ?>"
-                                data-contact-person="<?= htmlspecialchars($d['contact_person'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"
-                                data-address="<?= htmlspecialchars($d['address'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"
-                                data-city="<?= htmlspecialchars($d['city'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"
-                                data-state="<?= htmlspecialchars($d['state'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"
-                                data-country="<?= htmlspecialchars($d['country'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"
-                                data-pincode="<?= htmlspecialchars($d['pincode'] ?? '', ENT_QUOTES, 'UTF-8'); ?>">
-                            <?= htmlspecialchars($d['dealer_name']) ?>
-                        </option>
-                        <?php endforeach; ?>
+                <div style="margin-top:0.75rem;">
+                    <label class="lms-label d-flex align-items-center justify-content-between">City <a href="#" class="text-primary small fw-normal ms-1" onclick="openQuickAddLocation('city',document.getElementById('basic_state_id').value,document.getElementById('basic_country_id').value,'','','basic_city_id');return false;"><i class="bi bi-plus-circle"></i> Add</a></label>
+                    <select class="lms-control" name="basic_city_id" id="basic_city_id" disabled>
+                        <option value="">— Select City —</option>
                     </select>
-                    <div id="dealer_address_display" class="lead-address-display" style="display:none;"></div>
                 </div>
-                <div class="lead-mode lead-mode-new" id="dealerNewWrap" style="display:none;">
-                    <label class="lms-label">Dealer Name <span class="required">*</span></label>
-                    <input class="lms-control" type="text" name="dealer_name_new" id="dealer_name_new" placeholder="Dealer Name" style="text-transform: uppercase;" oninput="this.value = this.value.toUpperCase()" required>
-                    <div class="form-grid-2" style="margin-top:0.75rem;">
-                        <div>
-                            <label class="lms-label">Contact Person Name</label>
-                            <input class="lms-control" type="text" name="dealer_contact_person_new" id="dealer_contact_person_new" placeholder="Contact Person Name" style="text-transform: uppercase;" oninput="this.value = this.value.toUpperCase()">
-                        </div>
-                        <div>
-                            <label class="lms-label">Phone</label>
-                            <input class="lms-control" type="text" name="dealer_phone_new" id="dealer_phone_new" placeholder="Phone" required>
-                        </div>
-                    </div>
-                    <div class="form-grid-2" style="margin-top:0.75rem;">
-                        <div>
-                            <label class="lms-label">Email</label>
-                            <input class="lms-control" type="email" name="dealer_email_new" id="dealer_email_new" placeholder="Email">
-                        </div>
-                        <div>
-                            <label class="lms-label d-flex align-items-center justify-content-between">Country <a href="#" class="text-primary small fw-normal ms-1" onclick="openQuickAddLocation('country',null,null,'dealer_country_id_new','dealer_state_id_new','dealer_city_id_new');return false;"><i class="bi bi-plus-circle"></i> Add</a></label>
-                            <select class="lms-control" name="dealer_country_id_new" id="dealer_country_id_new">
-                                <option value="">— Select Country —</option>
-                                <?php foreach ($countries as $ct): ?>
-                                <option value="<?= (int)$ct['id'] ?>"><?= htmlspecialchars($ct['country_name']) ?></option>
-                                <?php endforeach; ?>
-                            </select>
-                        </div>
-                    </div>
-                    <div class="form-grid-2" style="margin-top:0.75rem;">
-                        <div>
-                            <label class="lms-label d-flex align-items-center justify-content-between">State <a href="#" class="text-primary small fw-normal ms-1" onclick="openQuickAddLocation('state',null,document.getElementById('dealer_country_id_new').value,'','dealer_state_id_new','dealer_city_id_new');return false;"><i class="bi bi-plus-circle"></i> Add</a></label>
-                            <select class="lms-control" name="dealer_state_id_new" id="dealer_state_id_new" disabled>
-                                <option value="">— Select State —</option>
-                            </select>
-                        </div>
-                        <div>
-                            <label class="lms-label d-flex align-items-center justify-content-between">City <a href="#" class="text-primary small fw-normal ms-1" onclick="openQuickAddLocation('city',document.getElementById('dealer_state_id_new').value,document.getElementById('dealer_country_id_new').value,'','','dealer_city_id_new');return false;"><i class="bi bi-plus-circle"></i> Add</a></label>
-                            <select class="lms-control" name="dealer_city_id_new" id="dealer_city_id_new" disabled>
-                                <option value="">— Select City —</option>
-                            </select>
-                        </div>
-                    </div>
-                    <input type="hidden" name="dealer_city_new" id="dealer_city_new" value="">
-                </div>
-            </div>
-            <div id="field_architect">
-                <div class="lead-label-row">
-                    <label class="lms-label mb-0">Architect</label>
-                    <a href="#" class="lead-label-action" id="architectAddNewLink" onclick="setLeadMode('architect','new');return false;">+ Add new architect</a>
-                    <a href="#" class="lead-label-action" id="architectSelectExistingLink" onclick="setLeadMode('architect','select');return false;" style="display:none;">Select existing</a>
-                </div>
-                <div class="lead-mode lead-mode-select" id="architectSelectWrap">
-                    <select class="lms-control" name="architect_id" id="architect_id">
-                        <option value="">— Select Architect —</option>
-                        <?php foreach ($architects as $a): ?>
-                        <option value="<?= (int)$a['id'] ?>"
-                                data-contact-person="<?= htmlspecialchars($a['contact_person'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"
-                                data-address="<?= htmlspecialchars($a['address'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"
-                                data-city="<?= htmlspecialchars($a['city'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"
-                                data-state="<?= htmlspecialchars($a['state'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"
-                                data-country="<?= htmlspecialchars($a['country'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"
-                                data-pincode="<?= htmlspecialchars($a['pincode'] ?? '', ENT_QUOTES, 'UTF-8'); ?>">
-                            <?= htmlspecialchars($a['architect_name']) ?><?php if (!empty($a['institute'])): ?> (<?= htmlspecialchars($a['institute']) ?>)<?php endif; ?>
-                        </option>
-                        <?php endforeach; ?>
-                    </select>
-                    <div id="architect_address_display" class="lead-address-display" style="display:none;"></div>
-                </div>
-                <div class="lead-mode lead-mode-new" id="architectNewWrap" style="display:none;">
-                    <label class="lms-label">Architect Name <span class="required">*</span></label>
-                    <input class="lms-control" type="text" name="architect_name_new" id="architect_name_new" placeholder="Architect Name" style="text-transform: uppercase;" oninput="this.value = this.value.toUpperCase()" required>
-                    <div class="form-grid-2" style="margin-top:0.75rem;">
-                        <div>
-                            <label class="lms-label">Firm Name</label>
-                            <input class="lms-control" type="text" name="architect_firm_new" id="architect_firm_new" placeholder="Firm Name">
-                        </div>
-                        <div>
-                            <label class="lms-label">Contact Person Name</label>
-                            <input class="lms-control" type="text" name="architect_contact_person_new" id="architect_contact_person_new" placeholder="Contact Person Name" style="text-transform: uppercase;" oninput="this.value = this.value.toUpperCase()">
-                        </div>
-                    </div>
-                    <div class="form-grid-2" style="margin-top:0.75rem;">
-                        <div>
-                            <label class="lms-label">Email</label>
-                            <input class="lms-control" type="email" name="architect_email_new" id="architect_email_new" placeholder="Email">
-                        </div>
-                        <div>
-                            <label class="lms-label">Institute</label>
-                            <div class="d-flex gap-3 mt-2">
-                                 <div class="form-check">
-                                     <input class="form-check-input inst-check" type="checkbox" name="architect_institute_new[]" id="inst_inq_iiid" value="IIID" style="width: auto; height: auto;">
-                                     <label class="form-check-label" for="inst_inq_iiid" style="font-size: 0.85rem;">IIID</label>
-                                 </div>
-                                 <div class="form-check">
-                                     <input class="form-check-input inst-check" type="checkbox" name="architect_institute_new[]" id="inst_inq_iia" value="IIA" style="width: auto; height: auto;">
-                                     <label class="form-check-label" for="inst_inq_iia" style="font-size: 0.85rem;">IIA</label>
-                                 </div>
-                                 <div class="form-check">
-                                     <input class="form-check-input inst-check" type="checkbox" name="architect_institute_new[]" id="inst_inq_other" value="Other" style="width: auto; height: auto;">
-                                     <label class="form-check-label" for="inst_inq_other" style="font-size: 0.85rem;">Other</label>
-                                 </div>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="form-grid-2" style="margin-top:0.75rem;">
-                        <div>
-                            <label class="lms-label d-flex align-items-center justify-content-between">Country <a href="#" class="text-primary small fw-normal ms-1" onclick="openQuickAddLocation('country',null,null,'architect_country_id_new','architect_state_id_new','architect_city_id_new');return false;"><i class="bi bi-plus-circle"></i> Add</a></label>
-                            <select class="lms-control" name="architect_country_id_new" id="architect_country_id_new">
-                                <option value="">— Select Country —</option>
-                                <?php foreach ($countries as $ct): ?>
-                                <option value="<?= (int)$ct['id'] ?>"><?= htmlspecialchars($ct['country_name']) ?></option>
-                                <?php endforeach; ?>
-                            </select>
-                        </div>
-                        <div>
-                            <label class="lms-label d-flex align-items-center justify-content-between">State <a href="#" class="text-primary small fw-normal ms-1" onclick="openQuickAddLocation('state',null,document.getElementById('architect_country_id_new').value,'','architect_state_id_new','architect_city_id_new');return false;"><i class="bi bi-plus-circle"></i> Add</a></label>
-                            <select class="lms-control" name="architect_state_id_new" id="architect_state_id_new" disabled>
-                                <option value="">— Select State —</option>
-                            </select>
-                        </div>
-                    </div>
-                    <div style="margin-top:0.75rem;">
-                        <label class="lms-label d-flex align-items-center justify-content-between">City <a href="#" class="text-primary small fw-normal ms-1" onclick="openQuickAddLocation('city',document.getElementById('architect_state_id_new').value,document.getElementById('architect_country_id_new').value,'','','architect_city_id_new');return false;"><i class="bi bi-plus-circle"></i> Add</a></label>
-                        <select class="lms-control" name="architect_city_id_new" id="architect_city_id_new" disabled>
-                            <option value="">— Select City —</option>
-                        </select>
-                    </div>
-                    <input type="hidden" name="architect_city_new" id="architect_city_new" value="">
-                </div>
-            </div>
-            <div id="field_customer">
-                <div class="lead-label-row">
-                    <label class="lms-label mb-0">Customer</label>
-                    <a href="#" class="lead-label-action" id="customerAddNewLink" onclick="setLeadMode('customer','new');return false;">+ Add new customer</a>
-                    <a href="#" class="lead-label-action" id="customerSelectExistingLink" onclick="setLeadMode('customer','select');return false;" style="display:none;">Select existing</a>
-                </div>
-                <div class="lead-mode lead-mode-select" id="customerSelectWrap">
-                    <select class="lms-control" name="customer_id" id="customer_id">
-                        <option value="">— Select Customer —</option>
-                        <?php foreach ($customers as $c): ?>
-                        <option value="<?= (int)$c['id'] ?>"
-                                data-contact-person="<?= htmlspecialchars($c['contact_person'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"
-                                data-address="<?= htmlspecialchars($c['address'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"
-                                data-city="<?= htmlspecialchars($c['city'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"
-                                data-state="<?= htmlspecialchars($c['state'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"
-                                data-country="<?= htmlspecialchars($c['country'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"
-                                data-pincode="<?= htmlspecialchars($c['pincode'] ?? '', ENT_QUOTES, 'UTF-8'); ?>">
-                            <?= htmlspecialchars($c['customer_name']) ?>
-                        </option>
-                        <?php endforeach; ?>
-                    </select>
-                    <div id="customer_address_display" class="lead-address-display" style="display:none;"></div>
-                </div>
-                <div class="lead-mode lead-mode-new" id="customerNewWrap" style="display:none;">
-                    <label class="lms-label">Customer Name <span class="required">*</span></label>
-                    <input class="lms-control" type="text" name="customer_name_new" id="customer_name_new" placeholder="Customer Name" style="text-transform: uppercase;" oninput="this.value = this.value.toUpperCase()" required>
-                    <div class="form-grid-2" style="margin-top:0.75rem;">
-                        <div>
-                            <label class="lms-label">Contact Person Name</label>
-                            <input class="lms-control" type="text" name="customer_contact_person_new" id="customer_contact_person_new" placeholder="Contact Person Name" style="text-transform: uppercase;" oninput="this.value = this.value.toUpperCase()">
-                        </div>
-                        <div>
-                            <label class="lms-label">Phone</label>
-                            <input class="lms-control" type="text" name="customer_phone_new" id="customer_phone_new" placeholder="Phone" required>
-                        </div>
-                    </div>
-                    <div class="form-grid-2" style="margin-top:0.75rem;">
-                        <div>
-                            <label class="lms-label">Email</label>
-                            <input class="lms-control" type="email" name="customer_email_new" id="customer_email_new" placeholder="Email">
-                        </div>
-                        <div>
-                            <label class="lms-label">Reference Name</label>
-                            <input class="lms-control" type="text" name="customer_reference_new" id="customer_reference_new" placeholder="Reference Name (optional)">
-                        </div>
-                    </div>
-                    <div class="form-grid-2" style="margin-top:0.75rem;">
-                        <div>
-                            <label class="lms-label d-flex align-items-center justify-content-between">Country <a href="#" class="text-primary small fw-normal ms-1" onclick="openQuickAddLocation('country',null,null,'customer_country_id_new','customer_state_id_new','customer_city_id_new');return false;"><i class="bi bi-plus-circle"></i> Add</a></label>
-                            <select class="lms-control" name="customer_country_id_new" id="customer_country_id_new">
-                                <option value="">— Select Country —</option>
-                                <?php foreach ($countries as $ct): ?>
-                                <option value="<?= (int)$ct['id'] ?>"><?= htmlspecialchars($ct['country_name']) ?></option>
-                                <?php endforeach; ?>
-                            </select>
-                        </div>
-                        <div>
-                            <label class="lms-label d-flex align-items-center justify-content-between">State <a href="#" class="text-primary small fw-normal ms-1" onclick="openQuickAddLocation('state',null,document.getElementById('customer_country_id_new').value,'','customer_state_id_new','customer_city_id_new');return false;"><i class="bi bi-plus-circle"></i> Add</a></label>
-                            <select class="lms-control" name="customer_state_id_new" id="customer_state_id_new" disabled>
-                                <option value="">— Select State —</option>
-                            </select>
-                        </div>
-                    </div>
-                    <div style="margin-top:0.75rem;">
-                        <label class="lms-label d-flex align-items-center justify-content-between">City <a href="#" class="text-primary small fw-normal ms-1" onclick="openQuickAddLocation('city',document.getElementById('customer_state_id_new').value,document.getElementById('customer_country_id_new').value,'','','customer_city_id_new');return false;"><i class="bi bi-plus-circle"></i> Add</a></label>
-                        <select class="lms-control" name="customer_city_id_new" id="customer_city_id_new" disabled>
-                            <option value="">— Select City —</option>
-                        </select>
-                    </div>
-                    <input type="hidden" name="customer_city_new" id="customer_city_new" value="">
-                </div>
-            </div>
-
-            <div class="lead-contact-row" id="leadContactRow" style="display:none;">
-                <label class="lms-label">Contact Person</label>
-                <input class="lms-control" type="text" id="lead_contact_person" name="lead_contact_person" placeholder="Contact Person" style="text-transform: uppercase;" oninput="this.value = this.value.toUpperCase()">
             </div>
         </div>
 
@@ -2415,6 +2383,7 @@ require_once __DIR__ . '/../includes/header.php';
                     <?php endforeach; ?>
                 </select>
             </div>
+            <?php if (($_SESSION['role_slug'] ?? '') !== 'dealer'): ?>
             <div>
                 <label class="lms-label">Assigned To</label>
                 <select class="lms-control" name="assigned_to">
@@ -2424,6 +2393,7 @@ require_once __DIR__ . '/../includes/header.php';
                     <?php endforeach; ?>
                 </select>
             </div>
+            <?php endif; ?>
         </div>
         <div style="margin-top:1rem;">
             <label class="lms-label">Budget (₹)</label>
@@ -2443,6 +2413,10 @@ require_once __DIR__ . '/../includes/header.php';
                     <?php endforeach; ?>
                 </select>
             </div>
+        </div>
+        <div id="lost_reason_field_wrap" style="display:none; margin-top:1rem;">
+            <label class="lms-label">Reason for Lost Status <span class="required">*</span></label>
+            <textarea class="lms-control" name="lost_reason" id="lost_reason" rows="2" placeholder="Why was this lead lost?"></textarea>
         </div>
 
         <!-- Notes -->
@@ -2569,6 +2543,27 @@ require_once __DIR__ . '/../includes/header.php';
     </div>
 </div>
 
+<!-- Lost Reason Modal -->
+<div class="inq-modal-overlay" id="lostReasonModal" style="z-index: 2005;">
+    <div class="inq-modal" style="max-width: 400px;">
+        <div class="inq-modal-top-bar" style="background: var(--red-primary);"></div>
+        <div class="inq-modal-header">
+            <div class="inq-modal-title fw-bold"><i class="bi bi-exclamation-triangle-fill text-danger"></i> Why was this inquiry Lost?</div>
+            <button type="button" class="inq-modal-close" onclick="closeLostModal()"><i class="bi bi-x-lg"></i></button>
+        </div>
+        <div class="inq-modal-body">
+            <p class="text-muted small mb-3">Please provide a brief reason for tracking purposes.</p>
+            <label class="lms-label">Reason / Remark <span class="required">*</span></label>
+            <textarea id="lostReasonInput" class="lms-control" rows="4" placeholder="Enter reason..."></textarea>
+            <div id="lostReasonError" class="text-danger small mt-1" style="display:none;">Please enter a reason</div>
+        </div>
+        <div class="inq-modal-footer">
+            <button type="button" class="btn-lms btn-lms-ghost btn-lms-sm" onclick="closeLostModal()">Cancel</button>
+            <button type="button" class="btn-lms btn-lms-primary btn-lms-sm" id="saveLostReasonBtn">Confirm Lost</button>
+        </div>
+    </div>
+</div>
+
 <script>
 // ── UI Helpers ────────────────────────────────────────────────
 const modal  = document.getElementById('inqModal');
@@ -2588,6 +2583,13 @@ function openAdd() {
     setLeadMode('architect', 'select');
     setLeadMode('customer', 'select');
     syncLeadContact();
+    
+    // Reset lost reason field
+    const lrField = document.getElementById('lost_reason');
+    if (lrField) lrField.value = '';
+    const lrWrap = document.getElementById('lost_reason_field_wrap');
+    if (lrWrap) lrWrap.style.display = 'none';
+
     modal.classList.add('open');
 }
 
@@ -2758,26 +2760,39 @@ function setLeadMode(kind, mode) {
     const sWrap = document.getElementById(kind + 'SelectWrap');
     const nWrap = document.getElementById(kind + 'NewWrap');
     if (!sWrap || !nWrap) return;
+
     if (mode === 'new') {
         sWrap.style.display = 'none';
         nWrap.style.display = '';
         // Clear selected id if switching to "new"
         const sel = document.getElementById(kind + '_id');
         if (sel) sel.value = '';
-        syncLeadContact();
+        
+        const linkAdd = document.getElementById(kind + 'AddNewLink');
+        const linkSel = document.getElementById(kind + 'SelectExistingLink');
+        if (linkAdd) linkAdd.style.display = 'none';
+        if (linkSel) linkSel.style.display = '';
     } else {
-        nWrap.style.display = 'none';
         sWrap.style.display = '';
+        nWrap.style.display = 'none';
         // Clear inputs in new form
         nWrap.querySelectorAll('input').forEach(i => { i.value = ''; });
-        syncLeadContact();
+        
+        const linkAdd = document.getElementById(kind + 'AddNewLink');
+        const linkSel = document.getElementById(kind + 'SelectExistingLink');
+        if (linkAdd) linkAdd.style.display = '';
+        if (linkSel) linkSel.style.display = 'none';
+    }
+    
+    // Manage parent container visibility
+    const newContainer = document.getElementById('lead_new_details_container');
+    if (newContainer) {
+        const isAnyNew = isLeadNewMode('dealer') || isLeadNewMode('architect') || isLeadNewMode('customer');
+        newContainer.style.display = isAnyNew ? '' : 'none';
     }
 
-    const addLink = document.getElementById(kind + 'AddNewLink');
-    const selLink = document.getElementById(kind + 'SelectExistingLink');
-    if (addLink) addLink.style.display = mode === 'new' ? 'none' : 'inline';
-    if (selLink) selLink.style.display = mode === 'new' ? 'inline' : 'none';
-
+    updateAddonRequired();
+    syncLeadContact(); // Re-added this line as it was removed in the provided snippet but is needed.
 }
 
 function getCurrentLeadKind() {
@@ -2791,6 +2806,20 @@ function getCurrentLeadKind() {
 function isLeadSelectMode(kind) {
     const sw = document.getElementById(kind + 'SelectWrap');
     return sw && sw.style.display !== 'none';
+}
+function isLeadNewMode(kind) {
+    const nw = document.getElementById(kind + 'NewWrap');
+    return nw && nw.style.display !== 'none';
+}
+
+function updateAddonRequired() {
+    const type = document.getElementById('lead_type').value;
+    const dn = document.getElementById('dealer_name_new');
+    const an = document.getElementById('architect_name_new');
+    const cn = document.getElementById('customer_name_new');
+    if (dn) dn.required = (type === 'Dealer' && isLeadNewMode('dealer'));
+    if (an) an.required = ((type === 'Architect' || type === 'Other') && isLeadNewMode('architect'));
+    if (cn) cn.required = (type === 'Customer' && isLeadNewMode('customer'));
 }
 
 // Show a single, full-width "Contact Person" field (spans both columns).
@@ -2866,9 +2895,33 @@ function toggleLeadFields() {
     const type = document.getElementById('lead_type').value;
     const basic = document.getElementById('field_basic');
     if (basic) basic.style.display = type === 'Other' ? '' : 'none';
-    document.getElementById('field_dealer').style.display    = type === 'Dealer'    ? '' : 'none';
-    document.getElementById('field_architect').style.display = type === 'Architect' ? '' : 'none';
-    document.getElementById('field_customer').style.display  = type === 'Customer'  ? '' : 'none';
+    
+    // Header Grid (Select existing) handling
+    const addonWrap = document.getElementById('lead_addon_container');
+    const fDealer = document.getElementById('field_dealer');
+    const fArchitect = document.getElementById('field_architect');
+    const fCustomerHdr = document.getElementById('field_customer_hdr');
+
+    if (type === 'Dealer') {
+        addonWrap.style.display = '';
+        if (fDealer) fDealer.style.display = '';
+        if (fArchitect) fArchitect.style.display = 'none';
+        if (fCustomerHdr) fCustomerHdr.style.display = 'none';
+    } else if (type === 'Architect' || type === 'Other') {
+        addonWrap.style.display = '';
+        if (fDealer) fDealer.style.display = 'none';
+        if (fArchitect) fArchitect.style.display = '';
+        if (fCustomerHdr) fCustomerHdr.style.display = 'none';
+    } else if (type === 'Customer') {
+        addonWrap.style.display = '';
+        if (fDealer) fDealer.style.display = 'none';
+        if (fArchitect) fArchitect.style.display = 'none';
+        if (fCustomerHdr) fCustomerHdr.style.display = '';
+    } else {
+        addonWrap.style.display = 'none';
+    }
+
+    updateAddonRequired();
 
     // Basic fields required only for "Other"
     const nm = document.getElementById('basic_customer_name');
@@ -2879,22 +2932,32 @@ function toggleLeadFields() {
     // Prevent filling other fields until Lead Type is selected.
     const saveBtn = document.getElementById('btnSaveInq');
     if (saveBtn) saveBtn.disabled = (type === '');
+
     // Reset to "select" view when switching lead type for less confusion.
     if (type !== 'Dealer') {
         setLeadMode('dealer', 'select');
-        const dealerAddr = document.getElementById('dealer_address_display');
-        if (dealerAddr) { dealerAddr.style.display = 'none'; dealerAddr.innerHTML = ''; }
+        const dAddr = document.getElementById('dealer_address_display');
+        if (dAddr) { dAddr.style.display = 'none'; dAddr.innerHTML = ''; }
     }
-    if (type !== 'Architect') {
+    // Architect stays for both Architect and Other
+    if (type !== 'Architect' && type !== 'Other') {
         setLeadMode('architect', 'select');
-        const archAddr = document.getElementById('architect_address_display');
-        if (archAddr) { archAddr.style.display = 'none'; archAddr.innerHTML = ''; }
+        const aAddr = document.getElementById('architect_address_display');
+        if (aAddr) { aAddr.style.display = 'none'; aAddr.innerHTML = ''; }
     }
     if (type !== 'Customer') {
         setLeadMode('customer', 'select');
-        const custAddr = document.getElementById('customer_address_display');
-        if (custAddr) { custAddr.style.display = 'none'; custAddr.innerHTML = ''; }
+        const cAddr = document.getElementById('customer_address_display');
+        if (cAddr) { cAddr.style.display = 'none'; cAddr.innerHTML = ''; }
     }
+
+    // Refresh overall container visibility
+    const newContainer = document.getElementById('lead_new_details_container');
+    if (newContainer) {
+        const isAnyNew = isLeadNewMode('dealer') || isLeadNewMode('architect') || isLeadNewMode('customer');
+        newContainer.style.display = isAnyNew ? '' : 'none';
+    }
+
     syncLeadContact();
 }
 toggleLeadFields();
@@ -2961,6 +3024,11 @@ function openEdit(id) {
             document.getElementById('budget').value              = d.budget         || '';
             document.getElementById('notes').value               = d.notes          || '';
             document.getElementById('status').value              = d.status         || 'New';
+            
+            const lrField = document.getElementById('lost_reason');
+            const lrWrap  = document.getElementById('lost_reason_field_wrap');
+            if (lrField) lrField.value = d.lost_reason || '';
+            if (lrWrap) lrWrap.style.display = (d.status === 'Lost') ? 'block' : 'none';
             // set selects
             setSelectVal('dealer_id',   d.dealer_id);
             setSelectVal('architect_id',d.architect_id);
@@ -3039,7 +3107,16 @@ function saveInquiry() {
         .then(d => {
             btn.disabled = false;
             showToast(d.msg, d.ok ? 'ok' : 'err');
-            if (d.ok) { closeModal(); setTimeout(() => location.reload(), 900); }
+            if (d.ok) { 
+                closeModal(); 
+                // Clear lost reason field after successful save
+                const lr = document.getElementById('lost_reason');
+                if (lr) lr.value = '';
+                const lrWrap = document.getElementById('lost_reason_field_wrap');
+                if (lrWrap) lrWrap.style.display = 'none';
+                
+                setTimeout(() => location.reload(), 900); 
+            }
         })
         .catch((err) => {
             btn.disabled = false;
@@ -3053,11 +3130,12 @@ function saveInquiry() {
 const statusStylesMap = <?= $statusStylesJson ?>;
 const kanbanCanEdit = <?= $canEdit ? 'true' : 'false' ?>;
 
-function updateInquiryStatus(id, status) {
+function updateInquiryStatus(id, status, reason = null) {
     const fd = new FormData();
     fd.append('ajax_action','change_status');
     fd.append('id', id);
     fd.append('status', status);
+    if (reason) fd.append('lost_reason', reason);
     return fetch('', {method:'POST', body:fd})
         .then(r => r.json())
         .then(d => {
@@ -3066,6 +3144,32 @@ function updateInquiryStatus(id, status) {
         });
 }
 
+let lostInqId = null;
+let lostStatusCallback = null;
+const lostModal = document.getElementById('lostReasonModal');
+
+function openLostModal(id, callback) {
+    lostInqId = id;
+    lostStatusCallback = callback;
+    document.getElementById('lostReasonInput').value = '';
+    document.getElementById('lostReasonError').style.display = 'none';
+    lostModal.classList.add('open');
+}
+function closeLostModal() {
+    lostModal.classList.remove('open');
+    // If we're on the inquiries grid, we might want to reset the select value if cancelled.
+    // For now we'll just allow the UI to stay as is or let user refresh.
+}
+document.getElementById('saveLostReasonBtn').addEventListener('click', function() {
+    const r = document.getElementById('lostReasonInput').value.trim();
+    if (!r) {
+        document.getElementById('lostReasonError').style.display = 'block';
+        return;
+    }
+    if (lostStatusCallback) lostStatusCallback(r);
+    closeLostModal();
+});
+
 function changeStatusDyn(id, sel) {
     const status = sel.value;
     const style  = statusStylesMap[status];
@@ -3073,10 +3177,29 @@ function changeStatusDyn(id, sel) {
         sel.style.background = `linear-gradient(135deg,${style[0]},${style[1]})`;
         sel.style.color      = style[2];
     }
+    
+    if (status === 'Lost') {
+        openLostModal(id, (reason) => {
+            updateInquiryStatus(id, status, reason)
+                .then(() => {
+                    showToast('Status updated to Lost', 'ok');
+                    setTimeout(() => location.reload(), 500);
+                })
+                .catch(() => showToast('Failed to update', 'err'));
+        });
+        return;
+    }
+
     updateInquiryStatus(id, status)
         .then(() => showToast('Status updated', 'ok'))
         .catch(() => showToast('Failed', 'err'));
 }
+
+// Ensure the main form handles Lost status reason field
+document.getElementById('status').addEventListener('change', function() {
+    const wrap = document.getElementById('lost_reason_field_wrap');
+    if (wrap) wrap.style.display = this.value === 'Lost' ? 'block' : 'none';
+});
 
 // ── Filter helpers ────────────────────────────────────────────
 function filterType(val) {

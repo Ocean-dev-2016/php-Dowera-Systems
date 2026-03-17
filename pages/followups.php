@@ -402,10 +402,17 @@ $filterTo = trim((string)($_GET['to'] ?? ''));
 
 $inqWhere = ["i.is_active = 1"];
 $inqParams = [];
-$roleSlug = $_SESSION['role_slug'] ?? ($_SESSION['role'] ?? null);
-if ($roleSlug !== 'super_admin') {
+$roleSlug = $_SESSION['role_slug'] ?? ($_SESSION['role'] ?? '');
+$isManager = ($roleSlug === 'super_admin' || $roleSlug === 'admin');
+$userId    = (int)$_SESSION['user_id'];
+$dealerId  = $_SESSION['dealer_id'] ?? null;
+
+if ($roleSlug === 'dealer' && $dealerId) {
+    $inqWhere[] = "i.dealer_id = ?";
+    $inqParams[] = (int)$dealerId;
+} elseif (!$isManager) {
     $inqWhere[] = "i.assigned_to = ?";
-    $inqParams[] = (int)$_SESSION['user_id'];
+    $inqParams[] = $userId;
 }
 
 $inquiriesSql = "
@@ -447,10 +454,12 @@ $returnQuery = http_build_query($returnQueryParams);
 
 $where = [];
 $params = [];
-$roleSlug = $_SESSION['role_slug'] ?? ($_SESSION['role'] ?? null);
-if ($roleSlug !== 'super_admin') {
+if ($roleSlug === 'dealer' && $dealerId) {
+    $where[] = "i.dealer_id = ?";
+    $params[] = (int)$dealerId;
+} elseif (!$isManager) {
     $where[] = "i.assigned_to = ?";
-    $params[] = (int)$_SESSION['user_id'];
+    $params[] = $userId;
 }
 if ($filterInquiryId > 0) {
     $where[] = "f.inquiry_id = ?";

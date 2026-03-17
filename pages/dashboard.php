@@ -137,7 +137,11 @@ $userId = (int)$_SESSION['user_id'];
 
 // ── Status Bar Counts (from master) ──────────────────────────
 $statusCountsSql = "SELECT status, COUNT(*) as cnt FROM inquiries WHERE is_active=1";
-if (!$isManager) $statusCountsSql .= " AND assigned_to = $userId";
+if ($roleSlug === 'dealer' && isset($_SESSION['dealer_id'])) {
+    $statusCountsSql .= " AND dealer_id = " . (int)$_SESSION['dealer_id'];
+} elseif (!$isManager) {
+    $statusCountsSql .= " AND assigned_to = $userId";
+}
 $statusCountsSql .= " GROUP BY status";
 
 $statusRows = $pdo->query($statusCountsSql)->fetchAll(PDO::FETCH_ASSOC);
@@ -146,23 +150,47 @@ foreach ($statusRows as $r) $statusCounts[$r['status']] = (int)$r['cnt'];
 $totalInquiries = array_sum($statusCounts);
 
 // ── General Stats ─────────────────────────────────────────────
-$masterWhere = $isManager ? "WHERE is_active=1" : "WHERE is_active=1 AND assigned_to = $userId";
-
-$totalDealers     = (int)$pdo->query("SELECT COUNT(*) FROM dealers $masterWhere")->fetchColumn();
-$totalArchitects  = (int)$pdo->query("SELECT COUNT(*) FROM architects $masterWhere")->fetchColumn();
-$totalCustomers   = (int)$pdo->query("SELECT COUNT(*) FROM customers $masterWhere")->fetchColumn();
+if ($roleSlug === 'dealer' && isset($_SESSION['dealer_id'])) {
+    // Dealers see 1 for total dealers (themselves) and counts for their assigned architects/customers
+    $totalDealers     = (int)$pdo->query("SELECT COUNT(*) FROM dealers WHERE is_active=1 AND id = " . (int)$_SESSION['dealer_id'])->fetchColumn();
+    $totalArchitects  = (int)$pdo->query("SELECT COUNT(*) FROM architects WHERE is_active=1 AND assigned_to = $userId")->fetchColumn();
+    $totalCustomers   = (int)$pdo->query("SELECT COUNT(*) FROM customers WHERE is_active=1 AND assigned_to = $userId")->fetchColumn();
+} else {
+    $masterWhere = $isManager ? "WHERE is_active=1" : "WHERE is_active=1 AND assigned_to = $userId";
+    $totalDealers     = (int)$pdo->query("SELECT COUNT(*) FROM dealers $masterWhere")->fetchColumn();
+    $totalArchitects  = (int)$pdo->query("SELECT COUNT(*) FROM architects $masterWhere")->fetchColumn();
+    $totalCustomers   = (int)$pdo->query("SELECT COUNT(*) FROM customers $masterWhere")->fetchColumn();
+}
 
 $fuWhere = "WHERE f.status IN ('Scheduled','Rescheduled') AND f.followup_date <= CURDATE()";
-if (!$isManager) $fuWhere .= " AND i.assigned_to = $userId";
+if ($roleSlug === 'dealer' && isset($_SESSION['dealer_id'])) {
+    $fuWhere .= " AND i.dealer_id = " . (int)$_SESSION['dealer_id'];
+} elseif (!$isManager) {
+    $fuWhere .= " AND i.assigned_to = $userId";
+}
 $pendingFollowups = (int)$pdo->query("SELECT COUNT(*) FROM followups f JOIN inquiries i ON f.inquiry_id = i.id $fuWhere")->fetchColumn();
 
-$todayVisits      = (int)$pdo->query("SELECT COUNT(*) FROM visits WHERE DATE(visit_start_date) = CURDATE()")->fetchColumn();
-$todayPresent     = (int)$pdo->query("SELECT COUNT(*) FROM attendance WHERE attendance_in_date = CURDATE() AND status='Present'")->fetchColumn();
+$visWhere = "WHERE DATE(v.visit_start_date) = CURDATE()";
+$attWhere = "WHERE a.attendance_in_date = CURDATE() AND a.status='Present'";
+if ($roleSlug === 'dealer' && $dealerId) {
+    $visWhere .= " AND (v.created_by = $userId OR u.dealer_id = $dealerId)";
+    $attWhere .= " AND (a.user_id = $userId OR u.dealer_id = $dealerId)";
+} elseif (!$isManager) {
+    $visWhere .= " AND v.created_by = $userId";
+    $attWhere .= " AND a.user_id = $userId";
+}
+
+$todayVisits  = (int)$pdo->query("SELECT COUNT(*) FROM visits v JOIN users u ON v.created_by = u.id $visWhere")->fetchColumn();
+$todayPresent = (int)$pdo->query("SELECT COUNT(*) FROM attendance a JOIN users u ON a.user_id = u.id $attWhere")->fetchColumn();
 
 // ── Inquiry by Lead Type ──────────────────────────────────────
 $byType = ['Dealer' => 0, 'Architect' => 0, 'Customer' => 0];
 $typeSql = "SELECT lead_type, COUNT(*) as cnt FROM inquiries WHERE is_active=1";
-if (!$isManager) $typeSql .= " AND assigned_to = $userId";
+if ($roleSlug === 'dealer' && isset($_SESSION['dealer_id'])) {
+    $typeSql .= " AND dealer_id = " . (int)$_SESSION['dealer_id'];
+} elseif (!$isManager) {
+    $typeSql .= " AND assigned_to = $userId";
+}
 $typeSql .= " GROUP BY lead_type";
 
 foreach ($pdo->query($typeSql)->fetchAll() as $row) {
@@ -171,7 +199,11 @@ foreach ($pdo->query($typeSql)->fetchAll() as $row) {
 
 // ── Recent Inquiries ──────────────────────────────────────────
 $recentWhere = "WHERE i.is_active = 1";
-if (!$isManager) $recentWhere .= " AND i.assigned_to = $userId";
+if ($roleSlug === 'dealer' && isset($_SESSION['dealer_id'])) {
+    $recentWhere .= " AND i.dealer_id = " . (int)$_SESSION['dealer_id'];
+} elseif (!$isManager) {
+    $recentWhere .= " AND i.assigned_to = $userId";
+}
 
 $recentInquiries = $pdo->query("
     SELECT i.*,
@@ -189,7 +221,11 @@ $recentInquiries = $pdo->query("
 
 // ── Pending Follow-ups ────────────────────────────────────────
 $upFuWhere = "WHERE f.status IN ('Scheduled','Rescheduled') AND f.followup_date <= DATE_ADD(CURDATE(), INTERVAL 3 DAY)";
-if (!$isManager) $upFuWhere .= " AND i.assigned_to = $userId";
+if ($roleSlug === 'dealer' && isset($_SESSION['dealer_id'])) {
+    $upFuWhere .= " AND i.dealer_id = " . (int)$_SESSION['dealer_id'];
+} elseif (!$isManager) {
+    $upFuWhere .= " AND i.assigned_to = $userId";
+}
 
 $upcomingFollowups = $pdo->query("
     SELECT f.*, i.inquiry_no, i.lead_type, u.name AS done_by_name
@@ -273,8 +309,8 @@ require_once __DIR__ . '/../includes/header.php';
     padding: 1.15rem 1.1rem 1rem;
     display: flex;
     flex-direction: column;
-    align-items: flex-start;
-    gap: 0.2rem;
+    align-items: stretch;
+    gap: 0;
     position: relative;
     overflow: hidden;
     cursor: pointer;
@@ -318,33 +354,47 @@ require_once __DIR__ . '/../includes/header.php';
 .isb-particle:nth-child(3) { left: 50%; animation-delay: 1.2s; width: 5px; height: 5px; }
 .isb-particle:nth-child(4) { left: 75%; animation-delay: 0.8s; }
 
+.isb-card:hover .isb-icon { transform: scale(1.18) rotate(-5deg); }
+.isb-card:hover .isb-wave { transform: rotate(15deg) scale(1.2); opacity: 0.16; }
+
+.isb-header {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    position: relative;
+    z-index: 2;
+}
+.isb-text {
+    display: flex;
+    flex-direction: column;
+    line-height: 1;
+}
 .isb-icon {
-    width: 48px; height: 48px;
-    border-radius: 10px;
-    background: rgba(255,255,255,0.2);
+    width: 44px; height: 44px;
+    border-radius: 12px;
+    background: rgba(255,255,255,0.22);
     display: flex; align-items: center; justify-content: center;
-    font-size: 1.25rem;
+    font-size: 1.3rem;
     color: #fff;
-    margin-bottom: 0.3rem;
     flex-shrink: 0;
     transition: transform 0.3s cubic-bezier(.34,1.56,.64,1);
+    box-shadow: 0 4px 12px rgba(0,0,0,0.1);
 }
-.isb-card:hover .isb-icon { transform: scale(1.18) rotate(-5deg); }
-
 .isb-count {
     font-family: 'Poppins', sans-serif;
-    font-size: 1.85rem;
+    font-size: 1.7rem;
     font-weight: 800;
     color: #fff;
     line-height: 1;
-    animation: counterUp 0.6s ease both;
+    margin-bottom: 2px;
 }
 .isb-label {
-    font-size: 0.75rem;
+    font-size: 0.7rem;
     font-weight: 700;
-    letter-spacing: 0.8px;
+    letter-spacing: 0.5px;
     text-transform: uppercase;
-    color: rgba(255,255,255,0.82);
+    color: rgba(255,255,255,0.85);
+    white-space: nowrap;
 }
 .isb-wave {
     position: absolute;
@@ -356,8 +406,6 @@ require_once __DIR__ . '/../includes/header.php';
     line-height: 1;
     transition: transform 0.4s ease, opacity 0.3s;
 }
-.isb-card:hover .isb-wave { transform: rotate(15deg) scale(1.2); opacity: 0.16; }
-
 /* ─── Stat Cards ─── */
 .dash-grid      { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1rem; margin-bottom: 1.5rem; }
 .dash-grid-3    { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; margin-bottom: 1.5rem; }
@@ -496,9 +544,13 @@ require_once __DIR__ . '/../includes/header.php';
         <div class="isb-particle" style="left:10%;"></div>
         <div class="isb-particle" style="left:40%;"></div>
         <div class="isb-particle" style="left:70%;"></div>
-        <div class="isb-icon"><i class="bi <?= $icon ?>"></i></div>
-        <div class="isb-count" data-target="<?= $cnt ?>"><?= $cnt ?></div>
-        <div class="isb-label" style="color:<?= $tc ?>CC;"><?= htmlspecialchars($sName) ?></div>
+        <div class="isb-header">
+            <div class="isb-icon"><i class="bi <?= $icon ?>"></i></div>
+            <div class="isb-text">
+                <div class="isb-count" data-target="<?= $cnt ?>"><?= $cnt ?></div>
+                <div class="isb-label" style="color:<?= $tc ?>CC;"><?= htmlspecialchars($sName) ?></div>
+            </div>
+        </div>
         <div class="isb-wave"><i class="bi <?= $icon ?>"></i></div>
     </a>
 <?php endforeach; ?>

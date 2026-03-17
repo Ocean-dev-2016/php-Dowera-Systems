@@ -13,7 +13,9 @@ $toDate = $_GET['to_date'] ?? date('Y-m-d');
 
 // Fetch Users for filtering (if super admin)
 $roleSlug = $_SESSION['role_slug'] ?? ($_SESSION['role'] ?? '');
-$isSuperAdmin = ($roleSlug === 'super_admin');
+$isManager = ($roleSlug === 'super_admin' || $roleSlug === 'admin');
+$userId    = (int)$_SESSION['user_id'];
+$dealerId  = $_SESSION['dealer_id'] ?? null;
 $userIdFilter = isset($_GET['user_id']) ? (int)$_GET['user_id'] : null;
 
 // Build Query
@@ -25,9 +27,13 @@ $sql = "
 ";
 $params = [$fromDate, $toDate];
 
-if (!$isSuperAdmin && !can('attendance', 'view_all')) {
+if ($roleSlug === 'dealer' && $dealerId) {
+    $sql .= " AND (a.user_id = ? OR u.dealer_id = ?)";
+    $params[] = $userId;
+    $params[] = (int)$dealerId;
+} elseif (!$isManager) {
     $sql .= " AND a.user_id = ?";
-    $params[] = $_SESSION['user_id'];
+    $params[] = $userId;
 } elseif ($userIdFilter) {
     $sql .= " AND a.user_id = ?";
     $params[] = $userIdFilter;
@@ -53,14 +59,23 @@ include '../includes/header.php';
     <h4 class="mb-0 text-primary-dark fw-bold">Attendance Records</h4>
     
     <form method="GET" class="d-flex gap-2 flex-wrap align-items-end">
-        <?php if ($isSuperAdmin || can('attendance', 'view_all')): ?>
+        <?php if ($isManager || ($roleSlug === 'dealer' && $dealerId)): ?>
         <div>
             <label class="form-label small fw-bold opacity-50 mb-1">Employee</label>
             <select name="user_id" class="form-select form-select-sm" style="min-width: 150px;">
                 <option value="">All Employees</option>
                 <?php 
-                $users = $pdo->query("SELECT id, name FROM users WHERE is_active=1 ORDER BY name")->fetchAll();
-                foreach($users as $u): ?>
+                $staffSql = "SELECT id, name FROM users WHERE is_active=1";
+                $staffParams = [];
+                if ($roleSlug === 'dealer' && $dealerId) {
+                    $staffSql .= " AND (id = ? OR dealer_id = ?)";
+                    $staffParams = [$userId, (int)$dealerId];
+                }
+                $staffSql .= " ORDER BY name";
+                $staffStmt = $pdo->prepare($staffSql);
+                $staffStmt->execute($staffParams);
+                $usersList = $staffStmt->fetchAll();
+                foreach($usersList as $u): ?>
                     <option value="<?= $u['id'] ?>" <?= ($userIdFilter == $u['id']) ? 'selected' : '' ?>><?= htmlspecialchars($u['name']) ?></option>
                 <?php endforeach; ?>
             </select>

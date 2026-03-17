@@ -191,6 +191,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             $stmt = $pdo->prepare("DELETE FROM dealers WHERE id=?");
             $stmt->execute([(int)$_POST['id']]);
             setFlash('success', 'Dealer deleted successfully!');
+        } elseif ($_POST['action'] === 'create_dealer_login') {
+            requirePermission('users', 'add');
+            $dealerId = (int)$_POST['dealer_id'];
+            $name     = sanitize($_POST['user_name']);
+            $username = sanitize($_POST['username']);
+            $email    = sanitize($_POST['user_email']);
+            $phone    = sanitize($_POST['user_phone']);
+            $password = $_POST['password'];
+
+            // Check if username/email exists
+            $chk = $pdo->prepare("SELECT COUNT(*) FROM users WHERE username = ? OR (email <> '' AND email = ?)");
+            $chk->execute([$username, $email]);
+            if ((int)$chk->fetchColumn() > 0) throw new Exception('Username or Email already exists.');
+
+            // Get dealer role ID
+            $dr = $pdo->prepare("SELECT id FROM roles WHERE role_slug = 'dealer' LIMIT 1");
+            $dr->execute();
+            $dRoleId = $dr->fetchColumn();
+            if (!$dRoleId) throw new Exception('Dealer role not found.');
+
+            $hashed = password_hash($password, PASSWORD_DEFAULT);
+            $ins = $pdo->prepare("INSERT INTO users (name, username, email, phone, password, role_id, dealer_id, is_active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, NOW())");
+            $ins->execute([$name, $username, $email, $phone, $hashed, $dRoleId, $dealerId]);
+            
+            setFlash('success', "Login created for $username!");
         }
     } catch (PDOException $e) {
         setFlash('danger', 'Error: ' . $e->getMessage());
@@ -198,15 +223,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
     redirect('pages/dealers.php');
 }
 
-$roleSlug = $_SESSION['role_slug'] ?? ($_SESSION['role'] ?? null);
-if ($roleSlug === 'super_admin') {
+$roleSlug = $_SESSION['role_slug'] ?? ($_SESSION['role'] ?? '');
+$isManager = ($roleSlug === 'super_admin' || $roleSlug === 'admin');
+$userId    = (int)$_SESSION['user_id'];
+$dealerId  = $_SESSION['dealer_id'] ?? null;
+
+if ($isManager) {
     $dealers = $pdo->query("SELECT * FROM dealers ORDER BY id DESC")->fetchAll();
+} elseif ($roleSlug === 'dealer' && $dealerId) {
+    // Dealer sees themselves
+    $stmt = $pdo->prepare("SELECT * FROM dealers WHERE id = ? ORDER BY id DESC");
+    $stmt->execute([(int)$dealerId]);
+    $dealers = $stmt->fetchAll();
 } else {
+    // Other users see what's assigned to them
     $stmt = $pdo->prepare("SELECT * FROM dealers WHERE assigned_to = ? ORDER BY id DESC");
-    $stmt->execute([(int)$_SESSION['user_id']]);
+    $stmt->execute([$userId]);
     $dealers = $stmt->fetchAll();
 }
-$users = [];
 try {
     if (can('users', 'view')) {
         $users = $pdo->query("SELECT id, name FROM users WHERE is_active = 1 ORDER BY name")->fetchAll();
@@ -214,6 +248,9 @@ try {
 } catch (Throwable $e) {
     $users = [];
 }
+
+// Fetch dealers already having a login
+$dealerUsers = $pdo->query("SELECT dealer_id, username FROM users WHERE dealer_id IS NOT NULL AND is_active = 1")->fetchAll(PDO::FETCH_KEY_PAIR);
 
 include '../includes/header.php';
 ?>
@@ -236,6 +273,7 @@ include '../includes/header.php';
                         <th class="ps-4">Dealer</th>
                         <th>Phone</th>
                         <th>City</th>
+                        <th>Login Account</th>
                         <th>Status</th>
                         <th>Created</th>
                         <?php if (can('dealers','edit') || can('dealers','delete')): ?>
@@ -252,6 +290,21 @@ include '../includes/header.php';
                         </td>
                         <td><?= htmlspecialchars($d['phone'] ?: '-'); ?></td>
                         <td><?= htmlspecialchars($d['city'] ?: '-'); ?></td>
+                        <td>
+                            <?php if (isset($dealerUsers[$d['id']])): ?>
+                                <span class="badge bg-info-subtle text-info border border-info-subtle">
+                                    <i class="bi bi-person-check-fill me-1"></i><?= htmlspecialchars($dealerUsers[$d['id']]); ?>
+                                </span>
+                            <?php else: ?>
+                                <?php if (can('users','add')): ?>
+                                    <button class="btn btn-xs btn-outline-success" onclick='openCreateLogin(<?= json_encode(['id'=>$d['id'], 'name'=>$d['dealer_name'], 'email'=>$d['email'], 'phone'=>$d['phone']], JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT); ?>)'>
+                                        <i class="bi bi-person-plus-fill me-1"></i>Generate Login
+                                    </button>
+                                <?php else: ?>
+                                    <span class="text-muted small">-</span>
+                                <?php endif; ?>
+                            <?php endif; ?>
+                        </td>
                         <td>
                             <?php if ((int)$d['is_active'] === 1): ?>
                                 <span class="badge bg-success">Active</span>
@@ -437,6 +490,48 @@ include '../includes/header.php';
     </div>
 </div>
 
+<!-- Create Dealer Login Modal -->
+<div class="modal fade" id="createLoginModal" tabindex="-1">
+    <div class="modal-dialog">
+        <form method="POST" class="modal-content border-0 shadow-lg">
+            <div class="modal-header bg-success text-white">
+                <h5 class="modal-title fw-bold"><i class="bi bi-person-plus-fill me-2"></i>Generate Dealer Login</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" name="action" value="create_dealer_login">
+                <input type="hidden" name="dealer_id" id="loginDealerId">
+                <div class="mb-3">
+                    <label class="form-label small fw-bold text-muted">Full Name</label>
+                    <input type="text" name="user_name" id="loginFullName" class="form-control" required>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label small fw-bold text-muted">Email</label>
+                    <input type="email" name="user_email" id="loginEmail" class="form-control">
+                </div>
+                <div class="mb-3">
+                    <label class="form-label small fw-bold text-muted">Phone</label>
+                    <input type="text" name="user_phone" id="loginPhone" class="form-control">
+                </div>
+                <div class="mb-3">
+                    <label class="form-label small fw-bold text-muted">Username <span class="text-danger">*</span></label>
+                    <input type="text" name="username" id="loginUsername" class="form-control" required>
+                    <div class="form-text small">This will be used for login.</div>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label small fw-bold text-muted">Password <span class="text-danger">*</span></label>
+                    <input type="password" name="password" class="form-control" required value="123456">
+                    <div class="form-text small">Default: 123456</div>
+                </div>
+            </div>
+            <div class="modal-footer bg-light border-0">
+                <button type="button" class="btn btn-secondary px-4" data-bs-dismiss="modal">Cancel</button>
+                <button type="submit" class="btn btn-success px-4">Generate Login</button>
+            </div>
+        </form>
+    </div>
+</div>
+
 <script>
 const CURRENT_USER_ID = '<?= $_SESSION['user_id'] ?? ''; ?>';
 
@@ -491,6 +586,19 @@ function editDealer(d) {
     }
 
     new bootstrap.Modal(document.getElementById('dealerModal')).show();
+}
+
+function openCreateLogin(d) {
+    document.getElementById('loginDealerId').value = d.id;
+    document.getElementById('loginFullName').value = d.name;
+    document.getElementById('loginEmail').value = d.email || '';
+    document.getElementById('loginPhone').value = d.phone || '';
+    
+    // Generate a default username (normalized name)
+    let suggested = d.name.toLowerCase().replace(/[^a-z0-9]/g, '');
+    document.getElementById('loginUsername').value = suggested;
+    
+    new bootstrap.Modal(document.getElementById('createLoginModal')).show();
 }
 
 function resetSelect(el, placeholder) {
