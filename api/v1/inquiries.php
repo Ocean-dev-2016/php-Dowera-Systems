@@ -276,6 +276,16 @@ try {
         $archId    = (int)($input['architect_id'] ?? 0) ?: null;
         $custId    = (int)($input['customer_id'] ?? 0) ?: null;
         $assigned  = (int)($input['assigned_to'] ?? 0) ?: null;
+
+        // Auto-set dealer_id and assigned_to for logged-in dealers
+        $roleSlug = $user['role_slug'] ?? '';
+        if ($roleSlug === 'dealer') {
+            if (!empty($user['dealer_id'])) {
+                $dealerId = (int)$user['dealer_id'];
+            }
+            $assigned = (int)$userId; // Assign to themselves if dealer
+        }
+
         $status    = trim((string)($input['status'] ?? 'New'));
         
         // Resolve status ID to name

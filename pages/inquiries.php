@@ -797,12 +797,16 @@ if ($filterPriority) { $where[] = "i.priority = ?"; $params[] = $filterPriority;
 
 // User-wise filter
 $roleSlug = $_SESSION['role_slug'] ?? ($_SESSION['role'] ?? '');
+$currentUserId = (int)($_SESSION['user_id'] ?? 0);
 if ($roleSlug === 'dealer' && isset($_SESSION['dealer_id'])) {
-    $where[] = "i.dealer_id = ?";
-    $params[] = (int)$_SESSION['dealer_id'];
+    $dlrId = (int)$_SESSION['dealer_id'];
+    $where[] = "(i.dealer_id = ? OR i.created_by = ? OR i.assigned_to = ?)";
+    $params[] = $dlrId;
+    $params[] = $currentUserId;
+    $params[] = $currentUserId;
 } elseif ($roleSlug !== 'super_admin' && $roleSlug !== 'admin') {
     $where[] = "i.assigned_to = ?";
-    $params[] = (int)$_SESSION['user_id'];
+    $params[] = $currentUserId;
 }
 
 if ($filterStatus) { $where[] = "i.status = ?"; $params[] = $filterStatus; }
@@ -849,11 +853,14 @@ $inquiries = $stmt->fetchAll();
 $scWhere = "WHERE is_active=1";
 $scParams = [];
 if ($roleSlug === 'dealer' && isset($_SESSION['dealer_id'])) {
-    $scWhere .= " AND dealer_id = ?";
-    $scParams[] = (int)$_SESSION['dealer_id'];
+    $dlrId = (int)$_SESSION['dealer_id'];
+    $scWhere .= " AND (dealer_id = ? OR created_by = ? OR assigned_to = ?)";
+    $scParams[] = $dlrId;
+    $scParams[] = $currentUserId;
+    $scParams[] = $currentUserId;
 } elseif ($roleSlug !== 'super_admin' && $roleSlug !== 'admin') {
     $scWhere .= " AND assigned_to = ?";
-    $scParams[] = (int)$_SESSION['user_id'];
+    $scParams[] = $currentUserId;
 }
 
 $scSql = "SELECT status, COUNT(*) cnt FROM inquiries $scWhere GROUP BY status";
