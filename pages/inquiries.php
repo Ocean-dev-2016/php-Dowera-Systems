@@ -236,6 +236,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_action'])) {
     $action = $_POST['ajax_action'];
 
     if ($action === 'save_inquiry') {
+        $currentUserId = (int)($_SESSION['user_id'] ?? 0);
         if (!empty($_POST['inq_id'])) {
             requirePermission('inquiries', 'edit');
         } else {
@@ -280,7 +281,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_action'])) {
         $basic_state_id       = (int)($_POST['basic_state_id'] ?? 0) ?: null;
         $basic_city_id        = (int)($_POST['basic_city_id'] ?? 0) ?: null;
         $basic_pincode        = trim((string)($_POST['basic_pincode'] ?? ''));
-        $currentUserId        = (int)($_SESSION['user_id'] ?? 0);
 
         if (!$source_id) {
             echo json_encode(['ok'=>false,'msg'=>'Inquiry Source is required']);
@@ -535,7 +535,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_action'])) {
                 $basic_customer_name,$basic_contact_person,$basic_mobile,$basic_alt_mobile,$basic_email,$basic_address,
                 $basic_country_id,$basic_state_id,$basic_city_id,$basic_pincode,
                 $source_id,$site_type_id,$assigned,$status,$_POST['lost_reason'] ?? null,$priority,
-                $budget,$notes,$inq_date, (int)($_SESSION['user_id'] ?? 0)
+                $budget,$notes,$inq_date, 1, $currentUserId
             ];
             $placeholders = implode(',', array_fill(0, count($insertVals), '?'));
             for ($i = 0; $i < 3; $i++) {
@@ -544,7 +544,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_action'])) {
                     $stmt = $pdo->prepare("
                         INSERT INTO inquiries
                             ($insertCols)
-                        VALUES ($placeholders,1)
+                        VALUES ($placeholders)
                     ");
                     $vals = $insertVals;
                     $vals[0] = $inq_no;
@@ -591,7 +591,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_action'])) {
             $stmt = $pdo->prepare("
                 INSERT INTO inquiries
                     ($insertCols)
-                VALUES ($placeholders,1)
+                VALUES ($placeholders)
             ");
             // Final attempt (lets SQL error surface if something else is wrong).
             $vals = $insertVals;
