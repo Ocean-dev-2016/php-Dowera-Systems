@@ -83,6 +83,11 @@ try {
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
+    // Define user context for auto-assignment
+    $roleSlug = $_SESSION['role_slug'] ?? ($_SESSION['role'] ?? '');
+    $isManager = ($roleSlug === 'super_admin' || $roleSlug === 'admin');
+    $userId = (int)$_SESSION['user_id'];
+    
     try {
         $countryId = (int)($_POST['country_id'] ?? 0) ?: null;
         $stateId   = (int)($_POST['state_id'] ?? 0) ?: null;
@@ -136,7 +141,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                     sanitize($stateName ?: ($_POST['state'] ?? '')),
                     sanitize($_POST['pincode'] ?? ''),
                     sanitize($_POST['gst_no'] ?? ''),
-                    ($_POST['assigned_to'] ?? '') !== '' ? (int)$_POST['assigned_to'] : null,
+                    ($_POST['assigned_to'] ?? '') !== '' ? (int)$_POST['assigned_to'] : (($roleSlug === 'dealer' || !$isManager) ? $userId : null),
                     sanitize($_POST['remarks'] ?? ''),
                     isset($_POST['is_active']) ? 1 : 0,
                     (int)($_SESSION['user_id'] ?? 0),
@@ -166,7 +171,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                     sanitize($stateName ?: ($_POST['state'] ?? '')),
                     sanitize($_POST['pincode'] ?? ''),
                     sanitize($_POST['gst_no'] ?? ''),
-                    ($_POST['assigned_to'] ?? '') !== '' ? (int)$_POST['assigned_to'] : null,
+                    ($_POST['assigned_to'] ?? '') !== '' ? (int)$_POST['assigned_to'] : (($roleSlug === 'dealer' || !$isManager) ? $userId : null),
                     sanitize($_POST['remarks'] ?? ''),
                     isset($_POST['is_active']) ? 1 : 0,
                     (int)($_SESSION['user_id'] ?? 0),
@@ -450,7 +455,7 @@ include '../includes/header.php';
                         <select name="assigned_to" id="assigned_to" class="form-select">
                             <option value="">-- None --</option>
                             <?php foreach ($users as $u): ?>
-                                <option value="<?= (int)$u['id']; ?>"><?= htmlspecialchars($u['name']); ?></option>
+                                <option value="<?= (int)$u['id']; ?>"<?php if (!$isManager && (int)$u['id'] === $userId): ?> selected="selected"<?php endif; ?>><?= htmlspecialchars($u['name']); ?></option>
                             <?php endforeach; ?>
                         </select>
                     </div>

@@ -68,6 +68,12 @@ if (isset($_GET['convert_inq'])) {
     $convInq = $stmt->fetch(PDO::FETCH_ASSOC);
 }
 
+// Define user context for auto-assignment
+$roleSlug = $_SESSION['role_slug'] ?? ($_SESSION['role'] ?? '');
+$isManager = ($roleSlug === 'super_admin' || $roleSlug === 'admin');
+$userId = (int)$_SESSION['user_id'];
+$currentUser = getCurrentUser($pdo);
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
     try {
         $countryId = (int)($_POST['country_id'] ?? 0) ?: null;
@@ -122,7 +128,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                 sanitize($cityName ?: ($_POST['city'] ?? '')),
                 sanitize($stateName ?: ($_POST['state'] ?? '')),
                 sanitize($_POST['pincode'] ?? ''),
-                ($_POST['assigned_to'] ?? '') !== '' ? (int)$_POST['assigned_to'] : null,
+                ($_POST['assigned_to'] ?? '') !== '' ? (int)$_POST['assigned_to'] : (($roleSlug === 'dealer' || !$isManager) ? $userId : null),
                 sanitize($_POST['remarks'] ?? ''),
                 isset($_POST['is_active']) ? 1 : 0,
                 (int)($_SESSION['user_id'] ?? 0),
@@ -199,10 +205,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
     }
     redirect('pages/architects.php');
 }
-
-$roleSlug = $_SESSION['role_slug'] ?? ($_SESSION['role'] ?? '');
-$isManager = ($roleSlug === 'super_admin' || $roleSlug === 'admin');
-$userId = (int)$_SESSION['user_id'];
 
 if ($isManager) {
     $architects = $pdo->query("SELECT * FROM architects ORDER BY id DESC")->fetchAll();
@@ -376,13 +378,19 @@ include '../includes/header.php';
 
                 <div class="row">
                     <div class="col-md-6 mb-3">
-                        <label class="form-label text-muted small fw-bold">Assigned To</label>
-                        <select name="assigned_to" id="assigned_to" class="form-select">
-                            <option value="">-- None --</option>
-                            <?php foreach ($users as $u): ?>
-                                <option value="<?= (int)$u['id']; ?>"><?= htmlspecialchars($u['name']); ?></option>
-                            <?php endforeach; ?>
-                        </select>
+                        <?php if ($isManager): ?>
+                            <label class="form-label text-muted small fw-bold">Assigned To</label>
+                            <select name="assigned_to" id="assigned_to" class="form-select">
+                                <option value="">-- None --</option>
+                                <?php foreach ($users as $u): ?>
+                                    <option value="<?= (int)$u['id']; ?>"><?= htmlspecialchars($u['name']); ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        <?php else: ?>
+                            <input type="hidden" name="assigned_to" id="assigned_to" value="<?= (int)$userId; ?>">
+                            <label class="form-label text-muted small fw-bold">Assigned To</label>
+                            <input type="text" class="form-control" value="<?= htmlspecialchars((string)($currentUser['name'] ?? 'Assigned')); ?>" readonly>
+                        <?php endif; ?>
                     </div>
                     <div class="col-md-6 mb-3">
                         <label class="form-label text-muted small fw-bold">Email</label>
