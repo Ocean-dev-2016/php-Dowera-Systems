@@ -527,7 +527,9 @@ require_once __DIR__ . '/../includes/header.php';
         <h5 class="mb-0">Follow-ups</h5>
         <div class="d-flex gap-2 flex-wrap">
             <a class="btn btn-sm btn-outline-secondary" href="<?= BASE_URL ?>pages/inquiries.php">All Inquiries</a>
+            <?php if (can('followup_statuses','view')): ?>
             <a class="btn btn-sm btn-outline-secondary" href="<?= BASE_URL ?>pages/followup_statuses.php">Manage Follow-up Statuses</a>
+            <?php endif; ?>
         </div>
     </div>
 

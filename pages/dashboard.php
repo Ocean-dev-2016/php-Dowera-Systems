@@ -526,9 +526,11 @@ require_once __DIR__ . '/../includes/header.php';
     <span style="margin-left:auto;color:var(--red-primary);font-weight:700;">
         <?= $totalInquiries ?> Total Inquiries
     </span>
+    <?php if (can('inquiry_statuses','view')): ?>
     <a href="<?= BASE_URL ?>pages/inquiry_statuses.php" style="color:var(--text-faint);font-size:0.72rem;margin-left:1rem;text-decoration:none;" title="Manage status colors">
         <i class="bi bi-palette-fill"></i> Manage Status Colors
     </a>
+    <?php endif; ?>
 </div>
 
 <!-- ════ INQUIRY STATUS BAR — fully dynamic from master ════════ -->
@@ -742,9 +744,11 @@ require_once __DIR__ . '/../includes/header.php';
         <div class="lms-card" style="animation-delay:0.29s;">
             <div class="lms-card-header">
                 <div class="lms-card-title"><i class="bi bi-bar-chart-fill text-red"></i> Status Overview</div>
+                <?php if (can('inquiry_statuses','view')): ?>
                 <a href="<?= BASE_URL ?>pages/inquiry_statuses.php" class="btn-lms btn-lms-ghost btn-lms-sm" title="Manage Colors">
                     <i class="bi bi-palette-fill"></i>
                 </a>
+                <?php endif; ?>
             </div>
             <div class="lms-card-body">
                 <?php

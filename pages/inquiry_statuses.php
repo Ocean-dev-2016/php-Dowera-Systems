@@ -9,6 +9,19 @@ $activeNav = 'inquiry_statuses';
 
 requireAuth();
 
+// Ensure inquiry-status-master permissions exist in DB for role mapping.
+try {
+    $permSeed = [
+        ['inquiry_statuses','view','View Inquiry Status Master'],
+        ['inquiry_statuses','edit','Manage Inquiry Status Master'],
+    ];
+    $ins = $pdo->prepare("INSERT IGNORE INTO permissions (module, permission_key, label) VALUES (?,?,?)");
+    foreach ($permSeed as $p) $ins->execute($p);
+} catch (Throwable $e) {}
+
+requirePermission('inquiry_statuses', 'view');
+$canManageInqStatus = can('inquiry_statuses', 'edit');
+
 // ── Auto-create table if not exists ──────────────────────────
 $pdo->exec("
 CREATE TABLE IF NOT EXISTS `inquiry_statuses` (
@@ -61,6 +74,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_action'])) {
     $a = $_POST['ajax_action'];
 
     if ($a === 'save') {
+        if (!$canManageInqStatus) { echo json_encode(['ok'=>false,'msg'=>'Permission denied']); exit; }
         $id     = (int)($_POST['id'] ?? 0);
         $type   = $_POST['type']   ?? 'Inquiry';
         $name   = trim($_POST['status_name'] ?? '');
@@ -86,6 +100,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_action'])) {
     }
 
     if ($a === 'delete') {
+        if (!$canManageInqStatus) { echo json_encode(['ok'=>false,'msg'=>'Permission denied']); exit; }
         $id = (int)($_POST['id'] ?? 0);
         $def = (int)$pdo->query("SELECT is_default FROM inquiry_statuses WHERE id=$id")->fetchColumn();
         if ($def) { echo json_encode(['ok'=>false,'msg'=>'Cannot delete a default status']); exit; }
@@ -95,6 +110,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_action'])) {
     }
 
     if ($a === 'toggle_active') {
+        if (!$canManageInqStatus) { echo json_encode(['ok'=>false,'msg'=>'Permission denied']); exit; }
         $id  = (int)($_POST['id'] ?? 0);
         $cur = (int)$pdo->query("SELECT is_active FROM inquiry_statuses WHERE id=$id")->fetchColumn();
         $pdo->prepare("UPDATE inquiry_statuses SET is_active=? WHERE id=?")->execute([1-$cur,$id]);
@@ -334,9 +350,11 @@ require_once __DIR__ . '/../includes/header.php';
         <h2>Inquiry Status Master</h2>
         <div class="page-breadcrumb">Home / Settings / <span>Inquiry Statuses</span></div>
     </div>
+    <?php if ($canManageInqStatus): ?>
     <button class="btn-lms btn-lms-primary" id="btnAddStatus">
         <i class="bi bi-plus-lg"></i> Add Status
     </button>
+    <?php endif; ?>
 </div>
 
 <!-- Info banner -->
@@ -410,17 +428,21 @@ require_once __DIR__ . '/../includes/header.php';
                 </td>
                 <td>
                     <div class="ism-actions">
+                        <?php if ($canManageInqStatus): ?>
                         <button class="ism-btn ism-btn-edit" title="Edit" onclick="openEdit(<?= $s['id'] ?>)">
                             <i class="bi bi-pencil-fill"></i>
                         </button>
-                        <?php if (!$s['is_default']): ?>
-                        <button class="ism-btn ism-btn-del" title="Delete" onclick="deleteStatus(<?= $s['id'] ?>, '<?= htmlspecialchars($s['status_name']) ?>')">
-                            <i class="bi bi-trash-fill"></i>
-                        </button>
-                        <?php else: ?>
-                        <button class="ism-btn" style="border-color:rgba(255,255,255,0.05);color:var(--text-faint);cursor:not-allowed;" title="Default — cannot delete">
-                            <i class="bi bi-lock-fill"></i>
-                        </button>
+                        <?php endif; ?>
+                        <?php if ($canManageInqStatus): ?>
+                            <?php if (!$s['is_default']): ?>
+                            <button class="ism-btn ism-btn-del" title="Delete" onclick="deleteStatus(<?= $s['id'] ?>, '<?= htmlspecialchars($s['status_name']) ?>')">
+                                <i class="bi bi-trash-fill"></i>
+                            </button>
+                            <?php else: ?>
+                            <button class="ism-btn" style="border-color:rgba(255,255,255,0.05);color:var(--text-faint);cursor:not-allowed;" title="Default — cannot delete">
+                                <i class="bi bi-lock-fill"></i>
+                            </button>
+                            <?php endif; ?>
                         <?php endif; ?>
                     </div>
                 </td>
