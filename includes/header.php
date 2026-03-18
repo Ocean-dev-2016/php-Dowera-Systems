@@ -218,13 +218,13 @@ $activeNav = $activeNav ?? '';
                 Site Types
             </a>
             <?php endif; ?>
-            <?php if (can('inquiries','view')): ?>
+            <?php if (can('inquiry_statuses','view')): ?>
             <a href="<?= BASE_URL ?>pages/inquiry_statuses.php" class="nav-item <?= ($activeNav==='inquiry_statuses') ? 'active' : '' ?>">
                 <div class="nav-icon"><i class="bi bi-palette-fill"></i></div>
                 Inquiry Status Master
             </a>
             <?php endif; ?>
-            <?php if (can('followups','view')): ?>
+            <?php if (can('followup_statuses','view')): ?>
             <a href="<?= BASE_URL ?>pages/followup_statuses.php" class="nav-item <?= ($activeNav==='followup_statuses') ? 'active' : '' ?>">
                 <div class="nav-icon"><i class="bi bi-telephone-forward-fill"></i></div>
                 Follow-up Master
@@ -377,7 +377,7 @@ $activeNav = $activeNav ?? '';
                         <i class="bi bi-funnel-fill"></i> Inquiry Sources
                     </a>
                     <?php endif; ?>
-    <?php if (can('followups','edit')): ?>
+    <?php if (can('followup_statuses','view')): ?>
     <a href="<?= BASE_URL ?>pages/followup_statuses.php" class="sd-item">
         <i class="bi bi-telephone-forward-fill"></i> Follow-up Statuses
     </a>

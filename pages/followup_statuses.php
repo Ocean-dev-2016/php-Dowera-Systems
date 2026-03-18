@@ -9,20 +9,19 @@ $activeNav = 'followup_statuses';
 
 requireAuth();
 
-// Ensure follow-up permissions exist in DB for role mapping.
+// Ensure follow-up-status-master permissions exist in DB for role mapping.
 try {
     $permSeed = [
-        ['followups','view','View Follow-ups'],
-        ['followups','add','Add Follow-up'],
-        ['followups','edit','Edit Follow-up'],
+        ['followup_statuses','view','View Follow-up Status Master'],
+        ['followup_statuses','edit','Manage Follow-up Status Master'],
     ];
     $ins = $pdo->prepare("INSERT IGNORE INTO permissions (module, permission_key, label) VALUES (?,?,?)");
     foreach ($permSeed as $p) $ins->execute($p);
 } catch (Throwable $e) {}
 
-requirePermission('followups', 'view');
+requirePermission('followup_statuses', 'view');
 
-$canManage = can('followups', 'edit');
+$canManage = can('followup_statuses', 'edit');
 
 // Shared status master table.
 $pdo->exec("
@@ -62,7 +61,7 @@ if ($count === 0) {
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!$canManage) {
-        requirePermission('followups', 'edit');
+        requirePermission('followup_statuses', 'edit');
     }
 
     $action = $_POST['action'] ?? '';

@@ -88,12 +88,16 @@ $current_page = basename($_SERVER['PHP_SELF']);
         </a>
 
         <div class="text-uppercase text-muted fs-7 fw-bold px-4 mt-3 mb-2"><span>Settings</span></div>
+        <?php if (can('inquiry_statuses','view')): ?>
         <a href="inquiry_statuses.php" class="nav-link <?php echo $current_page == 'inquiry_statuses.php' ? 'active' : ''; ?>">
             <i class="bi bi-palette-fill"></i> <span>Inquiry Status Master</span>
         </a>
+        <?php endif; ?>
+        <?php if (can('followup_statuses','view')): ?>
         <a href="followup_statuses.php" class="nav-link <?php echo $current_page == 'followup_statuses.php' ? 'active' : ''; ?>">
             <i class="bi bi-telephone-forward-fill"></i> <span>Follow-up Status Master</span>
         </a>
+        <?php endif; ?>
         <?php
         // Show Role master link for admins / super admins
         $roleSlug = $_SESSION['role_slug'] ?? ($_SESSION['role'] ?? null);
