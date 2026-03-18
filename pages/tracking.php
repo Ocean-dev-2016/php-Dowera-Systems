@@ -14,11 +14,13 @@ $isManager = ($roleSlug === 'super_admin' || $roleSlug === 'admin');
 $userId    = (int)$_SESSION['user_id'];
 $dealerId  = $_SESSION['dealer_id'] ?? null;
 
+$userIdFilter = isset($_GET['user_id']) ? (int)$_GET['user_id'] : $userId;
+
 // If not manager or dealer, can only see own tracking
 if (!$isManager && !($roleSlug === 'dealer' && $dealerId)) {
     $userIdFilter = $userId;
 } else if ($roleSlug === 'dealer' && $dealerId) {
-    // If dealer, ensure they choice is one of their own or their staff
+    // If dealer, ensure their choice is one of their own or their staff
     $stmtCh = $pdo->prepare("SELECT COUNT(*) FROM users WHERE id = ? AND (id = ? OR dealer_id = ?)");
     $stmtCh->execute([$userIdFilter, $userId, (int)$dealerId]);
     if ((int)$stmtCh->fetchColumn() === 0) {
@@ -30,8 +32,9 @@ if (!$isManager && !($roleSlug === 'dealer' && $dealerId)) {
 $stmtUser = $pdo->prepare("SELECT name, profile_photo FROM users WHERE id = ?");
 $stmtUser->execute([$userIdFilter]);
 $trackingUser = $stmtUser->fetch();
+
 $staffName = $trackingUser['name'] ?? 'Staff';
-$staffPhoto = ($trackingUser['profile_photo']) ? BASE_URL . 'assets/uploads/profiles/' . $trackingUser['profile_photo'] : null;
+$staffPhoto = (!empty($trackingUser['profile_photo'])) ? BASE_URL . 'assets/uploads/profiles/' . $trackingUser['profile_photo'] : null;
 $staffInitial = strtoupper(substr($staffName, 0, 1));
 
 // 1. Fetch Attendance Start/End

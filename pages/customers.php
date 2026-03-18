@@ -414,7 +414,7 @@ include '../includes/header.php';
                         <input type="text" name="customer_code" id="customer_code" class="form-control" required>
                     </div>
                     <div class="col-md-4 mb-3">
-                        <label class="form-label text-muted small fw-bold">GST No</label>
+                        <label class="form-label text-muted small fw-bold">GST No / PAN No</label>
                         <input type="text" name="gst_no" id="gst_no" class="form-control" placeholder="Optional">
                     </div>
                     <div class="col-md-4 mb-3">

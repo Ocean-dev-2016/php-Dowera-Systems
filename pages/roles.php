@@ -19,6 +19,7 @@ try {
         ['followups','view','View Follow-ups'], ['followups','add','Add Follow-up'], ['followups','edit','Edit Follow-up'],
         ['attendance','view','View Attendance'], ['attendance','add','Add Attendance'], ['attendance','view_all','View All Attendance'],
         ['visits','view','View Visits'], ['visits','add','Add Visit'], ['visits','edit','Edit Visit'], ['visits','delete','Delete Visit'], ['visits','view_all','View All Visits'],
+        ['reports','view','View Reports'],
     ];
     $ins = $pdo->prepare("INSERT IGNORE INTO permissions (module, permission_key, label) VALUES (?,?,?)");
     foreach ($permSeed as $p) $ins->execute($p);

@@ -527,7 +527,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_action'])) {
                 basic_customer_name, basic_contact_person, basic_mobile, basic_alt_mobile, basic_email, basic_address,
                 basic_country_id, basic_state_id, basic_city_id, basic_pincode,
                 source_id, site_type_id, assigned_to, status, lost_reason, priority,
-                {$inquiryBudgetCol}, {$inquiryNotesCol}, inquiry_date, is_active
+                {$inquiryBudgetCol}, {$inquiryNotesCol}, inquiry_date, is_active, created_by
             ";
             $insertVals = [
                 null, // inquiry_no (filled per attempt)
@@ -535,7 +535,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_action'])) {
                 $basic_customer_name,$basic_contact_person,$basic_mobile,$basic_alt_mobile,$basic_email,$basic_address,
                 $basic_country_id,$basic_state_id,$basic_city_id,$basic_pincode,
                 $source_id,$site_type_id,$assigned,$status,$_POST['lost_reason'] ?? null,$priority,
-                $budget,$notes,$inq_date,
+                $budget,$notes,$inq_date, (int)($_SESSION['user_id'] ?? 0)
             ];
             $placeholders = implode(',', array_fill(0, count($insertVals), '?'));
             for ($i = 0; $i < 3; $i++) {
