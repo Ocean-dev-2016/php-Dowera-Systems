@@ -316,7 +316,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_action'])) {
         }
 
         // Optional: create lead master on-the-fly when not selecting an existing one.
-        if (($lead_type === 'Dealer' || $lead_type === 'Other') && !$dealer_id) {
+        if ($lead_type === 'Dealer' && !$dealer_id) {
             $name = trim((string)($_POST['dealer_name_new'] ?? ''));
             if ($name === '') {
                 echo json_encode(['ok'=>false,'msg'=>'Dealer Name is required']);
@@ -772,6 +772,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_action'])) {
 $filterStatus = $_GET['status'] ?? '';
 $filterType   = $_GET['type']   ?? '';
 $search       = trim($_GET['q'] ?? '');
+$fromDate     = $_GET['from_date'] ?? '';
+$toDate       = $_GET['to_date'] ?? '';
+$filterAssigned = $_GET['assigned_to'] ?? '';
+$filterSource = $_GET['source_id'] ?? '';
+$filterSite   = $_GET['site_type_id'] ?? '';
+$filterPriority = $_GET['priority'] ?? '';
+
 $viewMode     = strtolower(trim((string)($_GET['view'] ?? 'grid')));
 if (!in_array($viewMode, ['grid', 'card', 'kanban'], true)) $viewMode = 'grid';
 $viewQueryStart = ($viewMode !== 'grid') ? ('?view=' . urlencode($viewMode)) : '';
@@ -779,6 +786,14 @@ $viewQueryJoin  = ($viewMode !== 'grid') ? ('&view=' . urlencode($viewMode)) : '
 
 $where = ["i.is_active = 1"];
 $params = [];
+
+// Date filters
+if ($fromDate) { $where[] = "i.inquiry_date >= ?"; $params[] = $fromDate; }
+if ($toDate)   { $where[] = "i.inquiry_date <= ?"; $params[] = $toDate; }
+if ($filterAssigned) { $where[] = "i.assigned_to = ?"; $params[] = (int)$filterAssigned; }
+if ($filterSource)   { $where[] = "i.source_id = ?"; $params[] = (int)$filterSource; }
+if ($filterSite)     { $where[] = "i.site_type_id = ?"; $params[] = (int)$filterSite; }
+if ($filterPriority) { $where[] = "i.priority = ?"; $params[] = $filterPriority; }
 
 // User-wise filter
 $roleSlug = $_SESSION['role_slug'] ?? ($_SESSION['role'] ?? '');
@@ -925,8 +940,7 @@ require_once __DIR__ . '/../includes/header.php';
     margin-bottom: 1rem;
 }
 .inq-search {
-    flex: 1;
-    min-width: 220px;
+    flex: 0 1 350px;
     position: relative;
 }
 .inq-search input {
@@ -1528,6 +1542,46 @@ require_once __DIR__ . '/../includes/header.php';
     visibility: visible !important; 
     opacity: 1 !important;
 }
+.inq-filter-drawer {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 1.25rem;
+    margin-bottom: 1.5rem;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.1);
+    animation: drawerIn 0.3s ease-out;
+}
+@keyframes drawerIn {
+    from { opacity: 0; transform: translateY(-10px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+[data-theme="light"] .inq-filter-drawer {
+    background: #fff;
+    box-shadow: 0 5px 20px rgba(0,0,0,0.05);
+}
+.lms-label {
+    display: block;
+    font-size: 0.7rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: var(--text-faint);
+    margin-bottom: 0.4rem;
+}
+.lms-control {
+    width: 100%;
+    background: var(--bg-body);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 0.45rem 0.75rem;
+    color: var(--text-primary);
+    font-size: 0.82rem;
+    outline: none;
+    transition: all 0.2s;
+}
+.lms-control:focus {
+    border-color: var(--red-primary);
+}
 </style>
 
 <!-- Toast container -->
@@ -1580,29 +1634,99 @@ require_once __DIR__ . '/../includes/header.php';
 </div>
 
 <!-- Toolbar -->
-<div class="inq-toolbar">
-    <form method="GET" class="inq-search" id="searchForm">
-        <?php if ($filterStatus): ?><input type="hidden" name="status" value="<?= htmlspecialchars($filterStatus) ?>"><?php endif; ?>
-        <?php if ($filterType): ?><input type="hidden" name="type" value="<?= htmlspecialchars($filterType) ?>"><?php endif; ?>
-        <input type="hidden" name="view" value="<?= htmlspecialchars($viewMode) ?>">
-        <i class="bi bi-search"></i>
-        <input type="text" name="q" value="<?= htmlspecialchars($search) ?>" placeholder="Search inquiry, name…" id="searchInput">
-    </form>
-    <div class="inq-view-switch" role="tablist" aria-label="Inquiry View">
-        <button type="button" class="ivs-btn <?= $viewMode==='grid' ? 'active' : '' ?>" onclick="switchView('grid')"><i class="bi bi-table"></i> Grid</button>
-        <button type="button" class="ivs-btn <?= $viewMode==='card' ? 'active' : '' ?>" onclick="switchView('card')"><i class="bi bi-grid-3x3-gap"></i> Card</button>
-        <button type="button" class="ivs-btn <?= $viewMode==='kanban' ? 'active' : '' ?>" onclick="switchView('kanban')"><i class="bi bi-columns-gap"></i> Kanban</button>
+<form method="GET" action="" id="filterForm">
+    <!-- Preserve existing fixed filters as hidden if not in drawer -->
+    <?php if ($filterStatus): ?><input type="hidden" name="status" value="<?= htmlspecialchars($filterStatus) ?>"><?php endif; ?>
+    <input type="hidden" name="view" value="<?= htmlspecialchars($viewMode) ?>">
+
+    <div class="inq-toolbar">
+        <div class="inq-search">
+            <i class="bi bi-search"></i>
+            <input type="text" name="q" value="<?= htmlspecialchars($search) ?>" placeholder="Search inquiry, name…" id="searchInput">
+        </div>
+        
+        <div class="inq-view-switch" role="tablist" aria-label="Inquiry View">
+            <button type="button" class="ivs-btn <?= $viewMode==='grid' ? 'active' : '' ?>" onclick="switchView('grid')"><i class="bi bi-table"></i> Grid</button>
+            <button type="button" class="ivs-btn <?= $viewMode==='card' ? 'active' : '' ?>" onclick="switchView('card')"><i class="bi bi-grid-3x3-gap"></i> Card</button>
+            <button type="button" class="ivs-btn <?= $viewMode==='kanban' ? 'active' : '' ?>" onclick="switchView('kanban')"><i class="bi bi-columns-gap"></i> Kanban</button>
+        </div>
+
+        <select class="inq-filter-sel" name="type" onchange="this.form.submit()">
+            <option value="">All Types</option>
+            <?php if ($roleSlug !== 'dealer'): ?>
+                <option value="Dealer"    <?= $filterType==='Dealer'    ? 'selected':'' ?>>Dealer</option>
+            <?php endif; ?>
+            <option value="Architect" <?= $filterType==='Architect' ? 'selected':'' ?>>Architect</option>
+            <option value="Customer"  <?= $filterType==='Customer'  ? 'selected':'' ?>>Customer</option>
+        </select>
+
+        <button type="button" class="btn-lms btn-lms-outline-primary btn-lms-sm ms-1" onclick="toggleFilterDrawer()">
+            <i class="bi bi-funnel"></i> Filter
+        </button>
+
+        <div style="font-size:0.8rem;color:var(--text-faint);white-space:nowrap;margin-left:auto;">
+            <?= count($inquiries) ?> record<?= count($inquiries) !== 1 ? 's' : '' ?>
+        </div>
     </div>
-    <select class="inq-filter-sel" onchange="filterType(this.value)">
-        <option value="">All Types</option>
-        <option value="Dealer"    <?= $filterType==='Dealer'    ? 'selected':'' ?>>Dealer</option>
-        <option value="Architect" <?= $filterType==='Architect' ? 'selected':'' ?>>Architect</option>
-        <option value="Customer"  <?= $filterType==='Customer'  ? 'selected':'' ?>>Customer</option>
-    </select>
-    <div style="font-size:0.8rem;color:var(--text-faint);white-space:nowrap;">
-        <?= count($inquiries) ?> record<?= count($inquiries) !== 1 ? 's' : '' ?>
+
+    <!-- Filter Drawer -->
+    <div class="inq-filter-drawer" id="filterDrawer" style="display: <?= ($fromDate || $toDate || $filterAssigned || $filterSource || $filterSite || $filterPriority) ? 'block' : 'none' ?>;">
+        <div class="row g-3">
+            <div class="col-md-2">
+                <label class="lms-label">From Date</label>
+                <input type="date" name="from_date" class="lms-control" value="<?= htmlspecialchars($fromDate) ?>">
+            </div>
+            <div class="col-md-2">
+                <label class="lms-label">To Date</label>
+                <input type="date" name="to_date" class="lms-control" value="<?= htmlspecialchars($toDate) ?>">
+            </div>
+            <?php if ($roleSlug !== 'dealer'): ?>
+            <div class="col-md-2">
+                <label class="lms-label">Assigned To</label>
+                <select name="assigned_to" class="lms-control">
+                    <option value="">All Staff</option>
+                    <?php foreach ($users as $u): ?>
+                    <option value="<?= $u['id'] ?>" <?= (int)$filterAssigned===(int)$u['id']?'selected':'' ?>><?= htmlspecialchars($u['name']) ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <?php endif; ?>
+            <div class="col-md-2">
+                <label class="lms-label">Source</label>
+                <select name="source_id" class="lms-control">
+                    <option value="">All Sources</option>
+                    <?php foreach ($sources as $s): ?>
+                    <option value="<?= $s['id'] ?>" <?= (int)$filterSource===(int)$s['id']?'selected':'' ?>><?= htmlspecialchars($s['source_name']) ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="lms-label">Site Type</label>
+                <select name="site_type_id" class="lms-control">
+                    <option value="">All Sites</option>
+                    <?php foreach ($siteTypes as $st): ?>
+                    <option value="<?= $st['id'] ?>" <?= (int)$filterSite===(int)$st['id']?'selected':'' ?>><?= htmlspecialchars($st['site_type_name']) ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <div class="col-md-1">
+                <label class="lms-label">Priority</label>
+                <select name="priority" class="lms-control">
+                    <option value="">All</option>
+                    <option value="High"   <?= $filterPriority==='High'?'selected':'' ?>>High</option>
+                    <option value="Medium" <?= $filterPriority==='Medium'?'selected':'' ?>>Medium</option>
+                    <option value="Low"    <?= $filterPriority==='Low'?'selected':'' ?>>Low</option>
+                </select>
+            </div>
+            <div class="col-md-1 d-flex gap-2">
+                <button type="submit" class="btn-lms btn-lms-primary w-100">Apply</button>
+            </div>
+            <div class="col-md-2">
+                 <a href="<?= BASE_URL ?>pages/inquiries.php?view=<?= $viewMode ?>" class="btn-lms btn-lms-ghost w-100 text-center" style="text-decoration:none;">Reset All</a>
+            </div>
+        </div>
     </div>
-</div>
+</form>
 
 <!-- Inquiries Table -->
 <div class="lms-card" <?= $viewMode==='grid' ? '' : 'style="display:none;"' ?>>
@@ -1634,6 +1758,9 @@ require_once __DIR__ . '/../includes/header.php';
             <?php foreach ($inquiries as $i => $inq):
                 $leadType  = $inq['lead_type'] ?? '';
                 $typeLabel = $leadType ? $leadType : 'Direct';
+                if ($leadType === 'Other' && !empty($inq['architect_name'])) {
+                    $typeLabel = 'Other (' . $inq['architect_name'] . ')';
+                }
                 $leadName = match($leadType) {
                     'Dealer'    => $inq['dealer_name']    ?? '—',
                     'Architect' => ($inq['architect_name'] ?? '—') . (!empty($inq['architect_institute']) ? " (" . $inq['architect_institute'] . ")" : ""),
@@ -1820,6 +1947,9 @@ require_once __DIR__ . '/../includes/header.php';
         <?php foreach ($inquiries as $inq):
             $leadType  = $inq['lead_type'] ?? '';
             $typeLabel = $leadType ? $leadType : 'Direct';
+            if ($leadType === 'Other' && !empty($inq['architect_name'])) {
+                $typeLabel = 'Other (' . $inq['architect_name'] . ')';
+            }
             $leadName = match($leadType) {
                 'Dealer'    => $inq['dealer_name']    ?? '—',
                 'Architect' => $inq['architect_name'] ?? '—',
@@ -1998,7 +2128,10 @@ require_once __DIR__ . '/../includes/header.php';
             <?php if ($items): ?>
                 <?php foreach ($items as $inq):
                     $leadType  = $inq['lead_type'] ?? '';
-                    $typeLabel = $leadType ? $leadType : 'Direct';
+                    $typeLabel = ($leadType && $leadType !== 'Other') ? $leadType : 'Direct';
+                    if ($leadType === 'Other') {
+                        $typeLabel = !empty($inq['architect_name']) ? 'Other (' . $inq['architect_name'] . ')' : 'Other';
+                    }
                     $leadName = match($leadType) {
                         'Dealer'    => $inq['dealer_name']    ?? '—',
                         'Architect' => ($inq['architect_name'] ?? '—') . (!empty($inq['architect_institute']) ? " (" . $inq['architect_institute'] . ")" : ""),
@@ -2168,7 +2301,7 @@ require_once __DIR__ . '/../includes/header.php';
                 <!-- Architect Area (Selection only) -->
                 <div id="field_architect" style="display:none;">
                     <div class="lead-label-row">
-                        <label class="lms-label mb-0">Architect</label>
+                        <label class="lms-label mb-0">Architect <span class="required">*</span></label>
                         <a href="#" class="lead-label-action" id="architectAddNewLink" onclick="setLeadMode('architect','new');return false;">+ Add new architect</a>
                         <a href="#" class="lead-label-action" id="architectSelectExistingLink" onclick="setLeadMode('architect','select');return false;" style="display:none;">Select existing</a>
                     </div>
@@ -2817,9 +2950,20 @@ function updateAddonRequired() {
     const dn = document.getElementById('dealer_name_new');
     const an = document.getElementById('architect_name_new');
     const cn = document.getElementById('customer_name_new');
+    
     if (dn) dn.required = (type === 'Dealer' && isLeadNewMode('dealer'));
     if (an) an.required = ((type === 'Architect' || type === 'Other') && isLeadNewMode('architect'));
     if (cn) cn.required = (type === 'Customer' && isLeadNewMode('customer'));
+
+    // Existing dropdowns
+    const archSel = document.getElementById('architect_id');
+    if (archSel) archSel.required = ((type === 'Architect' || type === 'Other') && isLeadSelectMode('architect'));
+    
+    const dealSel = document.getElementById('dealer_id');
+    if (dealSel) dealSel.required = (type === 'Dealer' && isLeadSelectMode('dealer'));
+    
+    const custSel = document.getElementById('customer_id');
+    if (custSel) custSel.required = (type === 'Customer' && isLeadSelectMode('customer'));
 }
 
 // Show a single, full-width "Contact Person" field (spans both columns).
@@ -3200,6 +3344,15 @@ document.getElementById('status').addEventListener('change', function() {
     const wrap = document.getElementById('lost_reason_field_wrap');
     if (wrap) wrap.style.display = this.value === 'Lost' ? 'block' : 'none';
 });
+
+function toggleFilterDrawer() {
+    const d = document.getElementById('filterDrawer');
+    if (d.style.display === 'none') {
+        d.style.display = 'block';
+    } else {
+        d.style.display = 'none';
+    }
+}
 
 // ── Filter helpers ────────────────────────────────────────────
 function filterType(val) {
