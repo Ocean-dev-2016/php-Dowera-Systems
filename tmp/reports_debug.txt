@@ -1,0 +1,30 @@
+Date: 2026-03-18
+Params: Array
+(
+    [0] => 2026-03-18
+    [1] => 2026-03-18
+    [2] => 2026-03-18
+    [3] => 2026-03-18
+    [4] => 2026-03-18
+)
+
+Rows Count: 4
+Admin Row Example: Array
+(
+    [2] => Array
+        (
+            [id] => 1
+            [name] => admin
+            [profile_photo] => profile_1_1772015034.jpeg
+            [role_name] => Super Admin
+            [role_slug] => super_admin
+            [dealer_name] => 
+            [inq_added] => 2
+            [fu_completed] => 1
+            [visits_done] => 0
+            [converted_won] => 0
+            [att_status] => 
+        )
+
+)
+
