@@ -3479,6 +3479,17 @@ function switchView(mode) {
     window.location = u.toString();
 }
 
+// On small screens, force card view to avoid horizontal scrolling on the grid table.
+(function enforceMobileView() {
+    if (!window.matchMedia || !window.matchMedia('(max-width: 768px)').matches) return;
+    const u = new URL(window.location);
+    const view = u.searchParams.get('view') || 'grid';
+    if (view === 'grid') {
+        u.searchParams.set('view', 'card');
+        window.location.replace(u.toString());
+    }
+})();
+
 function updateKanbanCounts() {
     document.querySelectorAll('.inq-kanban-col').forEach(col => {
         const countEl = col.querySelector('.inq-kanban-count');
