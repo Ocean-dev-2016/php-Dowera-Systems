@@ -2308,13 +2308,13 @@ require_once __DIR__ . '/../includes/header.php';
                 <!-- Architect Area (Selection only) -->
                 <div id="field_architect" style="display:none;">
                     <div class="lead-label-row">
-                        <label class="lms-label mb-0">Architect <span class="required">*</span></label>
-                        <a href="#" class="lead-label-action" id="architectAddNewLink" onclick="setLeadMode('architect','new');return false;">+ Add new architect</a>
+                        <label class="lms-label mb-0">Architect / Interior <span class="required">*</span></label>
+                        <a href="#" class="lead-label-action" id="architectAddNewLink" onclick="setLeadMode('architect','new');return false;">+ Add new architect / interior</a>
                         <a href="#" class="lead-label-action" id="architectSelectExistingLink" onclick="setLeadMode('architect','select');return false;" style="display:none;">Select existing</a>
                     </div>
                     <div class="lead-mode lead-mode-select" id="architectSelectWrap">
                         <select class="lms-control" name="architect_id" id="architect_id">
-                            <option value="">— Select Architect —</option>
+                            <option value="">— Select Architect / Interior —</option>
                             <?php foreach ($architects as $a): ?>
                             <option value="<?= (int)$a['id'] ?>"
                                     data-contact-person="<?= htmlspecialchars($a['contact_person'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"

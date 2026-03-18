@@ -298,6 +298,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
 $roleSlug = $_SESSION['role_slug'] ?? ($_SESSION['role'] ?? '');
 $isManager = ($roleSlug === 'super_admin' || $roleSlug === 'admin');
 $userId = (int)$_SESSION['user_id'];
+$currentUser = getCurrentUser($pdo);
 
 if ($isManager) {
     $customers = $pdo->query("SELECT * FROM customers ORDER BY id DESC")->fetchAll();
@@ -451,13 +452,19 @@ include '../includes/header.php';
 
                 <div class="row">
                     <div class="col-md-6 mb-3">
-                        <label class="form-label text-muted small fw-bold">Assigned To</label>
-                        <select name="assigned_to" id="assigned_to" class="form-select">
-                            <option value="">-- None --</option>
-                            <?php foreach ($users as $u): ?>
-                                <option value="<?= (int)$u['id']; ?>"<?php if (!$isManager && (int)$u['id'] === $userId): ?> selected="selected"<?php endif; ?>><?= htmlspecialchars($u['name']); ?></option>
-                            <?php endforeach; ?>
-                        </select>
+                        <?php if ($isManager): ?>
+                            <label class="form-label text-muted small fw-bold">Assigned To</label>
+                            <select name="assigned_to" id="assigned_to" class="form-select">
+                                <option value="">-- None --</option>
+                                <?php foreach ($users as $u): ?>
+                                    <option value="<?= (int)$u['id']; ?>"><?= htmlspecialchars($u['name']); ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        <?php else: ?>
+                            <input type="hidden" name="assigned_to" id="assigned_to" value="<?= (int)$userId; ?>">
+                            <label class="form-label text-muted small fw-bold">Assigned To</label>
+                            <input type="text" class="form-control" value="<?= htmlspecialchars((string)($currentUser['name'] ?? 'Assigned')); ?>" readonly>
+                        <?php endif; ?>
                     </div>
                     <div class="col-md-6 mb-3">
                         <label class="form-label text-muted small fw-bold">Email</label>
