@@ -484,7 +484,7 @@ require_once __DIR__ . '/../includes/header.php';
                 <i class="bi bi-trophy-fill"></i>
             </div>
             <div>
-                <div class="text-muted small fw-bold text-uppercase" style="letter-spacing:0.5px">Won Cases</div>
+                <div class="text-muted small fw-bold text-uppercase" style="letter-spacing:0.5px">Won</div>
                 <div class="h3 mb-0 fw-900"><?= number_format($totalWon) ?></div>
             </div>
         </div>

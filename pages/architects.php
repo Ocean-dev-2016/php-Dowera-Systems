@@ -1,4 +1,4 @@
-    <?php
+<?php
 require_once dirname(__DIR__) . '/config/db.php';
 require_once dirname(__DIR__) . '/includes/functions.php';
 requireAuth();
@@ -367,6 +367,17 @@ include '../includes/header.php';
 
                 <div class="row">
                     <div class="col-md-6 mb-3">
+                        <label class="form-label text-muted small fw-bold">Phone <span class="text-danger">*</span></label>
+                        <input type="text" name="phone" id="phone" class="form-control" required>
+                    </div>
+                    <div class="col-md-6 mb-3">
+                        <label class="form-label text-muted small fw-bold">Alternate Phone</label>
+                        <input type="text" name="alternate_phone" id="alternate_phone" class="form-control">
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="col-md-6 mb-3">
                         <label class="form-label text-muted small fw-bold">Firm Name</label>
                         <input type="text" name="firm_name" id="firm_name" class="form-control">
                     </div>
@@ -395,17 +406,6 @@ include '../includes/header.php';
                     <div class="col-md-6 mb-3">
                         <label class="form-label text-muted small fw-bold">Email</label>
                         <input type="email" name="email" id="email" class="form-control">
-                    </div>
-                </div>
-
-                <div class="row">
-                    <div class="col-md-6 mb-3">
-                        <label class="form-label text-muted small fw-bold">Phone <span class="text-danger">*</span></label>
-                        <input type="text" name="phone" id="phone" class="form-control" required>
-                    </div>
-                    <div class="col-md-6 mb-3">
-                        <label class="form-label text-muted small fw-bold">Alternate Phone</label>
-                        <input type="text" name="alternate_phone" id="alternate_phone" class="form-control">
                     </div>
                 </div>
 

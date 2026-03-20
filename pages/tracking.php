@@ -71,7 +71,23 @@ $stmtLocs = $pdo->prepare("
 $stmtLocs->execute([$userIdFilter, $dateFilter]);
 $locs = $stmtLocs->fetchAll();
 
-// 4. Prepare Tracking Data for Map
+// 4. Fetch Activity Dates for the Picker (last 6 months)
+$activityDates = [];
+if ($userIdFilter) {
+    try {
+        $stmtAct = $pdo->prepare("
+            SELECT DISTINCT DATE(attendance_in_date) as d FROM attendance WHERE user_id = ? AND attendance_in_date > DATE_SUB(CURDATE(), INTERVAL 6 MONTH)
+            UNION
+            SELECT DISTINCT DATE(visit_start_date) as d FROM visits WHERE created_by = ? AND visit_start_date > DATE_SUB(CURDATE(), INTERVAL 6 MONTH)
+            UNION
+            SELECT DISTINCT DATE(created_at) as d FROM user_locations WHERE user_id = ? AND created_at > DATE_SUB(CURDATE(), INTERVAL 6 MONTH)
+        ");
+        $stmtAct->execute([$userIdFilter, $userIdFilter, $userIdFilter]);
+        $activityDates = $stmtAct->fetchAll(PDO::FETCH_COLUMN);
+    } catch (Throwable $e) {}
+}
+
+// 5. Prepare Tracking Data for Map
 $trackingPoints = [];
 
 // Add Punch In
@@ -170,6 +186,10 @@ include '../includes/header.php';
 <!-- PolylineDecorator for Directional Arrows -->
 <script src="https://unpkg.com/leaflet-polyline-decorator@1.6.0/dist/leaflet.polylineDecorator.js"></script>
 
+<!-- Flatpickr for Advanced Datepicker -->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
+<script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+
 <div class="row mb-4">
     <div class="col-md-8">
         <h4 class="mb-0 text-primary-dark fw-bold">Live Visit Tracking & Route</h4>
@@ -195,7 +215,10 @@ include '../includes/header.php';
                 <?php endforeach; ?>
             </select>
             <?php endif; ?>
-            <input type="date" name="date" class="form-control form-control-sm" value="<?= $dateFilter ?>" onchange="this.form.submit()">
+            <div class="input-group input-group-sm" id="trackDatePickerGroup" style="max-width: 180px;">
+                <span class="input-group-text bg-white border-end-0" data-toggle><i class="bi bi-calendar3 text-primary"></i></span>
+                <input type="text" id="trackDatePicker" name="date" class="form-control border-start-0" value="<?= $dateFilter ?>" placeholder="Select Date" data-input readonly>
+            </div>
         </form>
     </div>
 </div>
@@ -378,10 +401,23 @@ include '../includes/header.php';
 }
 .leaflet-popup-content { margin: 0 !important; width: auto !important; }
 .leaflet-popup-tip { display:none; }
+
+/* Flatpickr Custom Highlight: No Location/Activity Dates (Red) */
+.fp-inactive-day {
+    background-color: #ffeef0 !important;
+    border: 1.5px solid #ff4d4f !important;
+    color: #ff4d4f !important;
+    border-radius: 6px !important;
+}
+.fp-inactive-day:hover {
+    background-color: #dc3545 !important;
+    color: white !important;
+}
 </style>
 
 <script>
 document.addEventListener('DOMContentLoaded', function() {
+    const activityDates = <?= json_encode($activityDates) ?>;
     const trackingPoints = <?= json_encode($trackingPoints) ?>;
     const staffPhoto     = <?= json_encode($staffPhoto) ?>;
     const staffName      = <?= json_encode($staffName) ?>;
@@ -397,6 +433,35 @@ document.addEventListener('DOMContentLoaded', function() {
         }).addTo(m);
         return m;
     }
+
+    // --- AUTO-REFRESH (Every 60 seconds) ---
+    setTimeout(() => { window.location.reload(); }, 60000); 
+
+    // --- Flatpickr Initialization ---
+    flatpickr("#trackDatePickerGroup", {
+        wrap: true,
+        dateFormat: "Y-m-d",
+        altInput: true,
+        altFormat: "d/m/Y",
+        defaultDate: "<?= $dateFilter ?>",
+        maxDate: "today",
+        onDayCreate: function(dObj, dStr, fp, dayElem) {
+            const d = dayElem.dateObj;
+            const y = d.getFullYear();
+            const m = String(d.getMonth() + 1).padStart(2, '0');
+            const day = String(d.getDate()).padStart(2, '0');
+            const dateStr = `${y}-${m}-${day}`;
+            const today = new Date();
+            today.setHours(0,0,0,0);
+            if (d < today && !activityDates.includes(dateStr)) {
+                dayElem.classList.add("fp-inactive-day");
+                dayElem.setAttribute("title", "No Location/Activity Recorded");
+            }
+        },
+        onChange: function(selectedDates, dateStr) {
+            if (dateStr) { document.getElementById('trackDatePicker').form.submit(); }
+        }
+    });
 
     if (trackingPoints.length === 0) {
         makeMap('trackingMap', [20.5937, 78.9629], 5);
@@ -584,12 +649,6 @@ document.addEventListener('DOMContentLoaded', function() {
         map.setView(latlngs[0], 16);
     }
 
-    // --- AUTO-REFRESH (Every 60 seconds) ---
-    // This ensures that new pins generated from the mobile app show up 
-    // without the admin needing to press refresh manually.
-    setTimeout(() => {
-        window.location.reload();
-    }, 60000); 
 });
 </script>
 

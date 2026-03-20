@@ -2389,6 +2389,10 @@ require_once __DIR__ . '/../includes/header.php';
                 <div class="lead-mode lead-mode-new" id="architectNewWrap" style="display:none;">
                     <label class="lms-label">Architect Name <span class="required">*</span></label>
                     <input class="lms-control" type="text" name="architect_name_new" id="architect_name_new" placeholder="Architect Name" style="text-transform: uppercase;" oninput="this.value = this.value.toUpperCase()">
+                    <div style="margin-top:0.75rem;">
+                        <label class="lms-label">Contact Number <span class="required">*</span></label>
+                        <input class="lms-control" type="text" name="architect_phone_new" id="architect_phone_new" placeholder="Contact Number">
+                    </div>
                     <div class="form-grid-2" style="margin-top:0.75rem;">
                         <div>
                             <label class="lms-label">Firm Name</label>
@@ -2960,6 +2964,10 @@ function updateAddonRequired() {
     
     if (dn) dn.required = (type === 'Dealer' && isLeadNewMode('dealer'));
     if (an) an.required = ((type === 'Architect' || type === 'Other') && isLeadNewMode('architect'));
+    
+    // Also make architect contact number required in 'new' mode
+    const ap = document.getElementById('architect_phone_new');
+    if (ap) ap.required = ((type === 'Architect' || type === 'Other') && isLeadNewMode('architect'));
     if (cn) cn.required = (type === 'Customer' && isLeadNewMode('customer'));
 
     // Existing dropdowns
