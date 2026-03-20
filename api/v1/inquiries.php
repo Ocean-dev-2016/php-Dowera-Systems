@@ -62,6 +62,8 @@ function inquiriesRow(array $r): array {
         'architect_name' => (string)($r['architect_name'] ?? ''),
         'customer_id'   => (int)($r['customer_id'] ?? 0),
         'customer_name' => (string)($r['customer_name'] ?? ''),
+        'site_type_id'  => (int)($r['site_type_id'] ?? 0),
+        'site_type_name'=> (string)($r['site_type_name'] ?? ''),
         'source_id'     => (int)($r['source_id'] ?? 0),
         'source_name'   => (string)($r['source_name'] ?? ''),
         'assigned_to'   => $assignedTo > 0 ? $assignedTo : null,
@@ -111,6 +113,7 @@ try {
                    u.name AS assigned_name, src.source_name,
                    ist.id AS status_id,
                    ist.color1 AS status_color1, ist.color2 AS status_color2, ist.text_color AS status_text_color,
+                   st.site_type_name,
                    bc.country_name AS basic_country_name,
                    bs.state_name AS basic_state_name,
                    bci.city_name AS basic_city_name
@@ -124,6 +127,7 @@ try {
             LEFT JOIN countries bc ON i.basic_country_id = bc.id
             LEFT JOIN states bs ON i.basic_state_id = bs.id
             LEFT JOIN cities bci ON i.basic_city_id = bci.id
+            LEFT JOIN site_types st ON i.site_type_id = st.id
             WHERE i.id = ?
         ";
         $params = [$id];
@@ -198,6 +202,10 @@ try {
             $where[] = "i.inquiry_date <= ?";
             $params[] = $toDate;
         }
+        if (isset($in['site_type_id']) && $in['site_type_id'] !== '') {
+            $where[] = "i.site_type_id = ?";
+            $params[] = (int)$in['site_type_id'];
+        }
         if ($q !== '') {
             $where[] = "(
                 i.inquiry_no LIKE ?
@@ -230,6 +238,7 @@ try {
                    u.name AS assigned_name, src.source_name,
                    ist.id AS status_id,
                    ist.color1 AS status_color1, ist.color2 AS status_color2, ist.text_color AS status_text_color,
+                   st.site_type_name,
                    bc.country_name AS basic_country_name,
                    bs.state_name AS basic_state_name,
                    bci.city_name AS basic_city_name
@@ -243,6 +252,7 @@ try {
             LEFT JOIN countries bc ON i.basic_country_id = bc.id
             LEFT JOIN states bs ON i.basic_state_id = bs.id
             LEFT JOIN cities bci ON i.basic_city_id = bci.id
+            LEFT JOIN site_types st ON i.site_type_id = st.id
             $whereSql
             ORDER BY i.id DESC
             LIMIT $perPage OFFSET $offset
@@ -275,6 +285,7 @@ try {
         $dealerId  = (int)($input['dealer_id'] ?? 0) ?: null;
         $archId    = (int)($input['architect_id'] ?? 0) ?: null;
         $custId    = (int)($input['customer_id'] ?? 0) ?: null;
+        $siteTypeId = (int)($input['site_type_id'] ?? 0) ?: null;
         $assigned  = (int)($input['assigned_to'] ?? 0) ?: null;
 
         // Auto-set dealer_id and assigned_to for logged-in dealers
@@ -349,7 +360,7 @@ try {
                     (inquiry_no, lead_type, dealer_id, architect_id, customer_id,
                      basic_customer_name, basic_contact_person, basic_mobile, basic_email, basic_address,
                      basic_country_id, basic_state_id, basic_city_id, basic_pincode,
-                     source_id, assigned_to, status, priority,
+                     source_id, site_type_id, assigned_to, status, priority,
                      {$dynamicCols['budget']}, {$dynamicCols['notes']}, inquiry_date, is_active, created_by)
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
                 ");
@@ -357,7 +368,7 @@ try {
                     $inqNo, $leadType, $dealerId, $archId, $custId,
                     $basicName, $basicContact, $basicMobile, $basicEmail, $basicAddress,
                     $basicCountry, $basicState, $basicCity, $basicPincode,
-                    $sourceId, $assigned, $status, $priority,
+                    $sourceId, $siteTypeId, $assigned, $status, $priority,
                     $budget, $notes, $inqDate, $userId
                 ]);
                 $newId = (int)$pdo->lastInsertId();
@@ -395,7 +406,7 @@ try {
             'lead_type', 'dealer_id', 'architect_id', 'customer_id',
             'basic_customer_name', 'basic_contact_person', 'basic_mobile', 'basic_email', 'basic_address',
             'basic_country_id', 'basic_state_id', 'basic_city_id', 'basic_pincode',
-            'source_id', 'assigned_to', 'status', 'priority', 'inquiry_date', 'budget', 'notes'
+            'source_id', 'site_type_id', 'assigned_to', 'status', 'priority', 'inquiry_date', 'budget', 'notes'
         ];
 
         $set = [];
