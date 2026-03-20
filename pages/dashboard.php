@@ -542,7 +542,7 @@ require_once __DIR__ . '/../includes/header.php';
     $tc    = $sm['text_color'];
     $cnt   = $statusCounts[$sName] ?? 0;
     $href  = BASE_URL . 'pages/inquiries.php?status=' . urlencode($sName);
-    $icons = ['bi-lightning-charge-fill','bi-arrow-repeat','bi-patch-check-fill','bi-trophy-fill','bi-x-circle-fill','bi-pause-circle-fill','bi-dash-circle-fill','bi-file-earmark-x-fill'];
+    $icons = ['bi-lightning-charge-fill','bi-arrow-repeat','bi-trophy-fill','bi-patch-check-fill','bi-x-circle-fill','bi-pause-circle-fill','bi-dash-circle-fill','bi-file-earmark-x-fill'];
     $icon  = $icons[$idx % count($icons)];
 ?>
     <a href="<?= $href ?>" class="isb-card"
