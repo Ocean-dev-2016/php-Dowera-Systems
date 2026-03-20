@@ -58,8 +58,7 @@ try {
         foreach ($statusRows as $r) {
             $statusCounts[$r['status']] = (int)$r['cnt'];
         }
-        $statusCounts = (object)$statusCounts;
-        $totalInquiries = array_sum((array)$statusCounts);
+        $totalInquiries = array_sum($statusCounts);
 
         // Master counts
         $totalDealers = 0;
@@ -124,7 +123,7 @@ try {
 
         apiJson(200, 'Dashboard stats fetched', [
             'total_inquiries'  => $totalInquiries,
-            'status_counts'    => $statusCounts,
+            'status_counts'    => (object)$statusCounts,
             'lead_type_split'  => $byType,
             'inquiry_followUp_data' => [
                 [
@@ -184,11 +183,10 @@ try {
         foreach ($statusRows as $r) {
             $statusCounts[$r['status']] = (int)$r['cnt'];
         }
-        $statusCounts = (object)$statusCounts;
 
         apiJson(200, 'Status counts fetched', [
-            'status_counts' => $statusCounts,
-            'total' => array_sum((array)$statusCounts),
+            'status_counts' => (object)$statusCounts,
+            'total' => array_sum($statusCounts),
         ], 200);
     }
 
