@@ -322,6 +322,7 @@ try {
         $basicName    = sanitize((string)($input['basic_customer_name'] ?? ''));
         $basicContact = sanitize((string)($input['basic_contact_person'] ?? ''));
         $basicMobile  = sanitize((string)($input['basic_mobile'] ?? ''));
+        $basicAltMobile = sanitize((string)($input['basic_alt_mobile'] ?? ''));
         $basicEmail   = sanitize((string)($input['basic_email'] ?? ''));
         $basicAddress = sanitize((string)($input['basic_address'] ?? ''));
         $basicCountry = !empty($input['basic_country_id']) ? (int)$input['basic_country_id'] : null;
@@ -358,15 +359,15 @@ try {
                 $stmt = $pdo->prepare("
                     INSERT INTO inquiries
                     (inquiry_no, lead_type, dealer_id, architect_id, customer_id,
-                     basic_customer_name, basic_contact_person, basic_mobile, basic_email, basic_address,
+                     basic_customer_name, basic_contact_person, basic_mobile, basic_alt_mobile, basic_email, basic_address,
                      basic_country_id, basic_state_id, basic_city_id, basic_pincode,
                      source_id, site_type_id, assigned_to, status, priority,
                      {$dynamicCols['budget']}, {$dynamicCols['notes']}, inquiry_date, is_active, created_by)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
                 ");
                 $stmt->execute([
                     $inqNo, $leadType, $dealerId, $archId, $custId,
-                    $basicName, $basicContact, $basicMobile, $basicEmail, $basicAddress,
+                    $basicName, $basicContact, $basicMobile, $basicAltMobile, $basicEmail, $basicAddress,
                     $basicCountry, $basicState, $basicCity, $basicPincode,
                     $sourceId, $siteTypeId, $assigned, $status, $priority,
                     $budget, $notes, $inqDate, $userId
@@ -404,7 +405,7 @@ try {
 
         $allowedFields = [
             'lead_type', 'dealer_id', 'architect_id', 'customer_id',
-            'basic_customer_name', 'basic_contact_person', 'basic_mobile', 'basic_email', 'basic_address',
+            'basic_customer_name', 'basic_contact_person', 'basic_mobile', 'basic_alt_mobile', 'basic_email', 'basic_address',
             'basic_country_id', 'basic_state_id', 'basic_city_id', 'basic_pincode',
             'source_id', 'site_type_id', 'assigned_to', 'status', 'priority', 'inquiry_date', 'budget', 'notes'
         ];
