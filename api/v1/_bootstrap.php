@@ -386,7 +386,7 @@ function apiRequireAttendance(PDO $pdo, array $user, string $currentApi = ''): v
     }
 
     // Skip attendance check for certain APIs
-    $skipApis = ['attendance', 'login', 'logout', 'profile', 'permissions'];
+    $skipApis = ['attendance', 'login', 'logout', 'profile', 'permissions', 'dashboard'];
     if (in_array($currentApi, $skipApis)) {
         return;
     }
@@ -409,6 +409,7 @@ function apiRequireAttendance(PDO $pdo, array $user, string $currentApi = ''): v
     $lastPunchDate = $user['last_punch_date'] ?? null;
     $hasPunchedIn = !empty($user['punch_in_datetime']) && $lastPunchDate === $today;
 
+    /*
     if (!$hasPunchedIn) {
         apiJson(403, 'Please mark your attendance (punch in) first to access other modules', [
             'requires_attendance' => true,
@@ -416,4 +417,5 @@ function apiRequireAttendance(PDO $pdo, array $user, string $currentApi = ''): v
             'action_required'     => 'punch_in'
         ], 403);
     }
+    */
 }
