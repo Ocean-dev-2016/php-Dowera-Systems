@@ -1901,7 +1901,7 @@ require_once __DIR__ . '/../includes/header.php';
                     <div class="inq-actions">
                         <?php 
                         $inqId = (int)$inq['id'];
-                        if ($canEdit && empty($inq['customer_id']) && empty($inq['dealer_id']) && empty($inq['architect_id'])): ?>
+                        if ($canEdit && empty($inq['customer_id']) && (strcasecmp($inq['lead_type'] ?? '', 'Other') === 0 || empty($inq['lead_type']))): ?>
                         <button class="inq-btn-convert" title="Convert to Customer" onclick="doConvertRedirect('customers', <?= $inqId ?>)">
                             <i class="bi bi-person-plus-fill"></i>
                         </button>
@@ -2079,7 +2079,7 @@ require_once __DIR__ . '/../includes/header.php';
             </div>
             <?php if ($canEdit || $canDelete || $canFollowups): ?>
             <div class="inq-card-actions">
-                <?php if ($canEdit && empty($inq['customer_id']) && empty($inq['dealer_id']) && empty($inq['architect_id'])): ?>
+                <?php if ($canEdit && empty($inq['customer_id']) && (strcasecmp($inq['lead_type'] ?? '', 'Other') === 0 || empty($inq['lead_type']))): ?>
                 <button class="inq-btn-convert" title="Convert to Customer" onclick="doConvertRedirect('customers', <?= (int)$inq['id'] ?>)">
                     <i class="bi bi-person-plus-fill"></i>
                 </button>
@@ -2208,7 +2208,7 @@ require_once __DIR__ . '/../includes/header.php';
                         </div>
                         <?php if ($canEdit || $canDelete || $canFollowups): ?>
                         <div class="inq-actions">
-                            <?php if ($canEdit && empty($inq['customer_id']) && empty($inq['dealer_id']) && empty($inq['architect_id'])): ?>
+                            <?php if ($canEdit && empty($inq['customer_id']) && (strcasecmp($inq['lead_type'] ?? '', 'Other') === 0 || empty($inq['lead_type']))): ?>
                             <button class="inq-btn-convert" title="Convert to Customer" onclick="doConvertRedirect('customers', <?= (int)$inq['id'] ?>)">
                                 <i class="bi bi-person-plus-fill"></i>
                             </button>
