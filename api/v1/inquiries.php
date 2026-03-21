@@ -362,7 +362,7 @@ try {
                      basic_country_id, basic_state_id, basic_city_id, basic_pincode,
                      source_id, site_type_id, assigned_to, status, priority,
                      {$dynamicCols['budget']}, {$dynamicCols['notes']}, inquiry_date, is_active, created_by)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
                 ");
                 $stmt->execute([
                     $inqNo, $leadType, $dealerId, $archId, $custId,
