@@ -82,7 +82,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['action'])) {
                 $stmt->execute($params);
                 setFlash('success', 'User updated successfully!');
             } else {
-                $stmt = $pdo->prepare("INSERT INTO users (name, username, email, phone, password, role_id, dealer_id, is_active, disable_auto_logout, profile_photo, punch_in_time, punch_out_time) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)");
+                $stmt = $pdo->prepare("INSERT INTO users (name, username, email, phone, password, role_id, dealer_id, is_active, disable_auto_logout, profile_photo, punch_in_time, punch_out_time) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
                 $stmt->execute([$name, $username, $email, $phone, password_hash($password, PASSWORD_DEFAULT), $roleId, (int)$_POST['dealer_id'] ?: null, $isActive, $disableAutoLogout, $profilePhoto, $_POST['punch_in_time'] ?: '09:00:00', $_POST['punch_out_time'] ?: '18:00:00']);
                 setFlash('success', 'User added successfully!');
             }
