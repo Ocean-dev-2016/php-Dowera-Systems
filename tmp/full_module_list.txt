@@ -1,0 +1,17 @@
+architects
+attendance
+cities
+countries
+customers
+dashboard
+dealers
+followup_statuses
+followups
+inquiries
+inquiry_statuses
+reports
+site_types
+sources
+states
+users
+visits
