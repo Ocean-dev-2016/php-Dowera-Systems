@@ -282,11 +282,11 @@ try {
         if ($leadType === '') apiJson(400, 'Lead type is required', new stdClass(), 400);
         if ($sourceId <= 0) apiJson(400, 'Inquiry source is required', new stdClass(), 400);
 
-        $dealerId  = (int)($input['dealer_id'] ?? 0) ?: null;
-        $archId    = (int)($input['architect_id'] ?? 0) ?: null;
-        $custId    = (int)($input['customer_id'] ?? 0) ?: null;
-        $siteTypeId = (int)($input['site_type_id'] ?? 0) ?: null;
-        $assigned  = (int)($input['assigned_to'] ?? 0) ?: null;
+        $dealerId  = !empty($input['dealer_id']) ? (int)$input['dealer_id'] : null;
+        $archId    = !empty($input['architect_id']) ? (int)$input['architect_id'] : null;
+        $custId    = !empty($input['customer_id']) ? (int)$input['customer_id'] : null;
+        $siteTypeId = !empty($input['site_type_id']) ? (int)$input['site_type_id'] : null;
+        $assigned  = !empty($input['assigned_to']) ? (int)$input['assigned_to'] : null;
 
         // Auto-set dealer_id and assigned_to for logged-in dealers
         $roleSlug = $user['role_slug'] ?? '';
@@ -324,9 +324,9 @@ try {
         $basicMobile  = sanitize((string)($input['basic_mobile'] ?? ''));
         $basicEmail   = sanitize((string)($input['basic_email'] ?? ''));
         $basicAddress = sanitize((string)($input['basic_address'] ?? ''));
-        $basicCountry = (int)($input['basic_country_id'] ?? 0) ?: null;
-        $basicState   = (int)($input['basic_state_id'] ?? 0) ?: null;
-        $basicCity    = (int)($input['basic_city_id'] ?? 0) ?: null;
+        $basicCountry = !empty($input['basic_country_id']) ? (int)$input['basic_country_id'] : null;
+        $basicState   = !empty($input['basic_state_id']) ? (int)$input['basic_state_id'] : null;
+        $basicCity    = !empty($input['basic_city_id']) ? (int)$input['basic_city_id'] : null;
         $basicPincode = sanitize((string)($input['basic_pincode'] ?? ''));
 
         // Location existence validation
