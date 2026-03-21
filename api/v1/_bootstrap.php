@@ -86,17 +86,11 @@ function apiRequestData(): array {
     return is_array($json) ? $json : $_POST;
 }
 
-function apiCan(PDO $pdo, array $user, string $module, string $action): bool {
-    $roleSlug = (string)($user['role_slug'] ?? '');
-    if ($roleSlug === 'super_admin') return true;
-
-    $roleId = (int)($user['role_id'] ?? 0);
+/**
+ * Core permission check function (Direct DB check)
+ */
+function apiCheckDirectPermission(PDO $pdo, int $roleId, string $module, string $action): bool {
     if ($roleId <= 0) return false;
-
-    $module = strtolower(trim($module));
-    $action = strtolower(trim($action));
-    if ($module === '' || $action === '') return false;
-
     static $cache = [];
     $key = $roleId . '|' . $module . '|' . $action;
     if (array_key_exists($key, $cache)) return $cache[$key];
@@ -113,6 +107,48 @@ function apiCan(PDO $pdo, array $user, string $module, string $action): bool {
     $stmt->execute([$roleId, $module, $action]);
     $cache[$key] = (bool)$stmt->fetchColumn();
     return $cache[$key];
+}
+
+/**
+ * Check if user has permission, including implicit dependencies for masters.
+ */
+function apiCan(PDO $pdo, array $user, string $module, string $action): bool {
+    $roleSlug = (string)($user['role_slug'] ?? '');
+    if ($roleSlug === 'super_admin') return true;
+
+    $roleId = (int)($user['role_id'] ?? 0);
+    if ($roleId <= 0) return false;
+
+    $module = strtolower(trim($module));
+    $action = strtolower(trim($action));
+
+    // 1. Direct permission check
+    if (apiCheckDirectPermission($pdo, $roleId, $module, $action)) return true;
+
+    // 2. Implicit permission mapping for dropdowns / masters
+    if ($action === 'view') {
+        $dependencies = [
+            'sources'           => ['inquiries'],
+            'site_types'        => ['inquiries'],
+            'inquiry_statuses'  => ['inquiries'],
+            'followup_statuses' => ['inquiries', 'followups'],
+            'countries'         => ['inquiries', 'dealers', 'architects', 'customers'],
+            'states'            => ['inquiries', 'dealers', 'architects', 'customers'],
+            'cities'            => ['inquiries', 'dealers', 'architects', 'customers'],
+        ];
+
+        if (isset($dependencies[$module])) {
+            foreach ($dependencies[$module] as $parent) {
+                // If user can view or add the parent module, allow viewing of the master list
+                if (apiCheckDirectPermission($pdo, $roleId, $parent, 'view') || 
+                    apiCheckDirectPermission($pdo, $roleId, $parent, 'add')) {
+                    return true;
+                }
+            }
+        }
+    }
+
+    return false;
 }
 
 function apiRequirePermission(PDO $pdo, array $user, string $module, string $action): void {
@@ -147,6 +183,31 @@ function apiUserPermissions(PDO $pdo, array $user): array {
         if ($module === '' || $key === '') continue;
         $map[$module][$key] = true;
     }
+
+    // Add implicit "view" permissions for masters if user has parent access
+    if ($roleSlug !== 'super_admin') {
+        $dependencies = [
+            'sources'           => ['inquiries'],
+            'site_types'        => ['inquiries'],
+            'inquiry_statuses'  => ['inquiries'],
+            'followup_statuses' => ['inquiries', 'followups'],
+            'countries'         => ['inquiries', 'dealers', 'architects', 'customers'],
+            'states'            => ['inquiries', 'dealers', 'architects', 'customers'],
+            'cities'            => ['inquiries', 'dealers', 'architects', 'customers'],
+        ];
+
+        foreach ($dependencies as $master => $parents) {
+            if (empty($map[$master]['view'])) {
+                foreach ($parents as $parent) {
+                    if (!empty($map[$parent]['view']) || !empty($map[$parent]['add'])) {
+                        $map[$master]['view'] = true;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
     return $map;
 }
 

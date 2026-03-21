@@ -318,6 +318,8 @@ include '../includes/header.php';
                                                            id="perm<?= (int)$currentRoleId; ?>_<?= (int)$p['id']; ?>"
                                                            name="permissions[]"
                                                            value="<?= (int)$p['id']; ?>"
+                                                           data-module="<?= htmlspecialchars($moduleName); ?>"
+                                                           data-key="<?= htmlspecialchars($k); ?>"
                                                            <?= in_array((int)$p['id'], $rolePermIds, true) ? 'checked' : ''; ?>>
                                                 <?php else: ?>
                                                     <span class="perm-na">—</span>
@@ -393,7 +395,33 @@ document.addEventListener('DOMContentLoaded', function () {
 
         if (t.classList.contains('perm-box')) {
             const row = t.closest('tr');
-            if (row) syncRow(row);
+            if (row) {
+                syncRow(row);
+                // ─── Automatic Permission Mapping ───────────────────
+                // Map modules to their dependent "master" modules.
+                const dependencyMap = {
+                    'inquiries': ['sources', 'inquiry_statuses', 'followup_statuses', 'site_types', 'countries', 'states', 'cities'],
+                    'followups': ['followup_statuses'],
+                    'dealers':    ['countries', 'states', 'cities'],
+                    'architects': ['countries', 'states', 'cities'],
+                    'customers':  ['countries', 'states', 'cities']
+                };
+
+                const module = t.dataset.module;
+                const key = t.dataset.key; 
+
+                if (t.checked && dependencyMap[module]) {
+                    const masters = dependencyMap[module];
+                    table.querySelectorAll('input.perm-box').forEach(box => {
+                        if (masters.includes(box.dataset.module) && box.dataset.key === key) {
+                            if (!box.checked) {
+                                box.checked = true;
+                                syncRow(box.closest('tr'));
+                            }
+                        }
+                    });
+                }
+            }
             syncAll();
             return;
         }
