@@ -44,7 +44,9 @@ try {
         $masterWhere = $isManager ? "WHERE is_active=1" : "WHERE is_active=1 AND (assigned_to = ? OR created_by = ?)";
         $params = $isManager ? [] : [$userId, $userId];
 
-        // Status counts
+        // Status counts — Filtered by Active statuses in master
+        $statusMaster = $pdo->query("SELECT status_name FROM inquiry_statuses WHERE type='Inquiry' AND is_active=1 ORDER BY display_order ASC")->fetchAll(PDO::FETCH_COLUMN);
+
         $statusCountsSql = "SELECT status, COUNT(*) as cnt FROM inquiries WHERE is_active=1";
         if (!$isManager) $statusCountsSql .= " AND (assigned_to = ? OR created_by = ?)";
         $statusCountsSql .= " GROUP BY status";
@@ -53,10 +55,10 @@ try {
         if (!$isManager) $statusStmt->execute([$userId, $userId]);
         else $statusStmt->execute();
 
-        $statusRows = $statusStmt->fetchAll(PDO::FETCH_ASSOC);
+        $rawCounts = $statusStmt->fetchAll(PDO::FETCH_KEY_PAIR);
         $statusCounts = [];
-        foreach ($statusRows as $r) {
-            $statusCounts[$r['status']] = (int)$r['cnt'];
+        foreach ($statusMaster as $smName) {
+            $statusCounts[$smName] = (int)($rawCounts[$smName] ?? 0);
         }
         $totalInquiries = array_sum($statusCounts);
 
@@ -170,6 +172,8 @@ try {
     // ═══════════════════════════════════════════════════════════
     if ($action === 'status_counts') {
 
+        $statusMaster = $pdo->query("SELECT status_name FROM inquiry_statuses WHERE type='Inquiry' AND is_active=1 ORDER BY display_order ASC")->fetchAll(PDO::FETCH_COLUMN);
+
         $statusCountsSql = "SELECT status, COUNT(*) as cnt FROM inquiries WHERE is_active=1";
         if (!$isManager) $statusCountsSql .= " AND (assigned_to = ? OR created_by = ?)";
         $statusCountsSql .= " GROUP BY status";
@@ -178,10 +182,10 @@ try {
         if (!$isManager) $statusStmt->execute([$userId, $userId]);
         else $statusStmt->execute();
 
-        $statusRows = $statusStmt->fetchAll(PDO::FETCH_ASSOC);
+        $rawCounts = $statusStmt->fetchAll(PDO::FETCH_KEY_PAIR);
         $statusCounts = [];
-        foreach ($statusRows as $r) {
-            $statusCounts[$r['status']] = (int)$r['cnt'];
+        foreach ($statusMaster as $smName) {
+            $statusCounts[$smName] = (int)($rawCounts[$smName] ?? 0);
         }
 
         apiJson(200, 'Status counts fetched', [

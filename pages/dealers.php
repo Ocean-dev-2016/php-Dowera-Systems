@@ -335,14 +335,7 @@ include '../includes/header.php';
                         <?php endif; ?>
                     </tr>
                     <?php endforeach; ?>
-                    <?php if (empty($dealers)): ?>
-                    <tr>
-                        <td colspan="6" class="text-center py-5 text-muted">
-                            <i class="bi bi-shop display-6 d-block mb-3"></i>
-                            No dealers found. Add your first dealer.
-                        </td>
-                    </tr>
-                    <?php endif; ?>
+
                 </tbody>
             </table>
         </div>

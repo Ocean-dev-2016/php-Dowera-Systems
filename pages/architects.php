@@ -300,14 +300,6 @@ include '../includes/header.php';
                         <?php endif; ?>
                     </tr>
                     <?php endforeach; ?>
-                    <?php if (empty($architects)): ?>
-                    <tr>
-                        <td colspan="6" class="text-center py-5 text-muted">
-                            <i class="bi bi-building display-6 d-block mb-3"></i>
-                            No architects found. Add your first architect.
-                        </td>
-                    </tr>
-                    <?php endif; ?>
                 </tbody>
             </table>
         </div>
