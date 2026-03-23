@@ -76,6 +76,7 @@ function inquiriesRow(array $r): array {
         'priority'      => (string)($r['priority'] ?? 'Medium'),
         'budget'        => (float)($r[$dynamic['budget']] ?? 0),
         'notes'         => (string)($r[$dynamic['notes']] ?? ''),
+        'lost_reason'   => (string)($r['lost_reason'] ?? ''),
         'inquiry_date'  => (string)($r['inquiry_date'] ?? ''),
         'basic_customer_name'  => (string)($r['basic_customer_name'] ?? ''),
         'basic_contact_person' => (string)($r['basic_contact_person'] ?? ''),
@@ -116,7 +117,8 @@ try {
                    st.site_type_name,
                    bc.country_name AS basic_country_name,
                    bs.state_name AS basic_state_name,
-                   bci.city_name AS basic_city_name
+                   bci.city_name AS basic_city_name,
+                   i.lost_reason
             FROM inquiries i
             LEFT JOIN dealers d ON i.dealer_id = d.id
             LEFT JOIN architects a ON i.architect_id = a.id
@@ -132,8 +134,16 @@ try {
         ";
         $params = [$id];
         
-        // If not admin, verify ownership (assigned_to)
-        if ($roleSlug !== 'super_admin' && $roleSlug !== 'admin') {
+        // Role-based visibility
+        if ($roleSlug === 'super_admin' || $roleSlug === 'admin') {
+            // No restriction
+        } elseif ($roleSlug === 'dealer') {
+            $dealerId = (int)($user['dealer_id'] ?? 0);
+            $sql .= " AND (i.assigned_to = ? OR i.dealer_id = ?)";
+            $params[] = $userId;
+            $params[] = $dealerId;
+        } else {
+            // sales_executive, support, etc.
             $sql .= " AND i.assigned_to = ?";
             $params[] = $userId;
         }
@@ -150,6 +160,7 @@ try {
         $in = inquiriesInput();
         $q = trim((string)($in['q'] ?? $_GET['q'] ?? ''));
         $status = trim((string)($in['status'] ?? $_GET['status'] ?? ''));
+        $lostReason = trim((string)($in['lost_reason'] ?? $in['lost reason'] ?? $_GET['lost_reason'] ?? $_GET['lost reason'] ?? ''));
         $type   = trim((string)($in['type'] ?? $_GET['type'] ?? ''));
         $fromDate = trim((string)($in['from_date'] ?? $in['from'] ?? $_GET['from_date'] ?? $_GET['from'] ?? ''));
         $toDate   = trim((string)($in['to_date'] ?? $in['to'] ?? $_GET['to_date'] ?? $_GET['to'] ?? ''));
@@ -162,8 +173,17 @@ try {
 
         $where = ["i.is_active = 1"];
         $params = [];
-
-        if ($roleSlug !== 'super_admin' && $roleSlug !== 'admin') {
+        
+        // Role-based visibility
+        if ($roleSlug === 'super_admin' || $roleSlug === 'admin') {
+            // No extra restriction
+        } elseif ($roleSlug === 'dealer') {
+            $dealerId = (int)($user['dealer_id'] ?? 0);
+            $where[] = "(i.assigned_to = ? OR i.dealer_id = ?)";
+            $params[] = $userId;
+            $params[] = $dealerId;
+        } else {
+            // sales_executive, user, support, etc.
             $where[] = "i.assigned_to = ?";
             $params[] = $userId;
         }
@@ -189,6 +209,10 @@ try {
             }
             $where[] = "i.status = ?";
             $params[] = $resolvedStatus;
+        }
+        if ($lostReason !== '') {
+            $where[] = "i.lost_reason LIKE ?";
+            $params[] = '%' . $lostReason . '%';
         }
         if ($type !== '') {
             $where[] = "i.lead_type = ?";
@@ -241,7 +265,8 @@ try {
                    st.site_type_name,
                    bc.country_name AS basic_country_name,
                    bs.state_name AS basic_state_name,
-                   bci.city_name AS basic_city_name
+                   bci.city_name AS basic_city_name,
+                   i.lost_reason
             FROM inquiries i
             LEFT JOIN dealers d ON i.dealer_id = d.id
             LEFT JOIN architects a ON i.architect_id = a.id
@@ -298,7 +323,8 @@ try {
         }
 
         $status    = trim((string)($input['status'] ?? 'New'));
-        
+        $lostReason = trim((string)($input['reasonForLostStatus'] ?? $input['lost_reason'] ?? ''));
+
         // Resolve status ID to name
         if (is_numeric($status)) {
             $stRes = $pdo->prepare("SELECT status_name FROM inquiry_statuses WHERE id = ?");
@@ -361,15 +387,15 @@ try {
                     (inquiry_no, lead_type, dealer_id, architect_id, customer_id,
                      basic_customer_name, basic_contact_person, basic_mobile, basic_alt_mobile, basic_email, basic_address,
                      basic_country_id, basic_state_id, basic_city_id, basic_pincode,
-                     source_id, site_type_id, assigned_to, status, priority,
+                     source_id, site_type_id, assigned_to, status, lost_reason, priority,
                      {$dynamicCols['budget']}, {$dynamicCols['notes']}, inquiry_date, is_active, created_by)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
                 ");
                 $stmt->execute([
                     $inqNo, $leadType, $dealerId, $archId, $custId,
                     $basicName, $basicContact, $basicMobile, $basicAltMobile, $basicEmail, $basicAddress,
                     $basicCountry, $basicState, $basicCity, $basicPincode,
-                    $sourceId, $siteTypeId, $assigned, $status, $priority,
+                    $sourceId, $siteTypeId, $assigned, $status, $lostReason, $priority,
                     $budget, $notes, $inqDate, $userId
                 ]);
                 $newId = (int)$pdo->lastInsertId();
@@ -407,8 +433,12 @@ try {
             'lead_type', 'dealer_id', 'architect_id', 'customer_id',
             'basic_customer_name', 'basic_contact_person', 'basic_mobile', 'basic_alt_mobile', 'basic_email', 'basic_address',
             'basic_country_id', 'basic_state_id', 'basic_city_id', 'basic_pincode',
-            'source_id', 'site_type_id', 'assigned_to', 'status', 'priority', 'inquiry_date', 'budget', 'notes'
+            'source_id', 'site_type_id', 'assigned_to', 'status', 'lost_reason', 'priority', 'inquiry_date', 'budget', 'notes'
         ];
+        
+        if (isset($input['reasonForLostStatus']) && !isset($input['lost_reason'])) {
+            $input['lost_reason'] = $input['reasonForLostStatus'];
+        }
 
         $set = [];
         $params = [];
@@ -503,6 +533,62 @@ try {
         }
 
         apiJson(200, 'Inquiry updated', new stdClass(), 200);
+    }
+
+    if ($action === 'update_status') {
+        apiRequirePermission($pdo, $user, 'inquiries', 'edit');
+        
+        $id = (int)($input['id'] ?? ($_GET['id'] ?? 0));
+        $status = trim((string)($input['status'] ?? ''));
+        $lostReason = trim((string)($input['reasonForLostStatus'] ?? $input['lost_reason'] ?? ''));
+
+        if ($id <= 0) apiJson(400, 'Invalid id', new stdClass(), 400);
+        if ($status === '') apiJson(400, 'Status is required', new stdClass(), 400);
+
+        // Fetch current state
+        $oldInq = $pdo->prepare("SELECT inquiry_no, assigned_to, status FROM inquiries WHERE id = ?");
+        $oldInq->execute([$id]);
+        $oldRow = $oldInq->fetch(PDO::FETCH_ASSOC);
+        if (!$oldRow) apiJson(404, 'Inquiry not found', new stdClass(), 404);
+
+        // Resolve status ID to name
+        if (is_numeric($status)) {
+            $stRes = $pdo->prepare("SELECT status_name FROM inquiry_statuses WHERE id = ?");
+            $stRes->execute([$status]);
+            $foundName = $stRes->fetchColumn();
+            if ($foundName) {
+                $status = (string)$foundName;
+                if ($status === 'New Lead') {
+                    $check = $pdo->prepare("SELECT COUNT(*) FROM inquiries WHERE status = 'New Lead'");
+                    $check->execute();
+                    if ((int)$check->fetchColumn() === 0) $status = 'New';
+                }
+            }
+        }
+
+        $sql = "UPDATE inquiries SET status = ?, lost_reason = ? WHERE id = ?";
+        $params = [$status, $lostReason, $id];
+
+        // If not admin, verify ownership
+        if ($roleSlug !== 'super_admin' && $roleSlug !== 'admin') {
+            $sql .= " AND assigned_to = ?";
+            $params[] = $userId;
+        }
+
+        $pdo->prepare($sql)->execute($params);
+
+        // Activity log
+        $act = $pdo->prepare("INSERT INTO inquiry_activities (inquiry_id, activity_type, old_value, new_value, description, done_by) VALUES (?, 'Status Update', ?, ?, ?, ?)");
+        $act->execute([$id, (string)$oldRow['status'], $status, 'Status updated via fast-update API', $userId]);
+
+        // Notification if status changed
+        if ($status !== $oldRow['status'] && $oldRow['assigned_to'] > 0 && $oldRow['assigned_to'] !== $userId) {
+            $displayNo   = normalizeInquiryNo((string)$oldRow['inquiry_no'], $id);
+            $inquiryUrl  = BASE_URL . 'pages/inquiries.php#row-' . $id;
+            pushNotification($pdo, (int)$oldRow['assigned_to'], 'Inquiry Status Updated', "$displayNo moved to $status", 'System', 'inquiry', $id, $inquiryUrl, $userId);
+        }
+
+        apiJson(200, 'Status updated', ['id' => $id, 'status' => $status], 200);
     }
 
     if ($action === 'delete') {
