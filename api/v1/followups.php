@@ -424,7 +424,7 @@ try {
                     $params[] = (string)$val;
                 } elseif ($f === 'inquiry_id' || $f === 'customer_id' || $f === 'followup_status_id') {
                     $set[] = "$f = ?";
-                    $params[] = ($val === '' || $val === null) ? null : (int)$val;
+                    $params[] = ($val === '' || $val === null || (int)$val <= 0) ? null : (int)$val;
                 } elseif (in_array($f, ['remarks', 'outcome'])) {
                     $set[] = "$f = ?";
                     $params[] = sanitize((string)$val);
