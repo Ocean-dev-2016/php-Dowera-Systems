@@ -70,7 +70,7 @@ if (isset($_GET['convert_inq'])) {
 
 // Define user context for auto-assignment
 $roleSlug = $_SESSION['role_slug'] ?? ($_SESSION['role'] ?? '');
-$isManager = ($roleSlug === 'super_admin' || $roleSlug === 'admin');
+$isManager = ($roleSlug === 'super_admin');
 $userId = (int)$_SESSION['user_id'];
 $currentUser = getCurrentUser($pdo);
 
@@ -209,9 +209,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
 if ($isManager) {
     $architects = $pdo->query("SELECT * FROM architects ORDER BY id DESC")->fetchAll();
 } else {
-    // Both dealers and employees see what is assigned to them
-    $stmt = $pdo->prepare("SELECT * FROM architects WHERE assigned_to = ? ORDER BY id DESC");
-    $stmt->execute([$userId]);
+    // Both dealers and employees see what is assigned to them or created by them
+    $stmt = $pdo->prepare("SELECT * FROM architects WHERE assigned_to = ? OR created_by = ? ORDER BY id DESC");
+    $stmt->execute([$userId, $userId]);
     $architects = $stmt->fetchAll();
 }
 $users = [];

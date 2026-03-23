@@ -30,8 +30,8 @@ $action = (string)((dashboardInput()['action'] ?? null) ?? ($_GET['action'] ?? '
 $roleSlug = (string)($user['role_slug'] ?? '');
 $userId = (int)($user['id'] ?? 0);
 
-// Check if user is manager (super_admin or admin)
-$isManager = ($roleSlug === 'super_admin' || $roleSlug === 'admin');
+// Check if user is manager (ONLY super_admin sees everything)
+$isManager = ($roleSlug === 'super_admin');
 
 try {
 

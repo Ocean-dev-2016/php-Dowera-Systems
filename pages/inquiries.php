@@ -8,6 +8,11 @@ $pageTitle = 'All Inquiries';
 $activeNav = 'inquiries';
 
 requireAuth();
+$roleSlug = $_SESSION['role_slug'] ?? ($_SESSION['role'] ?? '');
+$currentUserId = (int)($_SESSION['user_id'] ?? 0);
+$isSuperAdmin = ($roleSlug === 'super_admin');
+$isAdmin = ($roleSlug === 'admin');
+$dealerId_ref = $_SESSION['dealer_id'] ?? null;
 requirePermission('inquiries', 'view');
 $canAdd    = can('inquiries','add');
 $canEdit   = can('inquiries','edit');
@@ -158,9 +163,31 @@ try {
     foreach ($permSeed as $p) $ins->execute($p);
 } catch (Throwable $e) {}
 
-$dealers   = $pdo->query("SELECT id, dealer_name, contact_person, address, country, country_id, state_id, city_id, city, state, pincode FROM dealers WHERE is_active=1 ORDER BY dealer_name")->fetchAll();
-$architects= $pdo->query("SELECT id, architect_name, institute, contact_person, address, country, country_id, state_id, city_id, city, state, pincode FROM architects WHERE is_active=1 ORDER BY architect_name")->fetchAll();
-$customers = $pdo->query("SELECT id, customer_name, contact_person, address, country, country_id, state_id, city_id, city, state, pincode FROM customers WHERE is_active=1 ORDER BY customer_name")->fetchAll();
+if ($isSuperAdmin) {
+    $dealers   = $pdo->query("SELECT id, dealer_name, contact_person, address, country, country_id, state_id, city_id, city, state, pincode FROM dealers WHERE is_active=1 ORDER BY dealer_name")->fetchAll();
+} elseif ($roleSlug === 'dealer' && $dealerId_ref) {
+    $st = $pdo->prepare("SELECT id, dealer_name, contact_person, address, country, country_id, state_id, city_id, city, state, pincode FROM dealers WHERE is_active=1 AND id = ? ORDER BY dealer_name");
+    $st->execute([$dealerId_ref]);
+    $dealers = $st->fetchAll();
+} else {
+    $st = $pdo->prepare("SELECT id, dealer_name, contact_person, address, country, country_id, state_id, city_id, city, state, pincode FROM dealers WHERE is_active=1 AND (assigned_to = ? OR created_by = ?) ORDER BY dealer_name");
+    $st->execute([$currentUserId, $currentUserId]);
+    $dealers = $st->fetchAll();
+}
+if ($isSuperAdmin) {
+    $architects= $pdo->query("SELECT id, architect_name, institute, contact_person, address, country, country_id, state_id, city_id, city, state, pincode FROM architects WHERE is_active=1 ORDER BY architect_name")->fetchAll();
+} else {
+    $st = $pdo->prepare("SELECT id, architect_name, institute, contact_person, address, country, country_id, state_id, city_id, city, state, pincode FROM architects WHERE is_active=1 AND (assigned_to = ? OR created_by = ?) ORDER BY architect_name");
+    $st->execute([$currentUserId, $currentUserId]);
+    $architects = $st->fetchAll();
+}
+if ($isSuperAdmin) {
+    $customers = $pdo->query("SELECT id, customer_name, contact_person, address, country, country_id, state_id, city_id, city, state, pincode FROM customers WHERE is_active=1 ORDER BY customer_name")->fetchAll();
+} else {
+    $st = $pdo->prepare("SELECT id, customer_name, contact_person, address, country, country_id, state_id, city_id, city, state, pincode FROM customers WHERE is_active=1 AND (assigned_to = ? OR created_by = ?) ORDER BY customer_name");
+    $st->execute([$currentUserId, $currentUserId]);
+    $customers = $st->fetchAll();
+}
 $sources   = $pdo->query("SELECT id, source_name FROM inquiry_sources WHERE is_active=1 ORDER BY source_name")->fetchAll();
 $siteTypes = $pdo->query("SELECT id, site_type_name FROM site_types WHERE is_active=1 ORDER BY site_type_name")->fetchAll();
 $users     = $pdo->query("SELECT id, name FROM users WHERE is_active=1 ORDER BY name")->fetchAll();
