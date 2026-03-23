@@ -49,23 +49,32 @@ try {
         $punchInTime = (string)($user['punch_in_time'] ?? '09:00:00');
         $punchOutTime = (string)($user['punch_out_time'] ?? '18:00:00');
         
-        // Check today's attendance status
+        // Check today's attendance status from attendance table
         $today = date('Y-m-d');
-        $lastPunchDate = $user['last_punch_date'] ?? null;
-        
-        $hasPunchedIn = !empty($user['punch_in_datetime']) && $lastPunchDate === $today;
-        $hasPunchedOut = !empty($user['punch_out_datetime']) && $lastPunchDate === $today;
-        
+
+        $attStmt = $pdo->prepare("
+            SELECT * FROM attendance
+            WHERE user_id = ? AND attendance_in_date = ?
+            ORDER BY id DESC LIMIT 1
+        ");
+        $attStmt->execute([$user['id'], $today]);
+        $todayAttendance = $attStmt->fetch();
+
+        // has_punched_in: true only if punched in but not yet punched out
+        // has_punched_out: always false
+        $hasPunchedIn = $todayAttendance && empty($todayAttendance['check_out_time']);
+        $hasPunchedOut = false;
+
         // Determine attendance status
         $attendanceStatus = 'absent';
-        if ($hasPunchedIn && $hasPunchedOut) {
+        if ($todayAttendance && !empty($todayAttendance['check_out_time'])) {
             $attendanceStatus = 'completed';
-        } elseif ($hasPunchedIn) {
+        } elseif ($todayAttendance) {
             $attendanceStatus = 'punched_in';
         }
-        
+
         // Check if attendance is required (force punch if not done)
-        $attendanceRequired = ($lastPunchDate !== $today);
+        $attendanceRequired = !$todayAttendance;
         
         $userData = [
             'id'            => (int)$user['id'],
