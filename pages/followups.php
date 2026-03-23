@@ -411,7 +411,8 @@ if ($roleSlug === 'dealer' && $dealerId) {
     $inqWhere[] = "i.dealer_id = ?";
     $inqParams[] = (int)$dealerId;
 } elseif (!$isManager) {
-    $inqWhere[] = "i.assigned_to = ?";
+    $inqWhere[] = "(i.assigned_to = ? OR i.created_by = ?)";
+    $inqParams[] = $userId;
     $inqParams[] = $userId;
 }
 
@@ -452,13 +453,14 @@ $returnQueryParams = $_GET;
 unset($returnQueryParams['edit']);
 $returnQuery = http_build_query($returnQueryParams);
 
-$where = [];
+$where = ["i.is_active = 1"];
 $params = [];
 if ($roleSlug === 'dealer' && $dealerId) {
     $where[] = "i.dealer_id = ?";
     $params[] = (int)$dealerId;
 } elseif (!$isManager) {
-    $where[] = "i.assigned_to = ?";
+    $where[] = "(i.assigned_to = ? OR f.created_by = ?)";
+    $params[] = $userId;
     $params[] = $userId;
 }
 if ($filterInquiryId > 0) {

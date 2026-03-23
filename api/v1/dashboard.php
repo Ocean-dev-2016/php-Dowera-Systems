@@ -86,7 +86,7 @@ try {
         }
 
         // Pending followups
-        $fuWhere = "WHERE f.status IN ('Scheduled','Rescheduled') AND f.followup_date <= CURDATE()";
+        $fuWhere = "WHERE f.status IN ('Scheduled','Rescheduled') AND f.followup_date <= CURDATE() AND i.is_active = 1";
         if (!$isManager) $fuWhere .= " AND (i.assigned_to = ? OR i.created_by = ?)";
 
         $fuSql = "SELECT COUNT(*) FROM followups f JOIN inquiries i ON f.inquiry_id = i.id $fuWhere";
