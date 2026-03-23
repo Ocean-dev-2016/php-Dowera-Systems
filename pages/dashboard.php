@@ -132,7 +132,7 @@ if (false) { // Disabled auto seed
 
 // User-wise filter: Super Admin and Admin (Manager) see all inquiries.
 $roleSlug = $_SESSION['role_slug'] ?? ($_SESSION['role'] ?? null);
-$isManager = ($roleSlug === 'super_admin' || $roleSlug === 'admin');
+$isManager = ($roleSlug === 'super_admin');
 $userId = (int)$_SESSION['user_id'];
 
 // ── Status Bar Counts (from master) ──────────────────────────
@@ -140,9 +140,7 @@ $statusCountsSql = "SELECT status, COUNT(*) as cnt FROM inquiries WHERE is_activ
 if ($roleSlug === 'dealer' && isset($_SESSION['dealer_id'])) {
     $dlrId = (int)$_SESSION['dealer_id'];
     $statusCountsSql .= " AND (dealer_id = $dlrId OR created_by = $userId OR assigned_to = $userId)";
-} elseif (!$isManager) {
-    $statusCountsSql .= " AND assigned_to = $userId";
-}
+} elseif (!$isManager) { $statusCountsSql .= " AND (assigned_to = $userId OR created_by = $userId)"; }
 $statusCountsSql .= " GROUP BY status";
 
 $statusRows = $pdo->query($statusCountsSql)->fetchAll(PDO::FETCH_ASSOC);
@@ -157,19 +155,17 @@ if ($roleSlug === 'dealer' && isset($_SESSION['dealer_id'])) {
     $totalArchitects  = (int)$pdo->query("SELECT COUNT(*) FROM architects WHERE is_active=1 AND assigned_to = $userId")->fetchColumn();
     $totalCustomers   = (int)$pdo->query("SELECT COUNT(*) FROM customers WHERE is_active=1 AND assigned_to = $userId")->fetchColumn();
 } else {
-    $masterWhere = $isManager ? "WHERE is_active=1" : "WHERE is_active=1 AND assigned_to = $userId";
+    $masterWhere = $isManager ? "WHERE is_active=1" : "WHERE is_active=1 AND (assigned_to = $userId OR created_by = $userId)";
     $totalDealers     = (int)$pdo->query("SELECT COUNT(*) FROM dealers $masterWhere")->fetchColumn();
     $totalArchitects  = (int)$pdo->query("SELECT COUNT(*) FROM architects $masterWhere")->fetchColumn();
     $totalCustomers   = (int)$pdo->query("SELECT COUNT(*) FROM customers $masterWhere")->fetchColumn();
 }
 
-$fuWhere = "WHERE f.status IN ('Scheduled','Rescheduled') AND f.followup_date <= CURDATE()";
+$fuWhere = "WHERE f.status IN ('Scheduled','Rescheduled') AND f.followup_date <= CURDATE() AND i.is_active = 1";
 if ($roleSlug === 'dealer' && isset($_SESSION['dealer_id'])) {
     $dlrId = (int)$_SESSION['dealer_id'];
     $fuWhere .= " AND (i.dealer_id = $dlrId OR i.created_by = $userId OR i.assigned_to = $userId)";
-} elseif (!$isManager) {
-    $fuWhere .= " AND i.assigned_to = $userId";
-}
+} elseif (!$isManager) { $fuWhere .= " AND (i.assigned_to = $userId OR i.created_by = $userId)"; }
 $pendingFollowups = (int)$pdo->query("SELECT COUNT(*) FROM followups f JOIN inquiries i ON f.inquiry_id = i.id $fuWhere")->fetchColumn();
 
 $visWhere = "WHERE DATE(v.visit_start_date) = CURDATE()";
@@ -190,9 +186,7 @@ $typeSql = "SELECT lead_type, COUNT(*) as cnt FROM inquiries WHERE is_active=1";
 if ($roleSlug === 'dealer' && isset($_SESSION['dealer_id'])) {
     $dlrId = (int)$_SESSION['dealer_id'];
     $typeSql .= " AND (dealer_id = $dlrId OR created_by = $userId OR assigned_to = $userId)";
-} elseif (!$isManager) {
-    $typeSql .= " AND assigned_to = $userId";
-}
+} elseif (!$isManager) { $typeSql .= " AND (assigned_to = $userId OR created_by = $userId)"; }
 $typeSql .= " GROUP BY lead_type";
 
 foreach ($pdo->query($typeSql)->fetchAll() as $row) {
@@ -204,9 +198,7 @@ $recentWhere = "WHERE i.is_active = 1";
 if ($roleSlug === 'dealer' && isset($_SESSION['dealer_id'])) {
     $dlrId = (int)$_SESSION['dealer_id'];
     $recentWhere .= " AND (i.dealer_id = $dlrId OR i.created_by = $userId OR i.assigned_to = $userId)";
-} elseif (!$isManager) {
-    $recentWhere .= " AND i.assigned_to = $userId";
-}
+} elseif (!$isManager) { $recentWhere .= " AND (i.assigned_to = $userId OR i.created_by = $userId)"; }
 
 $recentInquiries = $pdo->query("
     SELECT i.*,
@@ -227,9 +219,7 @@ $upFuWhere = "WHERE f.status IN ('Scheduled','Rescheduled') AND f.followup_date 
 if ($roleSlug === 'dealer' && isset($_SESSION['dealer_id'])) {
     $dlrId = (int)$_SESSION['dealer_id'];
     $upFuWhere .= " AND (i.dealer_id = $dlrId OR i.created_by = $userId OR i.assigned_to = $userId)";
-} elseif (!$isManager) {
-    $upFuWhere .= " AND i.assigned_to = $userId";
-}
+} elseif (!$isManager) { $upFuWhere .= " AND (i.assigned_to = $userId OR i.created_by = $userId)"; }
 
 $upcomingFollowups = $pdo->query("
     SELECT f.*, i.inquiry_no, i.lead_type, u.name AS done_by_name

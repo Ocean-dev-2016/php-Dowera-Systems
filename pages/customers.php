@@ -85,7 +85,7 @@ try {
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
     // Define user context for auto-assignment
     $roleSlug = $_SESSION['role_slug'] ?? ($_SESSION['role'] ?? '');
-    $isManager = ($roleSlug === 'super_admin' || $roleSlug === 'admin');
+    $isManager = ($roleSlug === 'super_admin');
     $userId = (int)$_SESSION['user_id'];
     
     try {
@@ -296,15 +296,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
 }
 
 $roleSlug = $_SESSION['role_slug'] ?? ($_SESSION['role'] ?? '');
-$isManager = ($roleSlug === 'super_admin' || $roleSlug === 'admin');
+$isManager = ($roleSlug === 'super_admin');
 $userId = (int)$_SESSION['user_id'];
 $currentUser = getCurrentUser($pdo);
 
 if ($isManager) {
     $customers = $pdo->query("SELECT * FROM customers ORDER BY id DESC")->fetchAll();
 } else {
-    $stmt = $pdo->prepare("SELECT * FROM customers WHERE assigned_to = ? ORDER BY id DESC");
-    $stmt->execute([$userId]);
+    $stmt = $pdo->prepare("SELECT * FROM customers WHERE (assigned_to = ? OR created_by = ?) ORDER BY id DESC");
+    $stmt->execute([$userId, $userId]);
     $customers = $stmt->fetchAll();
 }
 $users = [];

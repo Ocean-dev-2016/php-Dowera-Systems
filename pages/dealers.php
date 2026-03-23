@@ -224,11 +224,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
 }
 
 $roleSlug = $_SESSION['role_slug'] ?? ($_SESSION['role'] ?? '');
-$isManager = ($roleSlug === 'super_admin' || $roleSlug === 'admin');
+$isSuperAdmin = ($roleSlug === 'super_admin');
 $userId    = (int)$_SESSION['user_id'];
 $dealerId  = $_SESSION['dealer_id'] ?? null;
 
-if ($isManager) {
+if ($isSuperAdmin) {
     $dealers = $pdo->query("SELECT * FROM dealers ORDER BY id DESC")->fetchAll();
 } elseif ($roleSlug === 'dealer' && $dealerId) {
     // Dealer sees themselves
@@ -236,9 +236,9 @@ if ($isManager) {
     $stmt->execute([(int)$dealerId]);
     $dealers = $stmt->fetchAll();
 } else {
-    // Other users see what's assigned to them
-    $stmt = $pdo->prepare("SELECT * FROM dealers WHERE assigned_to = ? ORDER BY id DESC");
-    $stmt->execute([$userId]);
+    // Other users see what's assigned to them or created by them
+    $stmt = $pdo->prepare("SELECT * FROM dealers WHERE (assigned_to = ? OR created_by = ?) ORDER BY id DESC");
+    $stmt->execute([$userId, $userId]);
     $dealers = $stmt->fetchAll();
 }
 try {
