@@ -68,7 +68,8 @@ try {
     if ($action === 'list') {
         $in = siteTypesInput();
         $q = trim((string)($in['q'] ?? $_GET['q'] ?? ''));
-        $active = (string)($in['active'] ?? $_GET['active'] ?? '');
+        $active = (string)($in['active'] ?? $_GET['active'] ?? '1');
+        if ($active === '') $active = '1';
         $page = max(1, (int)($in['page'] ?? $_GET['page'] ?? 1));
         $perPage = (int)($in['per_page'] ?? $_GET['per_page'] ?? 20);
 

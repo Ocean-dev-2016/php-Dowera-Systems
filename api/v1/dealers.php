@@ -118,7 +118,8 @@ try {
     if ($action === 'list') {
         $in = dealersInput();
         $search = trim((string)($in['search'] ?? $_GET['search'] ?? ''));
-        $status = (string)($in['status'] ?? $status['status'] ?? '');
+        $status = (string)($in['status'] ?? $_GET['status'] ?? '1');
+        if ($status === '') $status = '1';
         $page = max(1, (int)($in['page'] ?? $_GET['page'] ?? 1));
         $perPage = (int)($in['per_page'] ?? $_GET['per_page'] ?? 20);
         $reqUserId = (int)($in['user_id'] ?? $in['id'] ?? $_GET['user_id'] ?? $_GET['id'] ?? 0);
