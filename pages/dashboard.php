@@ -45,7 +45,7 @@ $statusMaster = $pdo->query("SELECT * FROM inquiry_statuses WHERE type='Inquiry'
 
 // ── Auto-seed Sample Data if DB is empty ──────────────────────
 $inqCount = (int)$pdo->query("SELECT COUNT(*) FROM inquiries")->fetchColumn();
-if ($inqCount === 0) {
+if (false) { // Disabled auto seed
     // Insert sample dealers/architects/customers first (only if empty)
     $dCnt = (int)$pdo->query("SELECT COUNT(*) FROM dealers")->fetchColumn();
     if ($dCnt === 0) {
