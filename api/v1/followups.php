@@ -153,7 +153,16 @@ try {
         ";
         $params = [$id];
 
-        if ($roleSlug !== 'super_admin' && $roleSlug !== 'admin') {
+        if ($roleSlug === 'super_admin' || $roleSlug === 'admin') {
+            // No restriction
+        } elseif ($roleSlug === 'dealer') {
+            $dealerId = (int)($user['dealer_id'] ?? 0);
+            $sql .= " AND (i.assigned_to = ? OR i.dealer_id = ? OR f.created_by = ?)";
+            $params[] = $userId;
+            $params[] = $dealerId;
+            $params[] = $userId;
+        } else {
+            // sales_executive, user, support, etc.
             $sql .= " AND (i.assigned_to = ? OR f.created_by = ?)";
             $params[] = $userId;
             $params[] = $userId;
@@ -187,7 +196,17 @@ try {
         $where = ["1=1"];
         $params = [];
 
-        if ($roleSlug !== 'super_admin' && $roleSlug !== 'admin') {
+        // Role-based visibility
+        if ($roleSlug === 'super_admin' || $roleSlug === 'admin') {
+            // No extra restriction
+        } elseif ($roleSlug === 'dealer') {
+            $dealerId = (int)($user['dealer_id'] ?? 0);
+            $where[] = "(i.assigned_to = ? OR i.dealer_id = ? OR f.created_by = ?)";
+            $params[] = $userId;
+            $params[] = $dealerId;
+            $params[] = $userId;
+        } else {
+            // sales_executive, user, support, etc.
             $where[] = "(i.assigned_to = ? OR f.created_by = ?)";
             $params[] = $userId;
             $params[] = $userId;
