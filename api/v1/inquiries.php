@@ -142,12 +142,14 @@ try {
             // No restriction
         } elseif ($roleSlug === 'dealer') {
             $dealerId = (int)($user['dealer_id'] ?? 0);
-            $sql .= " AND (i.assigned_to = ? OR i.dealer_id = ?)";
+            $sql .= " AND (i.assigned_to = ? OR i.dealer_id = ? OR i.created_by = ?)";
             $params[] = $userId;
             $params[] = $dealerId;
+            $params[] = $userId;
         } else {
             // sales_executive, support, etc.
-            $sql .= " AND i.assigned_to = ?";
+            $sql .= " AND (i.assigned_to = ? OR i.created_by = ?)";
+            $params[] = $userId;
             $params[] = $userId;
         }
 
@@ -182,12 +184,14 @@ try {
             // No extra restriction
         } elseif ($roleSlug === 'dealer') {
             $dealerId = (int)($user['dealer_id'] ?? 0);
-            $where[] = "(i.assigned_to = ? OR i.dealer_id = ?)";
+            $where[] = "(i.assigned_to = ? OR i.dealer_id = ? OR i.created_by = ?)";
             $params[] = $userId;
             $params[] = $dealerId;
+            $params[] = $userId;
         } else {
             // sales_executive, user, support, etc.
-            $where[] = "i.assigned_to = ?";
+            $where[] = "(i.assigned_to = ? OR i.created_by = ?)";
+            $params[] = $userId;
             $params[] = $userId;
         }
 
@@ -502,12 +506,14 @@ try {
             // No restriction
         } elseif ($roleSlug === 'dealer') {
             $dealerId = (int)($user['dealer_id'] ?? 0);
-            $sql .= " AND (assigned_to = ? OR dealer_id = ?)";
+            $sql .= " AND (assigned_to = ? OR dealer_id = ? OR created_by = ?)";
             $params[] = $userId;
             $params[] = $dealerId;
+            $params[] = $userId;
         } else {
             // sales_executive, support, etc.
-            $sql .= " AND assigned_to = ?";
+            $sql .= " AND (assigned_to = ? OR created_by = ?)";
+            $params[] = $userId;
             $params[] = $userId;
         }
  
@@ -586,9 +592,19 @@ try {
         $sql = "UPDATE inquiries SET status = ?, lost_reason = ? WHERE id = ?";
         $params = [$status, $lostReason, $id];
 
-        // If not admin, verify ownership
-        if ($roleSlug !== 'super_admin' && $roleSlug !== 'admin') {
-            $sql .= " AND assigned_to = ?";
+        // Role-based visibility
+        if ($roleSlug === 'super_admin' || $roleSlug === 'admin') {
+            // No restriction
+        } elseif ($roleSlug === 'dealer') {
+            $dealerId = (int)($user['dealer_id'] ?? 0);
+            $sql .= " AND (assigned_to = ? OR dealer_id = ? OR created_by = ?)";
+            $params[] = $userId;
+            $params[] = $dealerId;
+            $params[] = $userId;
+        } else {
+            // sales_executive, support, etc.
+            $sql .= " AND (assigned_to = ? OR created_by = ?)";
+            $params[] = $userId;
             $params[] = $userId;
         }
 
@@ -622,12 +638,14 @@ try {
             // No restriction
         } elseif ($roleSlug === 'dealer') {
             $dealerId = (int)($user['dealer_id'] ?? 0);
-            $sql .= " AND (assigned_to = ? OR dealer_id = ?)";
+            $sql .= " AND (assigned_to = ? OR dealer_id = ? OR created_by = ?)";
             $params[] = $userId;
             $params[] = $dealerId;
+            $params[] = $userId;
         } else {
             // sales_executive, support, etc.
-            $sql .= " AND assigned_to = ?";
+            $sql .= " AND (assigned_to = ? OR created_by = ?)";
+            $params[] = $userId;
             $params[] = $userId;
         }
 

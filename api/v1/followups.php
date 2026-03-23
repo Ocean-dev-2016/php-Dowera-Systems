@@ -157,13 +157,15 @@ try {
             // No restriction
         } elseif ($roleSlug === 'dealer') {
             $dealerId = (int)($user['dealer_id'] ?? 0);
-            $sql .= " AND (i.assigned_to = ? OR i.dealer_id = ? OR f.created_by = ?)";
+            $sql .= " AND (i.assigned_to = ? OR i.dealer_id = ? OR cust.assigned_to = ? OR f.created_by = ?)";
             $params[] = $userId;
             $params[] = $dealerId;
             $params[] = $userId;
+            $params[] = $userId;
         } else {
             // sales_executive, user, support, etc.
-            $sql .= " AND (i.assigned_to = ? OR f.created_by = ?)";
+            $sql .= " AND (i.assigned_to = ? OR cust.assigned_to = ? OR f.created_by = ?)";
+            $params[] = $userId;
             $params[] = $userId;
             $params[] = $userId;
         }
@@ -201,13 +203,15 @@ try {
             // No extra restriction
         } elseif ($roleSlug === 'dealer') {
             $dealerId = (int)($user['dealer_id'] ?? 0);
-            $where[] = "(i.assigned_to = ? OR i.dealer_id = ? OR f.created_by = ?)";
+            $where[] = "(i.assigned_to = ? OR i.dealer_id = ? OR cust.assigned_to = ? OR f.created_by = ?)";
             $params[] = $userId;
             $params[] = $dealerId;
             $params[] = $userId;
+            $params[] = $userId;
         } else {
             // sales_executive, user, support, etc.
-            $where[] = "(i.assigned_to = ? OR f.created_by = ?)";
+            $where[] = "(i.assigned_to = ? OR cust.assigned_to = ? OR f.created_by = ?)";
+            $params[] = $userId;
             $params[] = $userId;
             $params[] = $userId;
         }
@@ -455,8 +459,27 @@ try {
             $params[] = $userId;
         }
 
+        // Role-based visibility for update
+        $where = "WHERE f.id = ?";
         $params[] = $id;
-        $pdo->prepare("UPDATE followups SET " . implode(', ', $set) . " WHERE id = ?")->execute($params);
+
+        if ($roleSlug === 'super_admin' || $roleSlug === 'admin') {
+            // No restriction
+        } elseif ($roleSlug === 'dealer') {
+            $dealerId = (int)($user['dealer_id'] ?? 0);
+            $where .= " AND (i.assigned_to = ? OR i.dealer_id = ? OR cust.assigned_to = ? OR f.created_by = ?)";
+            $params[] = $userId;
+            $params[] = $dealerId;
+            $params[] = $userId;
+            $params[] = $userId;
+        } else {
+            $where .= " AND (i.assigned_to = ? OR cust.assigned_to = ? OR f.created_by = ?)";
+            $params[] = $userId;
+            $params[] = $userId;
+            $params[] = $userId;
+        }
+
+        $pdo->prepare("UPDATE followups f LEFT JOIN inquiries i ON f.inquiry_id = i.id LEFT JOIN customers cust ON f.customer_id = cust.id SET " . implode(', ', array_map(fn($s) => "f.$s", $set)) . " $where")->execute($params);
 
         $newStatus = (string)($in['status'] ?? $oldRow['status']);
 
@@ -493,8 +516,27 @@ try {
         $st->execute([$id]);
         $inquiryId = $st->fetchColumn();
 
-        if ($inquiryId) {
-            $pdo->prepare("DELETE FROM followups WHERE id = ?")->execute([$id]);
+        if ($inquiryId || $oldRow['customer_id']) {
+            $sql = "DELETE f FROM followups f LEFT JOIN inquiries i ON f.inquiry_id = i.id LEFT JOIN customers cust ON f.customer_id = cust.id WHERE f.id = ?";
+            $params = [$id];
+
+            if ($roleSlug === 'super_admin' || $roleSlug === 'admin') {
+                // No restriction
+            } elseif ($roleSlug === 'dealer') {
+                $dealerId = (int)($user['dealer_id'] ?? 0);
+                $sql .= " AND (i.assigned_to = ? OR i.dealer_id = ? OR cust.assigned_to = ? OR f.created_by = ?)";
+                $params[] = $userId;
+                $params[] = $dealerId;
+                $params[] = $userId;
+                $params[] = $userId;
+            } else {
+                $sql .= " AND (i.assigned_to = ? OR cust.assigned_to = ? OR f.created_by = ?)";
+                $params[] = $userId;
+                $params[] = $userId;
+                $params[] = $userId;
+            }
+
+            $pdo->prepare($sql)->execute($params);
             apiSyncInquiryNextFollowup($pdo, (int)$inquiryId);
             apiJson(200, 'Follow-up deleted', new stdClass(), 200);
         } else {
