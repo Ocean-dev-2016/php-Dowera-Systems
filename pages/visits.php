@@ -130,9 +130,6 @@ include '../includes/header.php';
                     </tr>
                 </thead>
                 <tbody class="small">
-                    <?php if (empty($visits)): ?>
-                    <tr><td colspan="7" class="text-center py-5 text-muted">No visit records found.</td></tr>
-                    <?php endif; ?>
 
                     <?php foreach ($visits as $v): 
                         $isCustomer = ($v['type'] === 'customer');
