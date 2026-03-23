@@ -96,13 +96,14 @@ try {
         $id = (int)($_GET['id'] ?? 0);
         if ($id <= 0) apiJson(400, 'Invalid id', new stdClass(), 400);
 
-        $sql = "SELECT d.*, u.name AS assigned_to_name 
-                FROM dealers d 
-                LEFT JOIN users u ON u.id = d.assigned_to 
+        $sql = "SELECT d.*, u.name AS assigned_to_name
+                FROM dealers d
+                LEFT JOIN users u ON u.id = d.assigned_to
                 WHERE d.id=?";
         $params = [$id];
         if ($roleSlug !== 'super_admin') {
-            $sql .= " AND assigned_to = ?";
+            $sql .= " AND (assigned_to = ? OR created_by = ?)";
+            $params[] = $userId;
             $params[] = $userId;
         }
 
@@ -131,7 +132,8 @@ try {
         $where = [];
         $params = [];
         if ($roleSlug !== 'super_admin') {
-            $where[] = "d.assigned_to = ?";
+            $where[] = "(d.assigned_to = ? OR d.created_by = ?)";
+            $params[] = $userId;
             $params[] = $userId;
         } elseif ($reqUserId > 0) {
             $where[] = "d.assigned_to = ?";
@@ -381,7 +383,8 @@ try {
         $checkSql = "SELECT id FROM dealers WHERE id=?";
         $checkParams = [$id];
         if ($roleSlug !== 'super_admin') {
-            $checkSql .= " AND assigned_to = ?";
+            $checkSql .= " AND (assigned_to = ? OR created_by = ?)";
+            $checkParams[] = $userId;
             $checkParams[] = $userId;
         }
         $checkSt = $pdo->prepare($checkSql);
@@ -394,7 +397,8 @@ try {
         $updateParams = array_merge($params, [$id]);
 
         if ($roleSlug !== 'super_admin') {
-            $sql .= " AND assigned_to = ?";
+            $sql .= " AND (assigned_to = ? OR created_by = ?)";
+            $updateParams[] = $userId;
             $updateParams[] = $userId;
         }
 
@@ -421,7 +425,8 @@ try {
         $sql = "DELETE FROM dealers WHERE id=?";
         $params = [$id];
         if ($roleSlug !== 'super_admin') {
-            $sql .= " AND assigned_to = ?";
+            $sql .= " AND (assigned_to = ? OR created_by = ?)";
+            $params[] = $userId;
             $params[] = $userId;
         }
 
