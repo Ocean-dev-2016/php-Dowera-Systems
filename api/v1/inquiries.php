@@ -470,7 +470,8 @@ try {
                     $set[] = "{$dynamicCols['notes']} = ?";
                     $params[] = sanitize((string)$val);
                 } elseif (in_array($f, ['dealer_id', 'architect_id', 'customer_id', 'assigned_to', 'basic_country_id', 'basic_state_id', 'basic_city_id', 'site_type_id'])) {
-                    $setVal = ($val === '' || $val === null) ? null : (int)$val;
+                    // Safe ID conversion: 0, negative or empty string becomes null for database integrity
+                    $setVal = ($val === '' || $val === null || (int)$val <= 0) ? null : (int)$val;
                     if (in_array($f, ['basic_country_id', 'basic_state_id', 'basic_city_id']) && $setVal !== null) {
                         $tableMap = [
                             'basic_country_id' => 'countries',
@@ -495,14 +496,26 @@ try {
 
         $sql = "UPDATE inquiries SET " . implode(', ', $set) . " WHERE id = ?";
         $params[] = $id;
-
-        // If not admin, verify ownership
-        if ($roleSlug !== 'super_admin' && $roleSlug !== 'admin') {
+ 
+        // Role-based visibility
+        if ($roleSlug === 'super_admin' || $roleSlug === 'admin') {
+            // No restriction
+        } elseif ($roleSlug === 'dealer') {
+            $dealerId = (int)($user['dealer_id'] ?? 0);
+            $sql .= " AND (assigned_to = ? OR dealer_id = ?)";
+            $params[] = $userId;
+            $params[] = $dealerId;
+        } else {
+            // sales_executive, support, etc.
             $sql .= " AND assigned_to = ?";
             $params[] = $userId;
         }
-
+ 
         $pdo->prepare($sql)->execute($params);
+
+        // Activity log
+        $act = $pdo->prepare("INSERT INTO inquiry_activities (inquiry_id, activity_type, old_value, new_value, description, done_by) VALUES (?, 'Update', ?, ?, 'Inquiry updated', ?)");
+        $act->execute([$id, (string)$oldRow['status'], (string)($input['status'] ?? $oldRow['status']), $userId]);
 
         // Notification checks
         $newAssigned = isset($input['assigned_to']) ? (int)$input['assigned_to'] : (int)$oldRow['assigned_to'];
@@ -603,8 +616,17 @@ try {
 
         $sql = "UPDATE inquiries SET is_active = 0 WHERE id = ?";
         $params = [$id];
-
-        if ($roleSlug !== 'super_admin' && $roleSlug !== 'admin') {
+ 
+        // Role-based visibility
+        if ($roleSlug === 'super_admin' || $roleSlug === 'admin') {
+            // No restriction
+        } elseif ($roleSlug === 'dealer') {
+            $dealerId = (int)($user['dealer_id'] ?? 0);
+            $sql .= " AND (assigned_to = ? OR dealer_id = ?)";
+            $params[] = $userId;
+            $params[] = $dealerId;
+        } else {
+            // sales_executive, support, etc.
             $sql .= " AND assigned_to = ?";
             $params[] = $userId;
         }
