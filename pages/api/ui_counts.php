@@ -24,7 +24,8 @@ try {
         $sql = "SELECT COUNT(*) FROM inquiries WHERE status = 'New' AND is_active = 1";
         $params = [];
         if ($roleSlug !== 'super_admin' && $roleSlug !== 'admin') {
-            $sql .= " AND assigned_to = ?";
+            $sql .= " AND (assigned_to = ? OR created_by = ?)";
+            $params[] = (int)$_SESSION['user_id'];
             $params[] = (int)$_SESSION['user_id'];
         }
         $stmt = $pdo->prepare($sql);
@@ -37,10 +38,11 @@ try {
     if (can('followups', 'view')) {
         $sql = "SELECT COUNT(*) FROM followups f 
                 LEFT JOIN inquiries i ON f.inquiry_id = i.id
-                WHERE f.status IN ('Scheduled','Rescheduled') AND f.followup_date <= CURDATE()";
+                WHERE f.status IN ('Scheduled','Rescheduled') AND f.followup_date <= CURDATE() AND i.is_active = 1";
         $params = [];
         if ($roleSlug !== 'super_admin' && $roleSlug !== 'admin') {
-            $sql .= " AND i.assigned_to = ?";
+            $sql .= " AND (i.assigned_to = ? OR i.created_by = ?)";
+            $params[] = (int)$_SESSION['user_id'];
             $params[] = (int)$_SESSION['user_id'];
         }
         $stmt = $pdo->prepare($sql);

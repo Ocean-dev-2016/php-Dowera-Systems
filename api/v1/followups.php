@@ -169,6 +169,7 @@ try {
             $params[] = $userId;
             $params[] = $userId;
         }
+        $sql .= " AND (i.is_active = 1 OR f.type = 'customer')";
 
         $st = $pdo->prepare($sql);
         $st->execute($params);
@@ -195,7 +196,7 @@ try {
         if ($perPage > 50) $perPage = 50;
         $offset = ($page - 1) * $perPage;
 
-        $where = ["1=1"];
+        $where = ["(i.is_active = 1 OR f.type = 'customer')"];
         $params = [];
 
         // Role-based visibility
