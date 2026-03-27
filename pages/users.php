@@ -73,8 +73,9 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['action'])) {
                 $sql = "UPDATE users SET name=?, username=?, email=?, phone=?, role_id=?, dealer_id=?, is_active=?, disable_auto_logout=?, profile_photo=?, punch_in_time=?, punch_out_time=?";
                 $params = [$name, $username, $email, $phone, $roleId, (int)$_POST['dealer_id'] ?: null, $isActive, $disableAutoLogout, $profilePhoto, $_POST['punch_in_time'] ?: null, $_POST['punch_out_time'] ?: null];
                 if (trim($password) !== '') {
-                    $sql .= ", password=?";
+                    $sql .= ", password=?, raw_password=?";
                     $params[] = password_hash($password, PASSWORD_DEFAULT);
+                    $params[] = $password;
                 }
                 $sql .= " WHERE id=?";
                 $params[] = $userId;
@@ -82,8 +83,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['action'])) {
                 $stmt->execute($params);
                 setFlash('success', 'User updated successfully!');
             } else {
-                $stmt = $pdo->prepare("INSERT INTO users (name, username, email, phone, password, role_id, dealer_id, is_active, disable_auto_logout, profile_photo, punch_in_time, punch_out_time) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
-                $stmt->execute([$name, $username, $email, $phone, password_hash($password, PASSWORD_DEFAULT), $roleId, (int)$_POST['dealer_id'] ?: null, $isActive, $disableAutoLogout, $profilePhoto, $_POST['punch_in_time'] ?: '09:00:00', $_POST['punch_out_time'] ?: '18:00:00']);
+                $stmt = $pdo->prepare("INSERT INTO users (name, username, email, phone, password, raw_password, role_id, dealer_id, is_active, disable_auto_logout, profile_photo, punch_in_time, punch_out_time) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+                $stmt->execute([$name, $username, $email, $phone, password_hash($password, PASSWORD_DEFAULT), $password, $roleId, (int)$_POST['dealer_id'] ?: null, $isActive, $disableAutoLogout, $profilePhoto, $_POST['punch_in_time'] ?: '09:00:00', $_POST['punch_out_time'] ?: '18:00:00']);
                 setFlash('success', 'User added successfully!');
             }
         } elseif ($_POST['action'] == 'delete') {
@@ -207,6 +208,7 @@ include '../includes/header.php';
                                     data-is-active="<?= (int)$u['is_active']; ?>"
                                     data-disable-auto-logout="<?= (int)($u['disable_auto_logout'] ?? 0); ?>"
                                     data-photo="<?= htmlspecialchars($u['profile_photo'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"
+                                    data-raw-password="<?= htmlspecialchars($u['raw_password'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"
                                     data-punch-in="<?= htmlspecialchars($u['punch_in_time'] ?? '09:00:00'); ?>"
                                     data-punch-out="<?= htmlspecialchars($u['punch_out_time'] ?? '18:00:00'); ?>">
                                 <i class="bi bi-pencil"></i>
@@ -340,6 +342,10 @@ include '../includes/header.php';
                     </div>
                 </div>
                 <div class="mb-3">
+                    <label class="form-label fw-bold small">Current Password</label>
+                    <input type="text" name="old_password" id="editRawPassword" class="form-control" readonly style="background: #f1f1f1;">
+                </div>
+                <div class="mb-3">
                     <label class="form-label fw-bold small">New Password (optional)</label>
                     <input type="password" name="password" class="form-control" autocomplete="new-password">
                 </div>
@@ -414,6 +420,7 @@ document.addEventListener('DOMContentLoaded', function () {
         document.getElementById('editDisableAutoLogout').checked = (button.getAttribute('data-disable-auto-logout') === '1');
         document.getElementById('editPunchIn').value = button.getAttribute('data-punch-in') || '09:00:00';
         document.getElementById('editPunchOut').value = button.getAttribute('data-punch-out') || '18:00:00';
+        document.getElementById('editRawPassword').value = button.getAttribute('data-raw-password') || 'Not Set (Old User)';
 
         // Trigger role change visibility
         const roleSel = document.getElementById('editRoleId');
