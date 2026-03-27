@@ -190,7 +190,7 @@ if ($action === 'list') {
 }
     if ($action === 'start') {
 
-        apiRequirePermission($pdo,$user,'visits','edit');
+        apiRequirePermission($pdo,$user,'visits','add');
 
         $now = date('Y-m-d H:i:s');
 
@@ -289,7 +289,7 @@ if ($action === 'list') {
     ======================================================*/
     if ($action === 'end') {
 
-        apiRequirePermission($pdo,$user,'visits','edit');
+        apiRequirePermission($pdo,$user,'visits','add');
 
         $id = (int)($_POST['id'] ?? 0);
 
