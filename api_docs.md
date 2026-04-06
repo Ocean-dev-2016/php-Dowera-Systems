@@ -12,6 +12,86 @@ This documentation is for the Flutter mobile application developer.
 
 ---
 
+## 📋 Inquiries
+
+### GET /inquiry_list.php?q=&status=&type=&page=1&per_page=20
+Returns inquiries list with pagination and filtering.
+*Requires Authorization Header*
+
+**Query Params:**
+- `q`: Search query (searches in inquiry no, dealer/architect/customer names, client fields, etc.)
+- `status`: Filter by status name (e.g., "New", "Follow-up")
+- `type`: Filter by lead type
+- `from_date` / `to_date`: Filter by inquiry date range
+- `client_name`: Filter by client name
+- `client_mobile_no`: Filter by client mobile
+
+**Success Response (200 OK):**
+```json
+{
+  "status": 200,
+  "message": "OK",
+  "data": {
+    "items": [
+      {
+        "id": 123,
+        "inquiry_no": "INQ-2024-0001",
+        "lead_type": "Dealer",
+        "client_name": "...",
+        "client_mobile_no": "...",
+        "client_contact_person": "...",
+        "client_contact_person_mobile_no": "...",
+        "status": "New",
+        "inquiry_date": "2024-04-06"
+      }
+    ],
+    "pagination": { "page": 1, "per_page": 20, "total": 1, "total_pages": 1 }
+  }
+}
+```
+
+### POST /add_inquiry.php
+Creates a new inquiry.
+*Requires Authorization Header*
+
+**Request Body (JSON):**
+```json
+{
+  "lead_type": "Direct",
+  "source_id": 1,
+  "client_name": "ABC Corp",
+  "client_mobile_no": "9876543210",
+  "client_contact_person": "John Doe",
+  "client_contact_person_mobile_no": "9876543211",
+  "inquiry_date": "2024-04-06",
+  "notes": "Interested in premium products"
+}
+```
+
+### POST /update_inquiry.php
+Updates an existing inquiry.
+*Requires Authorization Header*
+
+**Request Body (JSON):**
+```json
+{
+  "id": 123,
+  "status": "Follow-up",
+  "client_name": "ABC Corp Updated"
+}
+```
+
+### POST /delete_inquiry.php
+Deletes an inquiry (sets is_active=0).
+*Requires Authorization Header*
+
+**Request Body (JSON):**
+```json
+{ "id": 123 }
+```
+
+---
+
 ## 🔐 Authentication
 
 ### POST /login.php

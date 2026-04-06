@@ -92,6 +92,10 @@ function inquiriesRow(array $r): array {
         'basic_city_id'        => $basicCityId > 0 ? $basicCityId : '',
         'basic_city_name'      => (string)($r['basic_city_name'] ?? ''),
         'basic_pincode'        => (string)($r['basic_pincode'] ?? ''),
+        'client_name'          => (string)($r['client_name'] ?? ''),
+        'client_mobile_no'     => (string)($r['client_mobile_no'] ?? ($r['client_mobile'] ?? '')),
+        'client_contact_person' => (string)($r['client_contact_person'] ?? ''),
+        'client_contact_person_mobile_no' => (string)($r['client_contact_person_mobile_no'] ?? ''),
         'is_active'            => (int)($r['is_active'] ?? 0) === 1,
         'created_by'           => $createdBy > 0 ? $createdBy : null,
         'created_by_name'      => (string)($r['created_by_name'] ?? ''),
@@ -237,6 +241,22 @@ try {
             $where[] = "i.site_type_id = ?";
             $params[] = (int)$in['site_type_id'];
         }
+        if (isset($in['client_name']) && $in['client_name'] !== '') {
+            $where[] = "i.client_name LIKE ?";
+            $params[] = '%' . $in['client_name'] . '%';
+        }
+        if (isset($in['client_mobile_no']) && $in['client_mobile_no'] !== '') {
+            $where[] = "i.client_mobile_no LIKE ?";
+            $params[] = '%' . $in['client_mobile_no'] . '%';
+        }
+        if (isset($in['client_contact_person']) && $in['client_contact_person'] !== '') {
+            $where[] = "i.client_contact_person LIKE ?";
+            $params[] = '%' . $in['client_contact_person'] . '%';
+        }
+        if (isset($in['client_contact_person_mobile_no']) && $in['client_contact_person_mobile_no'] !== '') {
+            $where[] = "i.client_contact_person_mobile_no LIKE ?";
+            $params[] = '%' . $in['client_contact_person_mobile_no'] . '%';
+        }
         if ($q !== '') {
             $where[] = "(
                 i.inquiry_no LIKE ?
@@ -244,10 +264,11 @@ try {
                 OR a.architect_name LIKE ? OR a.contact_person LIKE ? OR a.phone LIKE ? OR a.email LIKE ? OR a.address LIKE ?
                 OR c.customer_name LIKE ? OR c.contact_person LIKE ? OR i.basic_mobile LIKE ? OR i.basic_email LIKE ? OR i.basic_address LIKE ?
                 OR i.basic_customer_name LIKE ? OR i.basic_contact_person LIKE ? OR i.basic_mobile LIKE ? OR i.basic_email LIKE ? OR i.basic_address LIKE ?
+                OR i.client_name LIKE ? OR i.client_mobile_no LIKE ? OR i.client_contact_person LIKE ? OR i.client_contact_person_mobile_no LIKE ?
             )";
             $like = '%' . $q . '%';
-            // 1 (inq_no) + 5 (dealer) + 5 (arch) + 5 (cust) + 5 (basic) = 21 params
-            for ($i = 0; $i < 21; $i++) $params[] = $like;
+            // 21 (previous) + 4 (new client fields) = 25 params
+            for ($i = 0; $i < 25; $i++) $params[] = $like;
         }
 
         $whereSql = "WHERE " . implode(' AND ', $where);
@@ -363,6 +384,10 @@ try {
         $basicState   = !empty($input['basic_state_id']) ? (int)$input['basic_state_id'] : null;
         $basicCity    = !empty($input['basic_city_id']) ? (int)$input['basic_city_id'] : null;
         $basicPincode = sanitize((string)($input['basic_pincode'] ?? ''));
+        $clientName   = sanitize((string)($input['client_name'] ?? ''));
+        $clientMobile = sanitize((string)($input['client_mobile_no'] ?? ($input['client_mobile'] ?? '')));
+        $clientContactPerson = sanitize((string)($input['client_contact_person'] ?? ''));
+        $clientContactPersonMobileNo = sanitize((string)($input['client_contact_person_mobile_no'] ?? ''));
 
         // Location existence validation
         if ($basicCountry !== null) {
@@ -396,15 +421,15 @@ try {
                      basic_customer_name, basic_contact_person, basic_mobile, basic_alt_mobile, basic_email, basic_address,
                      basic_country_id, basic_state_id, basic_city_id, basic_pincode,
                      source_id, site_type_id, assigned_to, status, lost_reason, priority,
-                     {$dynamicCols['budget']}, {$dynamicCols['notes']}, inquiry_date, is_active, created_by)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+                     {$dynamicCols['budget']}, {$dynamicCols['notes']}, inquiry_date, is_active, created_by, client_name, client_mobile_no, client_contact_person, client_contact_person_mobile_no)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)
                 ");
                 $stmt->execute([
                     $inqNo, $leadType, $dealerId, $archId, $custId,
                     $basicName, $basicContact, $basicMobile, $basicAltMobile, $basicEmail, $basicAddress,
                     $basicCountry, $basicState, $basicCity, $basicPincode,
                     $sourceId, $siteTypeId, $assigned, $status, $lostReason, $priority,
-                    $budget, $notes, $inqDate, $userId
+                    $budget, $notes, $inqDate, $userId, $clientName, $clientMobile, $clientContactPerson, $clientContactPersonMobileNo
                 ]);
                 $newId = (int)$pdo->lastInsertId();
                 break;
@@ -441,11 +466,15 @@ try {
             'lead_type', 'dealer_id', 'architect_id', 'customer_id',
             'basic_customer_name', 'basic_contact_person', 'basic_mobile', 'basic_alt_mobile', 'basic_email', 'basic_address',
             'basic_country_id', 'basic_state_id', 'basic_city_id', 'basic_pincode',
-            'source_id', 'site_type_id', 'assigned_to', 'status', 'lost_reason', 'priority', 'inquiry_date', 'budget', 'notes'
+            'source_id', 'site_type_id', 'assigned_to', 'status', 'lost_reason', 'priority', 'inquiry_date', 'budget', 'notes',
+            'client_name', 'client_mobile_no', 'client_contact_person', 'client_contact_person_mobile_no'
         ];
         
         if (isset($input['reasonForLostStatus']) && !isset($input['lost_reason'])) {
             $input['lost_reason'] = $input['reasonForLostStatus'];
+        }
+        if (isset($input['client_mobile']) && !isset($input['client_mobile_no'])) {
+            $input['client_mobile_no'] = $input['client_mobile'];
         }
 
         $set = [];
