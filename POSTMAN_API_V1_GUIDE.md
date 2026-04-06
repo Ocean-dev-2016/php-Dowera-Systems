@@ -179,8 +179,41 @@ Customers:
 - UI counts (protected):
   - `GET {{baseUrl}}ui_counts.php`
 
-## 7) Logout
-
-`POST {{baseUrl}}logout.php`
-
-After logout, protected APIs should return `401 Unauthorized` until you login again.
+## 7) Inquiries
+ 
+ ### 7.1 List Inquiries
+ `GET {{baseUrl}}inquiry_list.php?page={{page}}&per_page={{per_page}}&q={{q}}`
+ 
+ ### 7.2 Create Inquiry (`POST add_inquiry.php`)
+ ```json
+ {
+   "lead_type": "Direct",
+   "source_id": 1,
+   "client_name": "Sample Client",
+   "client_mobile_no": "9988776655",
+   "client_contact_person": "Mr. Manager",
+   "client_contact_person_mobile_no": "9988776644",
+   "inquiry_date": "2024-04-06",
+   "notes": "Test inquiry"
+ }
+ ```
+ 
+ ### 7.3 Update Inquiry (`POST update_inquiry.php`)
+ ```json
+ {
+   "id": {{id}},
+   "client_name": "Sample Client Updated",
+   "status": "Follow-up"
+ }
+ ```
+ 
+ ### 7.4 Delete Inquiry (`POST delete_inquiry.php`)
+ ```json
+ { "id": {{id}} }
+ ```
+ 
+ ## 8) Logout
+ 
+ `POST {{baseUrl}}logout.php`
+ 
+ After logout, protected APIs should return `401 Unauthorized` until you login again.
