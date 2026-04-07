@@ -3361,9 +3361,9 @@ require_once __DIR__ . '/../includes/header.php';
                 </div>
                 <div class="form-grid-2" style="margin-top:0.75rem;">
                     <div>
-                        <label class="lms-label">Client Contact Person Name</label>
+                        <label class="lms-label">Site Contact Person Name</label>
                         <input class="lms-control" type="text" id="client_contact_person" name="client_contact_person"
-                            placeholder="Client Contact Person Name" style="text-transform: uppercase;"
+                            placeholder="Site Contact Person Name" style="text-transform: uppercase;"
                             oninput="this.value = this.value.toUpperCase();">
                     </div>
                     <div>
@@ -3419,24 +3419,26 @@ require_once __DIR__ . '/../includes/header.php';
                         </select>
                     </div>
                 </div>
-                <div style="margin-top:0.75rem;">
-                    <label class="lms-label d-flex align-items-center justify-content-between">City <a href="#"
-                            class="text-primary small fw-normal ms-1"
-                            onclick="openQuickAddLocation('city',document.getElementById('basic_state_id').value,document.getElementById('basic_country_id').value,'','','basic_city_id');return false;"><i
-                                class="bi bi-plus-circle"></i> Add</a></label>
-                    <select class="lms-control" name="basic_city_id" id="basic_city_id" disabled>
-                        <option value="">— Select City —</option>
-                    </select>
+                <div class="form-grid-2" style="margin-top:0.75rem;">
+                    <div>
+                        <label class="lms-label d-flex align-items-center justify-content-between">City <a href="#"
+                                class="text-primary small fw-normal ms-1"
+                                onclick="openQuickAddLocation('city',document.getElementById('basic_state_id').value,document.getElementById('basic_country_id').value,'','','basic_city_id');return false;"><i
+                                    class="bi bi-plus-circle"></i> Add</a></label>
+                        <select class="lms-control" name="basic_city_id" id="basic_city_id" disabled>
+                            <option value="">&mdash; Select City &mdash;</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="lms-label">Pincode</label>
+                        <input class="lms-control" type="text" name="basic_pincode" id="basic_pincode"
+                            placeholder="Pincode">
+                    </div>
                 </div>
                 <div style="margin-top:0.75rem;">
                     <label class="lms-label">Address</label>
                     <textarea class="lms-control" name="basic_address" id="basic_address" rows="2"
                         placeholder="Address"></textarea>
-                </div>
-                <div style="margin-top:0.75rem;">
-                    <label class="lms-label">Pincode</label>
-                    <input class="lms-control" type="text" name="basic_pincode" id="basic_pincode"
-                        placeholder="Pincode">
                 </div>
                 <div class="form-grid-2" style="margin-top:1rem;">
                     <div>
@@ -3468,10 +3470,10 @@ require_once __DIR__ . '/../includes/header.php';
                             </select>
                         </div>
                     <?php endif; ?>
-                </div>
-                <div style="margin-top:1rem;">
+                    <div>
                     <label class="lms-label">Budget (₹)</label>
                     <input type="number" class="lms-control" name="budget" id="budget" placeholder="0.00" step="0.01">
+                    </div>
                 </div>
 
                 <!-- Status (dynamic from master) -->
