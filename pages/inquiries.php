@@ -3329,7 +3329,7 @@ require_once __DIR__ . '/../includes/header.php';
                                     placeholder="Mobile Number" oninput="syncClientMobile(this.value);">
                             </div> -->
                         </div>
-                        <div class="form-grid-2" style="margin-top:0.75rem;">
+                        <div class="form-grid-2" style="margin-top:0.75rem; display:none;">
                             <div>
                                 <label class="lms-label">Alternative Number</label>
                                 <input class="lms-control" type="text" name="basic_alt_mobile" id="basic_alt_mobile"
@@ -3340,52 +3340,6 @@ require_once __DIR__ . '/../includes/header.php';
                                 <input class="lms-control" type="email" name="basic_email" id="basic_email"
                                     placeholder="Email">
                             </div>
-                        </div>
-                        <div class="form-grid-2" style="margin-top:0.75rem;">
-                            <div>
-                                <label class="lms-label">Pincode</label>
-                                <input class="lms-control" type="text" name="basic_pincode" id="basic_pincode"
-                                    placeholder="Pincode">
-                            </div>
-                            <div style="visibility:hidden;"></div>
-                        </div>
-                        <div style="margin-top:0.75rem;">
-                            <label class="lms-label">Address</label>
-                            <textarea class="lms-control" name="basic_address" id="basic_address" rows="2"
-                                placeholder="Address"></textarea>
-                        </div>
-                        <div class="form-grid-2" style="margin-top:0.75rem;">
-                            <div>
-                                <label class="lms-label d-flex align-items-center justify-content-between">Country <a
-                                        href="#" class="text-primary small fw-normal ms-1"
-                                        onclick="openQuickAddLocation('country',null,null,'basic_country_id','basic_state_id','basic_city_id');return false;"><i
-                                            class="bi bi-plus-circle"></i> Add</a></label>
-                                <select class="lms-control" name="basic_country_id" id="basic_country_id">
-                                    <option value="">— Select Country —</option>
-                                    <?php foreach ($countries as $ct): ?>
-                                        <option value="<?= (int) $ct['id'] ?>"><?= htmlspecialchars($ct['country_name']) ?>
-                                        </option>
-                                    <?php endforeach; ?>
-                                </select>
-                            </div>
-                            <div>
-                                <label class="lms-label d-flex align-items-center justify-content-between">State <a
-                                        href="#" class="text-primary small fw-normal ms-1"
-                                        onclick="openQuickAddLocation('state',null,document.getElementById('basic_country_id').value,'','basic_state_id','basic_city_id');return false;"><i
-                                            class="bi bi-plus-circle"></i> Add</a></label>
-                                <select class="lms-control" name="basic_state_id" id="basic_state_id" disabled>
-                                    <option value="">— Select State —</option>
-                                </select>
-                            </div>
-                        </div>
-                        <div style="margin-top:0.75rem;">
-                            <label class="lms-label d-flex align-items-center justify-content-between">City <a href="#"
-                                    class="text-primary small fw-normal ms-1"
-                                    onclick="openQuickAddLocation('city',document.getElementById('basic_state_id').value,document.getElementById('basic_country_id').value,'','','basic_city_id');return false;"><i
-                                        class="bi bi-plus-circle"></i> Add</a></label>
-                            <select class="lms-control" name="basic_city_id" id="basic_city_id" disabled>
-                                <option value="">— Select City —</option>
-                            </select>
                         </div>
                     </div>
                 </div>
@@ -3440,6 +3394,49 @@ require_once __DIR__ . '/../includes/header.php';
                             <option value="Low">Low</option>
                         </select>
                     </div>
+                </div>
+                <div class="form-grid-2" style="margin-top:0.75rem;">
+                    <div>
+                        <label class="lms-label d-flex align-items-center justify-content-between">Country <a href="#"
+                                class="text-primary small fw-normal ms-1"
+                                onclick="openQuickAddLocation('country',null,null,'basic_country_id','basic_state_id','basic_city_id');return false;"><i
+                                    class="bi bi-plus-circle"></i> Add</a></label>
+                        <select class="lms-control" name="basic_country_id" id="basic_country_id">
+                            <option value="">— Select Country —</option>
+                            <?php foreach ($countries as $ct): ?>
+                                <option value="<?= (int) $ct['id'] ?>"><?= htmlspecialchars($ct['country_name']) ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="lms-label d-flex align-items-center justify-content-between">State <a href="#"
+                                class="text-primary small fw-normal ms-1"
+                                onclick="openQuickAddLocation('state',null,document.getElementById('basic_country_id').value,'','basic_state_id','basic_city_id');return false;"><i
+                                    class="bi bi-plus-circle"></i> Add</a></label>
+                        <select class="lms-control" name="basic_state_id" id="basic_state_id" disabled>
+                            <option value="">— Select State —</option>
+                        </select>
+                    </div>
+                </div>
+                <div style="margin-top:0.75rem;">
+                    <label class="lms-label d-flex align-items-center justify-content-between">City <a href="#"
+                            class="text-primary small fw-normal ms-1"
+                            onclick="openQuickAddLocation('city',document.getElementById('basic_state_id').value,document.getElementById('basic_country_id').value,'','','basic_city_id');return false;"><i
+                                class="bi bi-plus-circle"></i> Add</a></label>
+                    <select class="lms-control" name="basic_city_id" id="basic_city_id" disabled>
+                        <option value="">— Select City —</option>
+                    </select>
+                </div>
+                <div style="margin-top:0.75rem;">
+                    <label class="lms-label">Address</label>
+                    <textarea class="lms-control" name="basic_address" id="basic_address" rows="2"
+                        placeholder="Address"></textarea>
+                </div>
+                <div style="margin-top:0.75rem;">
+                    <label class="lms-label">Pincode</label>
+                    <input class="lms-control" type="text" name="basic_pincode" id="basic_pincode"
+                        placeholder="Pincode">
                 </div>
                 <div class="form-grid-2" style="margin-top:1rem;">
                     <div>
