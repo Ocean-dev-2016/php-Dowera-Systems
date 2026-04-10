@@ -406,9 +406,11 @@ try {
             if ((int)$stCheck->fetchColumn() === 0) apiJson(400, "Invalid city id: $basicCity", new stdClass(), 400);
         }
 
+        /*
         if ($leadType === 'Other' && $basicName === '') {
             apiJson(400, 'Customer name is required for Direct inquiries', new stdClass(), 400);
         }
+        */
 
         // Generate inquiry number
         $inqNo = null;
