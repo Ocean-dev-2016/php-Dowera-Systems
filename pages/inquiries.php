@@ -368,7 +368,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_action'])) {
                 echo json_encode(['ok' => false, 'msg' => 'Client Name is required']);
                 exit;
             }
-            if ($client_mobile === '') {
+            if ($client_mobile_no === '') {
                 echo json_encode(['ok' => false, 'msg' => 'Client Mobile Number is required']);
                 exit;
             }
@@ -4130,7 +4130,8 @@ require_once __DIR__ . '/../includes/header.php';
                 // Basic fields (used for "Other")
                 if (document.getElementById('basic_customer_name')) document.getElementById('basic_customer_name').value = d.basic_customer_name || '';
                 if (document.getElementById('basic_contact_person')) document.getElementById('basic_contact_person').value = d.basic_contact_person || '';
-                if (document.getElementById('client_mobile_no')) document.getElementById('client_mobile_no').value = d.client_mobile_no || d.client_mobile || '';
+                if (document.getElementById('client_name')) document.getElementById('client_name').value = d.client_name || d.basic_customer_name || '';
+                if (document.getElementById('client_mobile_no')) document.getElementById('client_mobile_no').value = d.client_mobile_no || d.client_mobile || d.basic_mobile || '';
                 if (document.getElementById('client_contact_person')) document.getElementById('client_contact_person').value = d.client_contact_person || '';
                 if (document.getElementById('client_contact_person_mobile_no')) document.getElementById('client_contact_person_mobile_no').value = d.client_contact_person_mobile_no || d.client_contact_number || '';
                 if (document.getElementById('basic_alt_mobile')) document.getElementById('basic_alt_mobile').value = d.basic_alt_mobile || '';
