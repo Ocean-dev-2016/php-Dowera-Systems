@@ -22,6 +22,8 @@ try {
         ['reports','view','View Reports'],
         ['inquiry_statuses','view','View Inquiry Status Master'], ['inquiry_statuses','edit','Manage Inquiry Status Master'],
         ['followup_statuses','view','View Follow-up Status Master'], ['followup_statuses','edit','Manage Follow-up Status Master'],
+        ['inquiries', 'view', 'View Inquiries'], ['inquiries', 'add', 'Add Inquiry'], ['inquiries', 'edit', 'Edit Inquiry'], ['inquiries', 'delete', 'Delete Inquiry'], ['inquiries', 'assign', 'Assign Inquiries'], ['inquiries', 'view_all', 'View All Inquiries'],
+        ['followups', 'view', 'View Follow-ups'], ['followups', 'add', 'Add Follow-up'], ['followups', 'edit', 'Edit Follow-up'], ['followups', 'view_all', 'View All Follow-ups'],
     ];
     $ins = $pdo->prepare("INSERT IGNORE INTO permissions (module, permission_key, label) VALUES (?,?,?)");
     foreach ($permSeed as $p) $ins->execute($p);

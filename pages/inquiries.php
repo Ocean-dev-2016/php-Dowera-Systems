@@ -996,7 +996,7 @@ if ($roleSlug === 'dealer' && isset($_SESSION['dealer_id'])) {
     $params[] = $dlrId;
     $params[] = $currentUserId;
     $params[] = $currentUserId;
-} elseif ($roleSlug !== 'super_admin' && $roleSlug !== 'admin') {
+} elseif ($roleSlug !== 'super_admin' && $roleSlug !== 'admin' && !can('inquiries', 'view_all')) {
     $where[] = "(i.assigned_to = ? OR i.created_by = ?)";
     $params[] = $currentUserId;
     $params[] = $currentUserId;
@@ -1058,7 +1058,7 @@ if ($roleSlug === 'dealer' && isset($_SESSION['dealer_id'])) {
     $scParams[] = $dlrId;
     $scParams[] = $currentUserId;
     $scParams[] = $currentUserId;
-} elseif ($roleSlug !== 'super_admin' && $roleSlug !== 'admin') {
+} elseif ($roleSlug !== 'super_admin' && $roleSlug !== 'admin' && !can('inquiries', 'view_all')) {
     $scWhere .= " AND (assigned_to = ? OR created_by = ?)";
     $scParams[] = $currentUserId;
     $scParams[] = $currentUserId;

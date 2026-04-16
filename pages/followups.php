@@ -15,6 +15,7 @@ try {
         ['followups','view','View Follow-ups'],
         ['followups','add','Add Follow-up'],
         ['followups','edit','Edit Follow-up'],
+        ['followups', 'view_all', 'View All Follow-ups'],
     ];
     $ins = $pdo->prepare("INSERT IGNORE INTO permissions (module, permission_key, label) VALUES (?,?,?)");
     foreach ($permSeed as $p) $ins->execute($p);
@@ -410,7 +411,7 @@ $dealerId  = $_SESSION['dealer_id'] ?? null;
 if ($roleSlug === 'dealer' && $dealerId) {
     $inqWhere[] = "i.dealer_id = ?";
     $inqParams[] = (int)$dealerId;
-} elseif (!$isManager) {
+} elseif (!$isManager && !can('followups', 'view_all')) {
     $inqWhere[] = "(i.assigned_to = ? OR i.created_by = ?)";
     $inqParams[] = $userId;
     $inqParams[] = $userId;
@@ -458,7 +459,7 @@ $params = [];
 if ($roleSlug === 'dealer' && $dealerId) {
     $where[] = "i.dealer_id = ?";
     $params[] = (int)$dealerId;
-} elseif (!$isManager) {
+} elseif (!$isManager && !can('followups', 'view_all')) {
     $where[] = "(i.assigned_to = ? OR f.created_by = ?)";
     $params[] = $userId;
     $params[] = $userId;
