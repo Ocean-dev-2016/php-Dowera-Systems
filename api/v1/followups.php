@@ -153,7 +153,7 @@ try {
         ";
         $params = [$id];
 
-        if ($roleSlug === 'super_admin' || $roleSlug === 'admin') {
+        if ($roleSlug === 'super_admin' || $roleSlug === 'admin' || apiCan($pdo, $user, 'followups', 'view_all')) {
             // No restriction
         } elseif ($roleSlug === 'dealer') {
             $dealerId = (int)($user['dealer_id'] ?? 0);
@@ -200,7 +200,7 @@ try {
         $params = [];
 
         // Role-based visibility
-        if ($roleSlug === 'super_admin' || $roleSlug === 'admin') {
+        if ($roleSlug === 'super_admin' || $roleSlug === 'admin' || apiCan($pdo, $user, 'followups', 'view_all')) {
             // No extra restriction
         } elseif ($roleSlug === 'dealer') {
             $dealerId = (int)($user['dealer_id'] ?? 0);

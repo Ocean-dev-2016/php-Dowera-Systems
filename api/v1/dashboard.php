@@ -30,8 +30,9 @@ $action = (string)((dashboardInput()['action'] ?? null) ?? ($_GET['action'] ?? '
 $roleSlug = (string)($user['role_slug'] ?? '');
 $userId = (int)($user['id'] ?? 0);
 
-// Check if user is manager (ONLY super_admin sees everything)
-$isManager = ($roleSlug === 'super_admin');
+// Check if user is manager (super_admin, admin, or has any view_all right)
+// For dashboard simplification, we'll check if they have view_all on inquiries
+$isManager = ($roleSlug === 'super_admin' || $roleSlug === 'admin' || apiCan($pdo, $user, 'inquiries', 'view_all'));
 
 try {
 

@@ -101,7 +101,9 @@ try {
                 LEFT JOIN users u ON u.id = d.assigned_to
                 WHERE d.id=?";
         $params = [$id];
-        if ($roleSlug !== 'super_admin') {
+        if ($roleSlug === 'super_admin' || $roleSlug === 'admin' || apiCan($pdo, $user, 'dealers', 'view_all')) {
+            // No restriction
+        } else {
             $sql .= " AND (assigned_to = ? OR created_by = ?)";
             $params[] = $userId;
             $params[] = $userId;
@@ -132,13 +134,15 @@ try {
 
         $where = [];
         $params = [];
-        if ($roleSlug !== 'super_admin') {
+        if ($roleSlug === 'super_admin' || $roleSlug === 'admin' || apiCan($pdo, $user, 'dealers', 'view_all')) {
+            if ($reqUserId > 0) {
+                $where[] = "d.assigned_to = ?";
+                $params[] = $reqUserId;
+            }
+        } else {
             $where[] = "(d.assigned_to = ? OR d.created_by = ?)";
             $params[] = $userId;
             $params[] = $userId;
-        } elseif ($reqUserId > 0) {
-            $where[] = "d.assigned_to = ?";
-            $params[] = $reqUserId;
         }
         if ($search !== '') {
             $where[] = "(d.dealer_name LIKE ? OR d.dealer_code LIKE ? OR d.phone LIKE ? OR d.contact_person LIKE ? OR d.email LIKE ? OR d.gst_no LIKE ?)";

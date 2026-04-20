@@ -25,7 +25,7 @@ try {
     if (apiCan($pdo, $user, 'inquiries', 'view')) {
         $sql = "SELECT COUNT(*) FROM inquiries WHERE status = 'New' AND is_active = 1";
         $params = [];
-        if ($roleSlug !== 'super_admin' && $roleSlug !== 'admin') {
+        if ($roleSlug !== 'super_admin' && $roleSlug !== 'admin' && !apiCan($pdo, $user, 'inquiries', 'view_all')) {
             $sql .= " AND assigned_to = ?";
             $params[] = $userId;
         }
@@ -42,7 +42,7 @@ try {
                 LEFT JOIN inquiries i ON f.inquiry_id = i.id
                 WHERE f.status IN ('Scheduled','Rescheduled') AND f.followup_date <= CURDATE()";
         $params = [];
-        if ($roleSlug !== 'super_admin' && $roleSlug !== 'admin') {
+        if ($roleSlug !== 'super_admin' && $roleSlug !== 'admin' && !apiCan($pdo, $user, 'followups', 'view_all')) {
             $sql .= " AND i.assigned_to = ?";
             $params[] = $userId;
         }

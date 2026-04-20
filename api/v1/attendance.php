@@ -80,8 +80,13 @@ if ($action === 'punch-history') {
     $fromDate = $_GET['from_date'] ?? $_POST['from_date'] ?? '';
     $toDate   = $_GET['to_date'] ?? $_POST['to_date'] ?? '';
 
-    $where = "WHERE user_id = ?";
-    $params = [$user['id']];
+    if ($roleSlug === 'super_admin' || $roleSlug === 'admin' || apiCan($pdo, $user, 'attendance', 'view_all')) {
+        $where = "WHERE 1=1";
+        $params = [];
+    } else {
+        $where = "WHERE user_id = ?";
+        $params = [$user['id']];
+    }
 
     // Apply filter only if both dates provided
     if (!empty($fromDate) && !empty($toDate)) {

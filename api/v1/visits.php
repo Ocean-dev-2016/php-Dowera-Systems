@@ -83,8 +83,13 @@ if ($action === 'list') {
     if ($perPage > 50) $perPage = 50;
     $offset = ($page - 1) * $perPage;
 
-    $where = "WHERE v.created_by = ?";
-    $params = [$userId];
+    if ($roleSlug === 'super_admin' || $roleSlug === 'admin' || apiCan($pdo, $user, 'visits', 'view_all')) {
+        $where = "WHERE 1=1";
+        $params = [];
+    } else {
+        $where = "WHERE v.created_by = ?";
+        $params = [$userId];
+    }
 
     // Apply type filter
     if (!empty($type)) {
