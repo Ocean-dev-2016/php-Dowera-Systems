@@ -573,7 +573,7 @@ require_once __DIR__ . '/../includes/header.php';
     /* ─── Stat Cards ─── */
     .dash-grid {
         display: grid;
-        grid-template-columns: repeat(4, 1fr);
+        grid-template-columns: repeat(3, 1fr);
         gap: 1rem;
         margin-bottom: 1.5rem;
     }
@@ -881,14 +881,14 @@ require_once __DIR__ . '/../includes/header.php';
         </div>
         <div class="stat-icon bg-amber"><i class="bi bi-telephone-fill"></i></div>
     </div>
-    <div class="stat-card">
+    <!-- <div class="stat-card">
         <div class="stat-info">
             <div class="stat-label">Won Inquiries</div>
             <div class="stat-value"><?= number_format($statusCounts['Won'] ?? 0) ?></div>
             <div class="stat-sub up">Closed successfully</div>
         </div>
         <div class="stat-icon bg-green"><i class="bi bi-trophy-fill"></i></div>
-    </div>
+    </div> -->
     <div class="stat-card">
         <div class="stat-info">
             <div class="stat-label">Today's Visits</div>
@@ -998,7 +998,8 @@ require_once __DIR__ . '/../includes/header.php';
                                         <?php endif; ?>
                                     </div>
                                     <div class="text-faint" style="font-size:0.75rem;">
-                                        <?= htmlspecialchars($inq['source_name'] ?? '') ?></div>
+                                        <?= htmlspecialchars($inq['source_name'] ?? '') ?>
+                                    </div>
                                 </td>
                                 <td><span class="lead-type <?= $typeClass ?>"><?= $inq['lead_type'] ?></span></td>
                                 <td><?= priorityBadge($inq['priority']) ?></td>
