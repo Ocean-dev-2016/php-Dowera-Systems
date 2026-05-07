@@ -1,6 +1,6 @@
 <?php
 // System Maintenance Toggle
-$isMaintenance = true; // Set to false to go live
+$isMaintenance = false; // Set to false to go live
 
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
