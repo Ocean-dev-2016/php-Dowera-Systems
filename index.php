@@ -1,4 +1,7 @@
 <?php
+// System Maintenance Toggle
+$isMaintenance = true; // Set to false to go live
+
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
@@ -510,17 +513,125 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             font-weight: 500;
         }
 
-        /* ── Responsive ── */
+        /* ── Maintenance Overlay ── */
+        .maintenance-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.8);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            z-index: 10000;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 2rem;
+            animation: fadeInModal 0.5s ease;
+        }
+
+        .maintenance-card {
+            background: #141414;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 24px;
+            padding: 3rem;
+            max-width: 500px;
+            width: 100%;
+            text-align: center;
+            box-shadow: 0 40px 100px rgba(0, 0, 0, 0.8), 0 0 0 1px rgba(204, 0, 0, 0.2);
+            position: relative;
+            overflow: hidden;
+        }
+
+        .maintenance-card::before {
+            content: '';
+            position: absolute;
+            top: 0; left: 0; right: 0; height: 4px;
+            background: linear-gradient(90deg, #CC0000, #FF3333, #CC0000);
+        }
+
+        .m-icon-box {
+            width: 80px;
+            height: 80px;
+            background: rgba(204, 0, 0, 0.1);
+            border: 2px solid var(--red-primary);
+            border-radius: 20px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin: 0 auto 2rem;
+            font-size: 2.5rem;
+            color: var(--red-primary);
+            animation: pulseIcon 2s infinite;
+        }
+
+        @keyframes pulseIcon {
+            0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(204, 0, 0, 0.4); }
+            70% { transform: scale(1.05); box-shadow: 0 0 0 20px rgba(204, 0, 0, 0); }
+            100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(204, 0, 0, 0); }
+        }
+
+        .maintenance-card h2 {
+            font-family: 'Poppins', sans-serif;
+            font-weight: 700;
+            color: white;
+            margin-bottom: 1rem;
+            font-size: 1.75rem;
+        }
+
+        .maintenance-card p {
+            color: var(--white-muted);
+            font-size: 0.95rem;
+            line-height: 1.6;
+            margin-bottom: 2rem;
+        }
+
+        .m-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            background: rgba(255, 193, 7, 0.1);
+            border: 1px solid rgba(255, 193, 7, 0.3);
+            color: #ffc107;
+            padding: 0.5rem 1rem;
+            border-radius: 50px;
+            font-size: 0.75rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        @keyframes fadeInModal {
+            from { opacity: 0; transform: translateY(20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
         @media (max-width: 768px) {
             .login-wrapper { flex-direction: column; max-width: 420px; }
             .hero-panel { padding: 2rem; }
             .hero-features { display: none; }
             .login-panel { width: 100%; padding: 2rem 1.5rem; }
             .dowera-logo { width: 160px; }
+            .maintenance-card { padding: 2rem 1.5rem; }
         }
     </style>
 </head>
 <body>
+    <?php if ($isMaintenance): ?>
+    <!-- Maintenance Overlay -->
+    <div class="maintenance-overlay">
+        <div class="maintenance-card">
+            <div class="m-icon-box">
+                <i class="bi bi-tools"></i>
+            </div>
+            <h2>System Under Maintenance</h2>
+            <p>Your system is currently undergoing scheduled maintenance to bring you a better experience. We'll be back online shortly.</p>
+            <div class="m-badge">
+                <span class="status-dot" style="background: #ffc107; box-shadow: 0 0 8px #ffc107;"></span>
+                Maintenance Mode Active
+            </div>
+        </div>
+    </div>
+    <?php endif; ?>
+
     <!-- Background -->
     <div class="bg-scene"></div>
     <div class="arch-grid"></div>
@@ -619,15 +730,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     </div>
                 </div>
 
-                <button type="submit" class="btn-lms-login" id="loginBtn">
+                <button type="submit" class="btn-lms-login" id="loginBtn" <?= $isMaintenance ? 'disabled' : '' ?>>
                     <i class="bi bi-box-arrow-in-right me-2"></i>
-                    Sign In
+                    <?= $isMaintenance ? 'System Offline' : 'Sign In' ?>
                 </button>
             </form>
 
             <div class="status-bar">
-                <div class="status-dot"></div>
-                SYSTEM ONLINE
+                <div class="status-dot" style="<?= $isMaintenance ? 'background: #ffc107; box-shadow: 0 0 8px #ffc107;' : '' ?>"></div>
+                SYSTEM <?= $isMaintenance ? 'MAINTENANCE' : 'ONLINE' ?>
             </div>
 
             <div class="login-footer-bottom">
