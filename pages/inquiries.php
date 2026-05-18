@@ -4710,9 +4710,10 @@ require_once __DIR__ . '/../includes/header.php';
                     else if (d.lead_type === 'Customer') addr = d.customer_address;
                 }
                 if (addr) {
+                    const mapLink = getShareMapLink(d, addr);
                     const line = `📍 *Addr:* ${addr}`;
                     text += `${line}\n`;
-                    const mapLink = getShareMapLink(d, addr);
+                    if (mapLink) text += `Map: ${mapLink}\n`;
                     if (mapLink) {
                         html += `📍 <strong>Addr:</strong> <a href="${escapeHtml(mapLink)}" target="_blank" rel="noopener noreferrer" style="text-decoration:underline;">${escapeHtml(addr)}</a>\n`;
                     } else {
@@ -4752,21 +4753,41 @@ require_once __DIR__ . '/../includes/header.php';
 
     function copyShareText() {
         const txt = document.getElementById('sharePreviewText');
+        const htmlEl = document.getElementById('sharePreview');
         if (!txt.value.trim()) {
             showToast('Nothing to copy', 'err');
             return;
         }
 
-        // Copy using Clipboard API if available, else fallback
+        // Copy rich text (with clickable address link) + plain text fallback.
+        if (navigator.clipboard && navigator.clipboard.write && window.ClipboardItem && htmlEl) {
+            const html = `<div style="white-space:pre-wrap; font-family:monospace; font-size:12px;">${htmlEl.innerHTML.replace(/\n/g, '<br>')}</div>`;
+            const item = new ClipboardItem({
+                'text/plain': new Blob([txt.value], { type: 'text/plain' }),
+                'text/html': new Blob([html], { type: 'text/html' })
+            });
+            navigator.clipboard.write([item]).then(() => {
+                handleCopySuccess();
+            }).catch(() => {
+                if (navigator.clipboard && navigator.clipboard.writeText) {
+                    navigator.clipboard.writeText(txt.value).then(handleCopySuccess).catch(() => fallbackCopyText(txt));
+                } else {
+                    fallbackCopyText(txt);
+                }
+            });
+            return;
+        }
+
+        // Copy using plain text clipboard API, else execCommand fallback.
         if (navigator.clipboard && navigator.clipboard.writeText) {
             navigator.clipboard.writeText(txt.value).then(() => {
                 handleCopySuccess();
             }).catch(() => {
                 fallbackCopyText(txt);
             });
-        } else {
-            fallbackCopyText(txt);
+            return;
         }
+        fallbackCopyText(txt);
     }
 
     function fallbackCopyText(textArea) {
