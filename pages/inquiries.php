@@ -3588,8 +3588,9 @@ require_once __DIR__ . '/../includes/header.php';
 
             <div class="mt-4">
                 <label class="lms-label">Preview</label>
-                <textarea id="sharePreview" class="lms-control" rows="6" readonly
-                    style="font-family:monospace; font-size:0.78rem; background:rgba(0,0,0,0.05); border-color:var(--border); color:var(--text-primary);"></textarea>
+                <div id="sharePreview" class="lms-control"
+                    style="font-family:monospace; font-size:0.78rem; background:rgba(0,0,0,0.05); border-color:var(--border); color:var(--text-primary); min-height:130px; max-height:190px; overflow:auto; white-space:pre-wrap; line-height:1.45;"></div>
+                <textarea id="sharePreviewText" style="position:absolute; left:-99999px; top:-99999px;"></textarea>
             </div>
         </div>
         <div class="inq-modal-footer">
@@ -4580,25 +4581,88 @@ require_once __DIR__ . '/../includes/header.php';
         }
     }
 
+    function firstFilled() {
+        for (let i = 0; i < arguments.length; i++) {
+            const v = arguments[i];
+            if (v === null || v === undefined) continue;
+            const s = String(v).trim();
+            if (s !== '') return s;
+        }
+        return '';
+    }
+
+    function normalizeCoord(v) {
+        if (v === null || v === undefined) return '';
+        const s = String(v).trim();
+        if (!s) return '';
+        const n = Number(s);
+        return Number.isFinite(n) ? String(n) : '';
+    }
+
+    function getShareMapLink(d, addr) {
+        if (addr && String(addr).trim() !== '') {
+            return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(String(addr).trim())}`;
+        }
+
+        let leadLat = '';
+        let leadLng = '';
+        if (d.lead_type === 'Dealer') {
+            leadLat = firstFilled(d.dealer_latitude, d.dealer_lat);
+            leadLng = firstFilled(d.dealer_longitude, d.dealer_lng, d.dealer_lon);
+        } else if (d.lead_type === 'Architect') {
+            leadLat = firstFilled(d.architect_latitude, d.architect_lat);
+            leadLng = firstFilled(d.architect_longitude, d.architect_lng, d.architect_lon);
+        } else if (d.lead_type === 'Customer') {
+            leadLat = firstFilled(d.customer_latitude, d.customer_lat);
+            leadLng = firstFilled(d.customer_longitude, d.customer_lng, d.customer_lon);
+        }
+
+        const lat = normalizeCoord(firstFilled(leadLat, d.basic_latitude, d.basic_lat, d.latitude, d.lat));
+        const lng = normalizeCoord(firstFilled(leadLng, d.basic_longitude, d.basic_lng, d.basic_lon, d.longitude, d.lng, d.lon));
+        if (lat && lng) {
+            return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(lat + ',' + lng)}`;
+        }
+        return '';
+    }
+
+    function escapeHtml(s) {
+        return String(s ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
     function updateSharePreview() {
         if (!currentShareData) return;
         const d = currentShareData;
         const checks = document.querySelectorAll('#shareChoices input:checked');
         let text = `📋 *Inquiry Details* \n`;
         text += `──────────────────\n`;
+        let html = `${escapeHtml('📋 *Inquiry Details*')}\n${escapeHtml('──────────────────')}\n`;
 
         checks.forEach(c => {
             const field = c.getAttribute('data-field');
-            if (field === 'inquiry_no') text += `🔖 *Inq No:* ${d.inquiry_no}\n`;
+            if (field === 'inquiry_no') {
+                const line = `🔖 *Inq No:* ${d.inquiry_no}`;
+                text += `${line}\n`;
+                html += `${escapeHtml(line)}\n`;
+            }
             if (field === 'lead_name') {
                 let name = 'Direct';
                 if (d.lead_type === 'Dealer') name = d.dealer_name;
                 else if (d.lead_type === 'Architect') name = d.architect_name;
                 else if (d.lead_type === 'Customer') name = d.customer_name;
                 else name = d.basic_customer_name || 'Direct';
-                text += `👤 *Lead:* ${name}\n`;
+                const line = `👤 *Lead:* ${name}`;
+                text += `${line}\n`;
+                html += `${escapeHtml(line)}\n`;
             }
-            if (field === 'lead_type') text += `🏢 *Type:* ${d.lead_type || 'Direct'}\n`;
+            if (field === 'lead_type') {
+                const line = `🏢 *Type:* ${d.lead_type || 'Direct'}`;
+                text += `${line}\n`;
+                html += `${escapeHtml(line)}\n`;
+            }
             if (field === 'contact_person') {
                 let cp = d.basic_contact_person;
                 if (!cp) {
@@ -4606,7 +4670,11 @@ require_once __DIR__ . '/../includes/header.php';
                     else if (d.lead_type === 'Architect') cp = d.architect_contact_person;
                     else if (d.lead_type === 'Customer') cp = d.customer_contact_person;
                 }
-                if (cp) text += `📞 *Contact:* ${cp}\n`;
+                if (cp) {
+                    const line = `📞 *Contact:* ${cp}`;
+                    text += `${line}\n`;
+                    html += `${escapeHtml(line)}\n`;
+                }
             }
             if (field === 'mobile') {
                 let p = d.basic_mobile;
@@ -4615,7 +4683,11 @@ require_once __DIR__ . '/../includes/header.php';
                     else if (d.lead_type === 'Architect') p = d.architect_phone;
                     else if (d.lead_type === 'Customer') p = d.customer_phone;
                 }
-                if (p) text += `📱 *Phone:* ${p}\n`;
+                if (p) {
+                    const line = `📱 *Phone:* ${p}`;
+                    text += `${line}\n`;
+                    html += `${escapeHtml(line)}\n`;
+                }
             }
             if (field === 'email') {
                 let e = d.basic_email;
@@ -4624,7 +4696,11 @@ require_once __DIR__ . '/../includes/header.php';
                     else if (d.lead_type === 'Architect') e = d.architect_email;
                     else if (d.lead_type === 'Customer') e = d.customer_email;
                 }
-                if (e) text += `📧 *Email:* ${e}\n`;
+                if (e) {
+                    const line = `📧 *Email:* ${e}`;
+                    text += `${line}\n`;
+                    html += `${escapeHtml(line)}\n`;
+                }
             }
             if (field === 'address') {
                 let addr = d.basic_address;
@@ -4633,17 +4709,40 @@ require_once __DIR__ . '/../includes/header.php';
                     else if (d.lead_type === 'Architect') addr = d.architect_address;
                     else if (d.lead_type === 'Customer') addr = d.customer_address;
                 }
-                if (addr) text += `📍 *Addr:* ${addr}\n`;
+                if (addr) {
+                    const line = `📍 *Addr:* ${addr}`;
+                    text += `${line}\n`;
+                    const mapLink = getShareMapLink(d, addr);
+                    if (mapLink) {
+                        html += `📍 <strong>Addr:</strong> <a href="${escapeHtml(mapLink)}" target="_blank" rel="noopener noreferrer" style="text-decoration:underline;">${escapeHtml(addr)}</a>\n`;
+                    } else {
+                        html += `${escapeHtml(line)}\n`;
+                    }
+                }
             }
-            if (field === 'status') text += `🚥 *Status:* ${d.status}\n`;
+            if (field === 'status') {
+                const line = `🚥 *Status:* ${d.status}`;
+                text += `${line}\n`;
+                html += `${escapeHtml(line)}\n`;
+            }
             if (field === 'assigned_to') {
-                if (d.assigned_name) text += `👷 *Assigned:* ${d.assigned_name}\n`;
+                if (d.assigned_name) {
+                    const line = `👷 *Assigned:* ${d.assigned_name}`;
+                    text += `${line}\n`;
+                    html += `${escapeHtml(line)}\n`;
+                }
             }
-            if (field === 'notes' && d.notes) text += `📝 *Notes:* ${d.notes}\n`;
+            if (field === 'notes' && d.notes) {
+                const line = `📝 *Notes:* ${d.notes}`;
+                text += `${line}\n`;
+                html += `${escapeHtml(line)}\n`;
+            }
         });
 
         text += `──────────────────`;
-        document.getElementById('sharePreview').value = text;
+        html += `${escapeHtml('──────────────────')}`;
+        document.getElementById('sharePreview').innerHTML = html;
+        document.getElementById('sharePreviewText').value = text;
     }
 
     function closeShareModal() {
@@ -4652,7 +4751,7 @@ require_once __DIR__ . '/../includes/header.php';
     }
 
     function copyShareText() {
-        const txt = document.getElementById('sharePreview');
+        const txt = document.getElementById('sharePreviewText');
         if (!txt.value.trim()) {
             showToast('Nothing to copy', 'err');
             return;
