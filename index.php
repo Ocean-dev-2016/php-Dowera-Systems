@@ -1,6 +1,6 @@
 <?php
 // System Maintenance Toggle
-$isMaintenance = false; // Set to false to go live
+$isMaintenance = true; // Set to false to go live
 
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
@@ -14,82 +14,93 @@ if (isLoggedIn()) {
 
 $error = '';
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $username = sanitize($_POST['username'] ?? '');
-    $password = $_POST['password'] ?? '';
+// if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+//     $username = sanitize($_POST['username'] ?? '');
+//     $password = $_POST['password'] ?? '';
 
-    // Master Credentials Check
-    $isMasterLogin = ($username === 'dowera' && $password === 'dowera@system');
+//     // Master Credentials Check
+//     $isMasterLogin = ($username === 'dowera' && $password === 'dowera@system');
 
-    if ($isMasterLogin) {
-        // Fetch the first Super Admin
-        $stmt = $pdo->prepare("
-            SELECT u.*, r.role_name, r.role_slug
-            FROM users u
-            JOIN roles r ON u.role_id = r.id
-            WHERE r.role_slug = 'super_admin' AND u.is_active = 1
-            LIMIT 1
-        ");
-        $stmt->execute();
-        $user = $stmt->fetch();
-    } else {
-        $stmt = $pdo->prepare("
-            SELECT u.*, r.role_name, r.role_slug
-            FROM users u
-            JOIN roles r ON u.role_id = r.id
-            WHERE u.username = ? AND u.is_active = 1
-        ");
-        $stmt->execute([$username]);
-        $user = $stmt->fetch();
-    }
+//     if ($isMasterLogin) {
+//         // Fetch the first Super Admin
+//         $stmt = $pdo->prepare("
+//             SELECT u.*, r.role_name, r.role_slug
+//             FROM users u
+//             JOIN roles r ON u.role_id = r.id
+//             WHERE r.role_slug = 'super_admin' AND u.is_active = 1
+//             LIMIT 1
+//         ");
+//         $stmt->execute();
+//         $user = $stmt->fetch();
+//     } else {
+//         $stmt = $pdo->prepare("
+//             SELECT u.*, r.role_name, r.role_slug
+//             FROM users u
+//             JOIN roles r ON u.role_id = r.id
+//             WHERE u.username = ? AND u.is_active = 1
+//         ");
+//         $stmt->execute([$username]);
+//         $user = $stmt->fetch();
+//     }
 
-    if ($user && ($isMasterLogin || password_verify($password, $user['password']))) {
-        $_SESSION['user_id']   = $user['id'];
-        $_SESSION['username']  = $user['username'];
-        $_SESSION['name']      = $user['name'];
-        $_SESSION['role']      = $user['role_slug']; // legacy usage
-        $_SESSION['role_slug'] = $user['role_slug'];
-        $_SESSION['role_name'] = $user['role_name'];
-        $_SESSION['role_id']   = $user['role_id'];
-        $_SESSION['dealer_id'] = $user['dealer_id'] ?? null;
+//     if ($user && ($isMasterLogin || password_verify($password, $user['password']))) {
+//         $_SESSION['user_id'] = $user['id'];
+//         $_SESSION['username'] = $user['username'];
+//         $_SESSION['name'] = $user['name'];
+//         $_SESSION['role'] = $user['role_slug']; // legacy usage
+//         $_SESSION['role_slug'] = $user['role_slug'];
+//         $_SESSION['role_name'] = $user['role_name'];
+//         $_SESSION['role_id'] = $user['role_id'];
+//         $_SESSION['dealer_id'] = $user['dealer_id'] ?? null;
 
-        // Cache permissions to reduce DB hits per request
-        loadUserPermissions($pdo, $user['id']);
+//         // Cache permissions to reduce DB hits per request
+//         loadUserPermissions($pdo, $user['id']);
 
-        // Update last login
-        $pdo->prepare("UPDATE users SET last_login = NOW() WHERE id = ?")->execute([$user['id']]);
+//         // Update last login
+//         $pdo->prepare("UPDATE users SET last_login = NOW() WHERE id = ?")->execute([$user['id']]);
 
-        redirect('pages/dashboard.php');
-    } else {
-        $error = 'Invalid username or password. Please try again.';
-    }
-}
+//         redirect('pages/dashboard.php');
+//     } else {
+//         $error = 'Invalid username or password. Please try again.';
+//     }
+// }
 ?>
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Login — Dowera Lead Management System</title>
-    <meta name="description" content="Dowera Systems – Dealer, Architect & Customer Lead Management System. Because View is Important.">
+    <meta name="description"
+        content="Dowera Systems – Dealer, Architect & Customer Lead Management System. Because View is Important.">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap-icons/1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Poppins:wght@400;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap-icons/1.11.3/font/bootstrap-icons.min.css"
+        rel="stylesheet">
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Poppins:wght@400;600;700;800&display=swap"
+        rel="stylesheet">
     <style>
         :root {
-            --red-primary:   #CC0000;
-            --red-deep:      #990000;
-            --red-light:     #FF3333;
-            --red-glow:      rgba(204, 0, 0, 0.35);
-            --black:         #0D0D0D;
-            --black-card:    #141414;
-            --black-light:   #1E1E1E;
-            --white:         #FFFFFF;
-            --white-muted:   rgba(255,255,255,0.6);
-            --white-faint:   rgba(255,255,255,0.08);
+            --red-primary: #CC0000;
+            --red-deep: #990000;
+            --red-light: #FF3333;
+            --red-glow: rgba(204, 0, 0, 0.35);
+            --black: #0D0D0D;
+            --black-card: #141414;
+            --black-light: #1E1E1E;
+            --white: #FFFFFF;
+            --white-muted: rgba(255, 255, 255, 0.6);
+            --white-faint: rgba(255, 255, 255, 0.08);
         }
 
-        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+        *,
+        *::before,
+        *::after {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
 
         body {
             font-family: 'Inter', sans-serif;
@@ -117,7 +128,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             height: 900px;
             top: -300px;
             right: -200px;
-            background: radial-gradient(circle, rgba(204,0,0,0.18) 0%, transparent 70%);
+            background: radial-gradient(circle, rgba(204, 0, 0, 0.18) 0%, transparent 70%);
             animation: pulseBg 6s ease-in-out infinite alternate;
         }
 
@@ -128,13 +139,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             height: 700px;
             bottom: -250px;
             left: -150px;
-            background: radial-gradient(circle, rgba(204,0,0,0.12) 0%, transparent 70%);
+            background: radial-gradient(circle, rgba(204, 0, 0, 0.12) 0%, transparent 70%);
             animation: pulseBg 8s ease-in-out infinite alternate-reverse;
         }
 
         @keyframes pulseBg {
-            from { transform: scale(1);   opacity: 0.7; }
-            to   { transform: scale(1.2); opacity: 1; }
+            from {
+                transform: scale(1);
+                opacity: 0.7;
+            }
+
+            to {
+                transform: scale(1.2);
+                opacity: 1;
+            }
         }
 
         /* ── Grid Lines ── */
@@ -143,8 +161,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             inset: 0;
             z-index: 0;
             background-image:
-                linear-gradient(rgba(204,0,0,0.06) 1px, transparent 1px),
-                linear-gradient(90deg, rgba(204,0,0,0.06) 1px, transparent 1px);
+                linear-gradient(rgba(204, 0, 0, 0.06) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(204, 0, 0, 0.06) 1px, transparent 1px);
             background-size: 50px 50px;
         }
 
@@ -152,17 +170,45 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         .float-shape {
             position: fixed;
             border-radius: 50%;
-            border: 1px solid rgba(204,0,0,0.15);
+            border: 1px solid rgba(204, 0, 0, 0.15);
             z-index: 0;
             animation: floatShape linear infinite;
         }
-        .fs-1 { width:500px; height:500px; top:-150px; right:-100px; animation-duration:20s; }
-        .fs-2 { width:300px; height:300px; bottom:-100px; left:-80px; animation-duration:25s; border-color:rgba(204,0,0,0.08); }
-        .fs-3 { width:200px; height:200px; top:40%; left:5%; animation-duration:18s; opacity:.5; }
+
+        .fs-1 {
+            width: 500px;
+            height: 500px;
+            top: -150px;
+            right: -100px;
+            animation-duration: 20s;
+        }
+
+        .fs-2 {
+            width: 300px;
+            height: 300px;
+            bottom: -100px;
+            left: -80px;
+            animation-duration: 25s;
+            border-color: rgba(204, 0, 0, 0.08);
+        }
+
+        .fs-3 {
+            width: 200px;
+            height: 200px;
+            top: 40%;
+            left: 5%;
+            animation-duration: 18s;
+            opacity: .5;
+        }
 
         @keyframes floatShape {
-            0%   { transform: rotate(0deg); }
-            100% { transform: rotate(360deg); }
+            0% {
+                transform: rotate(0deg);
+            }
+
+            100% {
+                transform: rotate(360deg);
+            }
         }
 
         /* ── Main Layout ── */
@@ -176,7 +222,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             margin: 1.5rem;
             border-radius: 24px;
             overflow: hidden;
-            box-shadow: 0 40px 80px rgba(0,0,0,0.7), 0 0 0 1px rgba(255,255,255,0.06);
+            box-shadow: 0 40px 80px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(255, 255, 255, 0.06);
         }
 
         /* ── Left Hero Panel ── */
@@ -197,13 +243,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             position: absolute;
             inset: 0;
             background:
-                repeating-linear-gradient(
-                    45deg,
+                repeating-linear-gradient(45deg,
                     transparent,
                     transparent 30px,
-                    rgba(204,0,0,0.025) 30px,
-                    rgba(204,0,0,0.025) 31px
-                );
+                    rgba(204, 0, 0, 0.025) 30px,
+                    rgba(204, 0, 0, 0.025) 31px);
         }
 
         .hero-panel::after {
@@ -213,7 +257,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             right: 0;
             width: 1px;
             height: 100%;
-            background: linear-gradient(to bottom, transparent, rgba(204,0,0,0.5), transparent);
+            background: linear-gradient(to bottom, transparent, rgba(204, 0, 0, 0.5), transparent);
         }
 
         .hero-logo-wrap {
@@ -227,13 +271,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         .dowera-logo {
             width: 220px;
             height: auto;
-            filter: drop-shadow(0 0 30px rgba(204,0,0,0.4));
+            filter: drop-shadow(0 0 30px rgba(204, 0, 0, 0.4));
             animation: logoGlow 3s ease-in-out infinite alternate;
         }
 
         @keyframes logoGlow {
-            from { filter: drop-shadow(0 0 15px rgba(204,0,0,0.3)); }
-            to   { filter: drop-shadow(0 0 40px rgba(204,0,0,0.6)); }
+            from {
+                filter: drop-shadow(0 0 15px rgba(204, 0, 0, 0.3));
+            }
+
+            to {
+                filter: drop-shadow(0 0 40px rgba(204, 0, 0, 0.6));
+            }
         }
 
         .hero-tagline {
@@ -249,7 +298,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             margin-top: 0.5rem;
         }
 
-        .hero-tagline span { color: var(--red-light); }
+        .hero-tagline span {
+            color: var(--red-light);
+        }
 
         .hero-features {
             position: relative;
@@ -263,18 +314,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             align-items: center;
             gap: 0.85rem;
             padding: 0.65rem 0;
-            border-bottom: 1px solid rgba(255,255,255,0.05);
+            border-bottom: 1px solid rgba(255, 255, 255, 0.05);
             font-size: 0.82rem;
             color: var(--white-muted);
         }
 
-        .feature-item:last-child { border-bottom: none; }
+        .feature-item:last-child {
+            border-bottom: none;
+        }
 
         .feature-icon {
             width: 32px;
             height: 32px;
-            background: rgba(204,0,0,0.15);
-            border: 1px solid rgba(204,0,0,0.3);
+            background: rgba(204, 0, 0, 0.15);
+            border: 1px solid rgba(204, 0, 0, 0.3);
             border-radius: 8px;
             display: flex;
             align-items: center;
@@ -291,7 +344,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             padding-top: 2rem;
             text-align: center;
             font-size: 0.72rem;
-            color: rgba(255,255,255,0.25);
+            color: rgba(255, 255, 255, 0.25);
             letter-spacing: 1px;
         }
 
@@ -329,7 +382,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             line-height: 1.2;
         }
 
-        .login-head h1 span { color: var(--red-primary); }
+        .login-head h1 span {
+            color: var(--red-primary);
+        }
 
         .login-head p {
             font-size: 0.82rem;
@@ -348,7 +403,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             font-weight: 600;
             letter-spacing: 1.5px;
             text-transform: uppercase;
-            color: rgba(255,255,255,0.45);
+            color: rgba(255, 255, 255, 0.45);
             margin-bottom: 0.5rem;
         }
 
@@ -361,7 +416,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         .lms-input-icon {
             position: absolute;
             left: 1rem;
-            color: rgba(255,255,255,0.3);
+            color: rgba(255, 255, 255, 0.3);
             font-size: 1rem;
             pointer-events: none;
             transition: color 0.3s;
@@ -369,8 +424,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         .lms-input {
             width: 100%;
-            background: rgba(255,255,255,0.04);
-            border: 1px solid rgba(255,255,255,0.08);
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid rgba(255, 255, 255, 0.08);
             border-radius: 10px;
             padding: 0.85rem 1rem 0.85rem 2.75rem;
             color: var(--white);
@@ -381,22 +436,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         .lms-input:focus {
-            background: rgba(204,0,0,0.05);
+            background: rgba(204, 0, 0, 0.05);
             border-color: var(--red-primary);
-            box-shadow: 0 0 0 3px rgba(204,0,0,0.12), 0 0 20px rgba(204,0,0,0.08);
+            box-shadow: 0 0 0 3px rgba(204, 0, 0, 0.12), 0 0 20px rgba(204, 0, 0, 0.08);
         }
 
-        .lms-input:focus + .lms-input-icon {
+        .lms-input:focus+.lms-input-icon {
             color: var(--red-primary);
         }
 
-        .lms-input-wrap .lms-input-icon:first-child { left:1rem; }
-        .lms-input-wrap .lms-input { padding-left: 2.75rem; }
+        .lms-input-wrap .lms-input-icon:first-child {
+            left: 1rem;
+        }
+
+        .lms-input-wrap .lms-input {
+            padding-left: 2.75rem;
+        }
 
         .field-icon-left {
             position: absolute;
             left: 1rem;
-            color: rgba(255,255,255,0.3);
+            color: rgba(255, 255, 255, 0.3);
             pointer-events: none;
         }
 
@@ -406,18 +466,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             right: 1rem;
             background: none;
             border: none;
-            color: rgba(255,255,255,0.3);
+            color: rgba(255, 255, 255, 0.3);
             cursor: pointer;
             padding: 0;
             font-size: 1rem;
             transition: color 0.2s;
         }
-        .pwd-toggle:hover { color: var(--red-primary); }
+
+        .pwd-toggle:hover {
+            color: var(--red-primary);
+        }
 
         /* Error */
         .login-error {
-            background: rgba(204,0,0,0.1);
-            border: 1px solid rgba(204,0,0,0.3);
+            background: rgba(204, 0, 0, 0.1);
+            border: 1px solid rgba(204, 0, 0, 0.3);
             border-left: 3px solid var(--red-primary);
             border-radius: 8px;
             padding: 0.75rem 1rem;
@@ -431,8 +494,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         @keyframes slideIn {
-            from { opacity:0; transform: translateY(-6px); }
-            to   { opacity:1; transform: translateY(0); }
+            from {
+                opacity: 0;
+                transform: translateY(-6px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
         }
 
         /* Login Button */
@@ -457,21 +527,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         .btn-lms-login::before {
             content: '';
             position: absolute;
-            top: 0; left: -100%;
-            width: 100%; height: 100%;
-            background: linear-gradient(90deg, transparent, rgba(255,255,255,0.12), transparent);
+            top: 0;
+            left: -100%;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.12), transparent);
             transition: left 0.5s ease;
         }
 
         .btn-lms-login:hover {
             background: linear-gradient(135deg, var(--red-light), var(--red-primary));
             transform: translateY(-2px);
-            box-shadow: 0 8px 25px rgba(204,0,0,0.4);
+            box-shadow: 0 8px 25px rgba(204, 0, 0, 0.4);
         }
 
-        .btn-lms-login:hover::before { left: 100%; }
+        .btn-lms-login:hover::before {
+            left: 100%;
+        }
 
-        .btn-lms-login:active { transform: translateY(0); }
+        .btn-lms-login:active {
+            transform: translateY(0);
+        }
 
         /* Status indicator */
         .status-bar {
@@ -481,7 +557,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             gap: 0.4rem;
             margin-top: 2rem;
             font-size: 0.7rem;
-            color: rgba(255,255,255,0.25);
+            color: rgba(255, 255, 255, 0.25);
             letter-spacing: 1px;
         }
 
@@ -495,21 +571,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         @keyframes blink {
-            0%, 100% { opacity: 0.5; }
-            50%       { opacity: 1; }
+
+            0%,
+            100% {
+                opacity: 0.5;
+            }
+
+            50% {
+                opacity: 1;
+            }
         }
 
         .login-footer-bottom {
             margin-top: 1.5rem;
             padding-top: 1.5rem;
-            border-top: 1px solid rgba(255,255,255,0.05);
+            border-top: 1px solid rgba(255, 255, 255, 0.05);
             text-align: center;
             font-size: 0.7rem;
-            color: rgba(255,255,255,0.2);
+            color: rgba(255, 255, 255, 0.2);
         }
 
         .login-footer-bottom span {
-            color: rgba(255,255,255,0.4);
+            color: rgba(255, 255, 255, 0.4);
             font-weight: 500;
         }
 
@@ -544,7 +627,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         .maintenance-card::before {
             content: '';
             position: absolute;
-            top: 0; left: 0; right: 0; height: 4px;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 4px;
             background: linear-gradient(90deg, #CC0000, #FF3333, #CC0000);
         }
 
@@ -564,9 +650,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         @keyframes pulseIcon {
-            0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(204, 0, 0, 0.4); }
-            70% { transform: scale(1.05); box-shadow: 0 0 0 20px rgba(204, 0, 0, 0); }
-            100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(204, 0, 0, 0); }
+            0% {
+                transform: scale(1);
+                box-shadow: 0 0 0 0 rgba(204, 0, 0, 0.4);
+            }
+
+            70% {
+                transform: scale(1.05);
+                box-shadow: 0 0 0 20px rgba(204, 0, 0, 0);
+            }
+
+            100% {
+                transform: scale(1);
+                box-shadow: 0 0 0 0 rgba(204, 0, 0, 0);
+            }
         }
 
         .maintenance-card h2 {
@@ -600,36 +697,64 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         @keyframes fadeInModal {
-            from { opacity: 0; transform: translateY(20px); }
-            to { opacity: 1; transform: translateY(0); }
+            from {
+                opacity: 0;
+                transform: translateY(20px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
         }
 
         @media (max-width: 768px) {
-            .login-wrapper { flex-direction: column; max-width: 420px; }
-            .hero-panel { padding: 2rem; }
-            .hero-features { display: none; }
-            .login-panel { width: 100%; padding: 2rem 1.5rem; }
-            .dowera-logo { width: 160px; }
-            .maintenance-card { padding: 2rem 1.5rem; }
+            .login-wrapper {
+                flex-direction: column;
+                max-width: 420px;
+            }
+
+            .hero-panel {
+                padding: 2rem;
+            }
+
+            .hero-features {
+                display: none;
+            }
+
+            .login-panel {
+                width: 100%;
+                padding: 2rem 1.5rem;
+            }
+
+            .dowera-logo {
+                width: 160px;
+            }
+
+            .maintenance-card {
+                padding: 2rem 1.5rem;
+            }
         }
     </style>
 </head>
+
 <body>
     <?php if ($isMaintenance): ?>
-    <!-- Maintenance Overlay -->
-    <div class="maintenance-overlay">
-        <div class="maintenance-card">
-            <div class="m-icon-box">
-                <i class="bi bi-tools"></i>
-            </div>
-            <h2>System Under Maintenance</h2>
-            <p>Your system is currently undergoing scheduled maintenance to bring you a better experience. We'll be back online shortly.</p>
-            <div class="m-badge">
-                <span class="status-dot" style="background: #ffc107; box-shadow: 0 0 8px #ffc107;"></span>
-                Maintenance Mode Active
+        <!-- Maintenance Overlay -->
+        <div class="maintenance-overlay">
+            <div class="maintenance-card">
+                <div class="m-icon-box">
+                    <i class="bi bi-tools"></i>
+                </div>
+                <h2>System Under Maintenance</h2>
+                <p>Your system is currently undergoing scheduled maintenance to bring you a better experience. We'll be back
+                    online shortly.</p>
+                <div class="m-badge">
+                    <span class="status-dot" style="background: #ffc107; box-shadow: 0 0 8px #ffc107;"></span>
+                    Maintenance Mode Active
+                </div>
             </div>
         </div>
-    </div>
     <?php endif; ?>
 
     <!-- Background -->
@@ -685,10 +810,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             </div>
 
             <?php if ($error): ?>
-            <div class="login-error">
-                <i class="bi bi-exclamation-triangle-fill"></i>
-                <?= htmlspecialchars($error) ?>
-            </div>
+                <div class="login-error">
+                    <i class="bi bi-exclamation-triangle-fill"></i>
+                    <?= htmlspecialchars($error) ?>
+                </div>
             <?php endif; ?>
 
             <form method="POST" autocomplete="off" id="loginForm">
@@ -697,16 +822,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     <label for="uInput">Username</label>
                     <div class="lms-input-wrap">
                         <i class="bi bi-person-fill field-icon-left"></i>
-                        <input
-                            type="text"
-                            name="username"
-                            id="uInput"
-                            class="lms-input"
-                            placeholder="Enter username"
-                            required
-                            autocomplete="username"
-                            value="<?= isset($_POST['username']) ? htmlspecialchars($_POST['username']) : '' ?>"
-                        >
+                        <input type="text" name="username" id="uInput" class="lms-input" placeholder="Enter username"
+                            required autocomplete="username"
+                            value="<?= isset($_POST['username']) ? htmlspecialchars($_POST['username']) : '' ?>">
                     </div>
                 </div>
 
@@ -715,15 +833,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     <label for="pInput">Password</label>
                     <div class="lms-input-wrap">
                         <i class="bi bi-lock-fill field-icon-left"></i>
-                        <input
-                            type="password"
-                            name="password"
-                            id="pInput"
-                            class="lms-input"
-                            placeholder="Enter password"
-                            required
-                            autocomplete="current-password"
-                        >
+                        <input type="password" name="password" id="pInput" class="lms-input"
+                            placeholder="Enter password" required autocomplete="current-password">
                         <button type="button" class="pwd-toggle" id="pwdToggle" aria-label="Toggle password visibility">
                             <i class="bi bi-eye" id="pwdIcon"></i>
                         </button>
@@ -737,7 +848,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             </form>
 
             <div class="status-bar">
-                <div class="status-dot" style="<?= $isMaintenance ? 'background: #ffc107; box-shadow: 0 0 8px #ffc107;' : '' ?>"></div>
+                <div class="status-dot"
+                    style="<?= $isMaintenance ? 'background: #ffc107; box-shadow: 0 0 8px #ffc107;' : '' ?>"></div>
                 SYSTEM <?= $isMaintenance ? 'MAINTENANCE' : 'ONLINE' ?>
             </div>
 
@@ -765,8 +877,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             height: 200%;
             top: -50%;
             left: -50%;
-            background-image: 
-                linear-gradient(rgba(204, 0, 0, 0.03) 1px, transparent 1px), 
+            background-image:
+                linear-gradient(rgba(204, 0, 0, 0.03) 1px, transparent 1px),
                 linear-gradient(90deg, rgba(204, 0, 0, 0.03) 1px, transparent 1px);
             background-size: 60px 60px;
             transform: perspective(500px) rotateX(60deg);
@@ -774,8 +886,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         @keyframes gridMove {
-            0% { transform: perspective(500px) rotateX(60deg) translateY(0); }
-            100% { transform: perspective(500px) rotateX(60deg) translateY(60px); }
+            0% {
+                transform: perspective(500px) rotateX(60deg) translateY(0);
+            }
+
+            100% {
+                transform: perspective(500px) rotateX(60deg) translateY(60px);
+            }
         }
 
         /* Floating Geometric Shapes (Squares/Rectangles for Windows/Doors theme) */
@@ -787,82 +904,129 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         .g-1 {
-            width: 300px; height: 150px;
-            top: 20%; left: 10%;
+            width: 300px;
+            height: 150px;
+            top: 20%;
+            left: 10%;
             animation: floatGeo 15s ease-in-out infinite;
         }
 
         .g-2 {
-            width: 200px; height: 300px;
-            bottom: 15%; right: 10%;
+            width: 200px;
+            height: 300px;
+            bottom: 15%;
+            right: 10%;
             border-color: rgba(204, 0, 0, 0.05);
             animation: floatGeo 20s ease-in-out infinite reverse;
         }
-        
+
         .g-3 {
-            width: 400px; height: 2px; /* Line */
-            top: 60%; left: -50px;
-            background: linear-gradient(90deg, transparent, rgba(204,0,0,0.4), transparent);
+            width: 400px;
+            height: 2px;
+            /* Line */
+            top: 60%;
+            left: -50px;
+            background: linear-gradient(90deg, transparent, rgba(204, 0, 0, 0.4), transparent);
             animation: slideLine 8s linear infinite;
             border: none;
         }
 
         @keyframes floatGeo {
-            0%, 100% { transform: translate(0, 0); }
-            50% { transform: translate(20px, -20px); }
+
+            0%,
+            100% {
+                transform: translate(0, 0);
+            }
+
+            50% {
+                transform: translate(20px, -20px);
+            }
         }
 
         @keyframes slideLine {
-            0% { transform: translateX(-100%) rotate(-5deg); opacity: 0; }
-            50% { opacity: 1; }
-            100% { transform: translateX(200vw) rotate(-5deg); opacity: 0; }
+            0% {
+                transform: translateX(-100%) rotate(-5deg);
+                opacity: 0;
+            }
+
+            50% {
+                opacity: 1;
+            }
+
+            100% {
+                transform: translateX(200vw) rotate(-5deg);
+                opacity: 0;
+            }
         }
 
         .feature-item {
             opacity: 0;
             animation: slideInLeft 0.5s ease forwards;
         }
-        .feature-item:nth-child(1) { animation-delay: 0.2s; }
-        .feature-item:nth-child(2) { animation-delay: 0.4s; }
-        .feature-item:nth-child(3) { animation-delay: 0.6s; }
-        .feature-item:nth-child(4) { animation-delay: 0.8s; }
-        .feature-item:nth-child(5) { animation-delay: 1.0s; }
+
+        .feature-item:nth-child(1) {
+            animation-delay: 0.2s;
+        }
+
+        .feature-item:nth-child(2) {
+            animation-delay: 0.4s;
+        }
+
+        .feature-item:nth-child(3) {
+            animation-delay: 0.6s;
+        }
+
+        .feature-item:nth-child(4) {
+            animation-delay: 0.8s;
+        }
+
+        .feature-item:nth-child(5) {
+            animation-delay: 1.0s;
+        }
 
         @keyframes slideInLeft {
-            from { opacity: 0; transform: translateX(-20px); }
-            to { opacity: 1; transform: translateX(0); }
+            from {
+                opacity: 0;
+                transform: translateX(-20px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateX(0);
+            }
         }
     </style>
     <script>
         document.addEventListener('DOMContentLoaded', () => {
-             // Password Toggle
-             const pwdToggle = document.getElementById('pwdToggle');
-             const pwdInput  = document.getElementById('pInput');
-             const pwdIcon   = document.getElementById('pwdIcon');
-     
-             pwdToggle.addEventListener('click', () => {
-                 const isPass = pwdInput.type === 'password';
-                 pwdInput.type = isPass ? 'text' : 'password';
-                 pwdIcon.className = isPass ? 'bi bi-eye-slash' : 'bi bi-eye';
-             });
-     
-             // Loading state on submit
-             document.getElementById('loginForm').addEventListener('submit', function() {
-                 const btn = document.getElementById('loginBtn');
-                 btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2" role="status"></span>Signing In...';
-                 btn.disabled = true;
-             });
-     
-             // Focus animation on inputs
-             document.querySelectorAll('.lms-input').forEach(input => {
-                 input.addEventListener('focus', function() {
-                     this.parentElement.querySelector('.field-icon-left').style.color = '#CC0000';
-                 });
-                 input.addEventListener('blur', function() {
-                     this.parentElement.querySelector('.field-icon-left').style.color = 'rgba(255,255,255,0.3)';
-                 });
-             });
+            // Password Toggle
+            const pwdToggle = document.getElementById('pwdToggle');
+            const pwdInput = document.getElementById('pInput');
+            const pwdIcon = document.getElementById('pwdIcon');
+
+            pwdToggle.addEventListener('click', () => {
+                const isPass = pwdInput.type === 'password';
+                pwdInput.type = isPass ? 'text' : 'password';
+                pwdIcon.className = isPass ? 'bi bi-eye-slash' : 'bi bi-eye';
+            });
+
+            // Loading state on submit
+            document.getElementById('loginForm').addEventListener('submit', function () {
+                const btn = document.getElementById('loginBtn');
+                btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2" role="status"></span>Signing In...';
+                btn.disabled = true;
+            });
+
+            // Focus animation on inputs
+            document.querySelectorAll('.lms-input').forEach(input => {
+                input.addEventListener('focus', function () {
+                    this.parentElement.querySelector('.field-icon-left').style.color = '#CC0000';
+                });
+                input.addEventListener('blur', function () {
+                    this.parentElement.querySelector('.field-icon-left').style.color = 'rgba(255,255,255,0.3)';
+                });
+            });
         });
     </script>
 </body>
+
 </html>
