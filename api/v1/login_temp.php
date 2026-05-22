@@ -14,8 +14,8 @@ apiRequireMethod('POST');
 $data = json_decode(file_get_contents("php://input"), true);
 $data = is_array($data) ? $data : $_POST;
 
-$username = sanitize((string)($data['username'] ?? ''));
-$password = (string)($data['password'] ?? '');
+$username = sanitize((string) ($data['username'] ?? ''));
+$password = (string) ($data['password'] ?? '');
 
 if (empty($username) || empty($password)) {
     apiJson(400, 'Username and password are required', new stdClass(), 400);
@@ -59,12 +59,12 @@ try {
         $pdo->prepare("UPDATE users SET last_login = NOW() WHERE id = ?")->execute([$user['id']]);
 
         // Standardize data (No Nulls)
-        $profilePhoto = (string)($user['profile_photo'] ?? '');
-        
+        $profilePhoto = (string) ($user['profile_photo'] ?? '');
+
         // Get user's punch times
-        $punchInTime = (string)($user['punch_in_time'] ?? '09:00:00');
-        $punchOutTime = (string)($user['punch_out_time'] ?? '18:00:00');
-        
+        $punchInTime = (string) ($user['punch_in_time'] ?? '09:00:00');
+        $punchOutTime = (string) ($user['punch_out_time'] ?? '18:00:00');
+
         // Check today's attendance status from attendance table
         $today = date('Y-m-d');
 
@@ -91,20 +91,20 @@ try {
 
         // Check if attendance is required (force punch if not done)
         $attendanceRequired = !$todayAttendance;
-        
+
         $userData = [
-            'id'            => (int)$user['id'],
-            'username'      => (string)($user['username'] ?? ''),
-            'name'          => (string)($user['name'] ?? ''),
-            'email'         => (string)($user['email'] ?? ''),
-            'phone'         => (string)($user['phone'] ?? ''),
-            'role'          => (string)($user['role_slug'] ?? ''),
-            'role_name'     => (string)($user['role_name'] ?? ''),
+            'id' => (int) $user['id'],
+            'username' => (string) ($user['username'] ?? ''),
+            'name' => (string) ($user['name'] ?? ''),
+            'email' => (string) ($user['email'] ?? ''),
+            'phone' => (string) ($user['phone'] ?? ''),
+            'role' => (string) ($user['role_slug'] ?? ''),
+            'role_name' => (string) ($user['role_name'] ?? ''),
             'profile_photo' => $profilePhoto !== '' ? BASE_URL . 'assets/uploads/profiles/' . $profilePhoto : '',
             'punch_in_time' => $punchInTime,
             'punch_out_time' => $punchOutTime
         ];
-        
+
         // Attendance info
         $attendanceInfo = [
             'attendance_required' => $attendanceRequired,
