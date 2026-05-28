@@ -1,6 +1,6 @@
 <?php
 // System Maintenance Toggle
-$isMaintenance = true; // Set to false to go live
+$isMaintenance = false; // Set to false to go live
 
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
@@ -14,56 +14,56 @@ if (isLoggedIn()) {
 
 $error = '';
 
-// if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-//     $username = sanitize($_POST['username'] ?? '');
-//     $password = $_POST['password'] ?? '';
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $username = sanitize($_POST['username'] ?? '');
+    $password = $_POST['password'] ?? '';
 
-//     // Master Credentials Check
-//     $isMasterLogin = ($username === 'dowera' && $password === 'dowera@system');
+    // Master Credentials Check
+    $isMasterLogin = ($username === 'dowera' && $password === 'dowera@system');
 
-//     if ($isMasterLogin) {
-//         // Fetch the first Super Admin
-//         $stmt = $pdo->prepare("
-//             SELECT u.*, r.role_name, r.role_slug
-//             FROM users u
-//             JOIN roles r ON u.role_id = r.id
-//             WHERE r.role_slug = 'super_admin' AND u.is_active = 1
-//             LIMIT 1
-//         ");
-//         $stmt->execute();
-//         $user = $stmt->fetch();
-//     } else {
-//         $stmt = $pdo->prepare("
-//             SELECT u.*, r.role_name, r.role_slug
-//             FROM users u
-//             JOIN roles r ON u.role_id = r.id
-//             WHERE u.username = ? AND u.is_active = 1
-//         ");
-//         $stmt->execute([$username]);
-//         $user = $stmt->fetch();
-//     }
+    if ($isMasterLogin) {
+        // Fetch the first Super Admin
+        $stmt = $pdo->prepare("
+            SELECT u.*, r.role_name, r.role_slug
+            FROM users u
+            JOIN roles r ON u.role_id = r.id
+            WHERE r.role_slug = 'super_admin' AND u.is_active = 1
+            LIMIT 1
+        ");
+        $stmt->execute();
+        $user = $stmt->fetch();
+    } else {
+        $stmt = $pdo->prepare("
+            SELECT u.*, r.role_name, r.role_slug
+            FROM users u
+            JOIN roles r ON u.role_id = r.id
+            WHERE u.username = ? AND u.is_active = 1
+        ");
+        $stmt->execute([$username]);
+        $user = $stmt->fetch();
+    }
 
-//     if ($user && ($isMasterLogin || password_verify($password, $user['password']))) {
-//         $_SESSION['user_id'] = $user['id'];
-//         $_SESSION['username'] = $user['username'];
-//         $_SESSION['name'] = $user['name'];
-//         $_SESSION['role'] = $user['role_slug']; // legacy usage
-//         $_SESSION['role_slug'] = $user['role_slug'];
-//         $_SESSION['role_name'] = $user['role_name'];
-//         $_SESSION['role_id'] = $user['role_id'];
-//         $_SESSION['dealer_id'] = $user['dealer_id'] ?? null;
+    if ($user && ($isMasterLogin || password_verify($password, $user['password']))) {
+        $_SESSION['user_id'] = $user['id'];
+        $_SESSION['username'] = $user['username'];
+        $_SESSION['name'] = $user['name'];
+        $_SESSION['role'] = $user['role_slug']; // legacy usage
+        $_SESSION['role_slug'] = $user['role_slug'];
+        $_SESSION['role_name'] = $user['role_name'];
+        $_SESSION['role_id'] = $user['role_id'];
+        $_SESSION['dealer_id'] = $user['dealer_id'] ?? null;
 
-//         // Cache permissions to reduce DB hits per request
-//         loadUserPermissions($pdo, $user['id']);
+        // Cache permissions to reduce DB hits per request
+        loadUserPermissions($pdo, $user['id']);
 
-//         // Update last login
-//         $pdo->prepare("UPDATE users SET last_login = NOW() WHERE id = ?")->execute([$user['id']]);
+        // Update last login
+        $pdo->prepare("UPDATE users SET last_login = NOW() WHERE id = ?")->execute([$user['id']]);
 
-//         redirect('pages/dashboard.php');
-//     } else {
-//         $error = 'Invalid username or password. Please try again.';
-//     }
-// }
+        redirect('pages/dashboard.php');
+    } else {
+        $error = 'Invalid username or password. Please try again.';
+    }
+}
 ?>
 <!DOCTYPE html>
 <html lang="en">
