@@ -61,8 +61,8 @@ $search = trim((string) ($input['q'] ?? ''));
 $roleSlug = (string) ($user['role_slug'] ?? '');
 $isManager = ($roleSlug === 'super_admin' || $roleSlug === 'admin');
 
-// Handle single employee detailed activity logs request when action is get_user_details or details
-if ($action === 'get_user_details' || $action === 'details') {
+// Handle single employee detailed activity logs request when user_id is passed (and action is not 'summary') OR action is get_user_details/details
+if (($hasUserIdParam && $action !== 'summary') || $action === 'get_user_details' || $action === 'details') {
     if ($userId <= 0) {
         apiJson(400, 'Invalid user_id parameter. Must be a valid numeric ID.', new stdClass(), 400);
     }
