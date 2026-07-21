@@ -1,11 +1,14 @@
 <?php
 /**
  * Employee Report API
- * Returns employee activity metrics and work report details within a specified date range.
+ * Returns employee activity metrics and work report details within a specified date range,
+ * or all-time records when dates are omitted/null.
  * 
- * Query Params:
- *   - from_date: Start date (default: Y-m-d)
- *   - to_date: End date (default: from_date)
+ * Query Params / Body Params:
+ *   - from_date: Start date (YYYY-MM-DD). If empty/null, no start date restriction.
+ *   - to_date: End date (YYYY-MM-DD). If empty/null, no end date restriction.
+ *   - days: Optional relative range in days (e.g., 7, 30).
+ *   - user_id / employee_id: Optional ID to get detailed logs for a single employee.
  *   - q: Search string for employee name, role, or dealer
  *   - page: Page number (default: 1)
  *   - per_page: Items per page (default: 20, max: 50)
@@ -21,17 +24,32 @@ apiRequirePermission($pdo, $user, 'reports', 'view');
 // Retrieve inputs (supports GET query params, POST form-data, and POST JSON body)
 $input = array_merge($_GET, apiRequestData());
 
+$rawFromDate = isset($input['from_date']) ? trim((string) $input['from_date']) : null;
+$rawToDate = isset($input['to_date']) ? trim((string) $input['to_date']) : null;
 $days = isset($input['days']) && is_numeric($input['days']) ? (int) $input['days'] : 0;
-if (!empty($input['from_date'])) {
-    $fromDate = trim((string) $input['from_date']);
-    $toDate = !empty($input['to_date']) ? trim((string) $input['to_date']) : $fromDate;
+
+$hasDateFilter = false;
+$fromDate = '';
+$toDate = '';
+
+if ($rawFromDate !== null && $rawFromDate !== '') {
+    $fromDate = $rawFromDate;
+    $toDate = ($rawToDate !== null && $rawToDate !== '') ? $rawToDate : $fromDate;
+    $hasDateFilter = true;
+} elseif ($rawToDate !== null && $rawToDate !== '') {
+    $toDate = $rawToDate;
+    $fromDate = $toDate;
+    $hasDateFilter = true;
 } elseif ($days > 0) {
     $toDate = date('Y-m-d');
     $fromDate = date('Y-m-d', strtotime('-' . ($days - 1) . ' days'));
+    $hasDateFilter = true;
 } else {
-    $fromDate = date('Y-m-d');
-    $toDate = date('Y-m-d');
+    $hasDateFilter = false;
+    $fromDate = '';
+    $toDate = '';
 }
+
 $hasUserIdParam = isset($input['user_id']) || isset($input['employee_id']);
 $rawUserId = $input['user_id'] ?? $input['employee_id'] ?? null;
 $userId = is_numeric($rawUserId) ? (int) $rawUserId : 0;
@@ -75,13 +93,16 @@ if ($hasUserIdParam || $action === 'get_user_details') {
         }
 
         // 1. Inquiries Added
-        $inqStmt = $pdo->prepare("
-            SELECT id, inquiry_no, lead_type, status, created_at 
-            FROM inquiries 
-            WHERE created_by = ? AND DATE(created_at) BETWEEN ? AND ? 
-            ORDER BY created_at DESC
-        ");
-        $inqStmt->execute([$userId, $fromDate, $toDate]);
+        $inqSql = "SELECT id, inquiry_no, lead_type, status, created_at FROM inquiries WHERE created_by = ?";
+        $inqParams = [$userId];
+        if ($hasDateFilter) {
+            $inqSql .= " AND DATE(created_at) BETWEEN ? AND ?";
+            $inqParams[] = $fromDate;
+            $inqParams[] = $toDate;
+        }
+        $inqSql .= " ORDER BY created_at DESC";
+        $inqStmt = $pdo->prepare($inqSql);
+        $inqStmt->execute($inqParams);
         $inquiriesAdded = array_map(function ($i) {
             return [
                 'id' => (int) $i['id'],
@@ -93,14 +114,21 @@ if ($hasUserIdParam || $action === 'get_user_details') {
         }, $inqStmt->fetchAll(PDO::FETCH_ASSOC));
 
         // 2. Follow-ups Completed
-        $fuStmt = $pdo->prepare("
-            SELECT f.id, f.inquiry_id, f.followup_type, f.remarks, f.followup_date, f.status, f.updated_at, i.inquiry_no 
-            FROM followups f 
-            JOIN inquiries i ON f.inquiry_id = i.id 
-            WHERE f.done_by = ? AND f.status = 'Completed' AND (DATE(f.updated_at) BETWEEN ? AND ? OR f.followup_date BETWEEN ? AND ?) 
-            ORDER BY f.updated_at DESC
-        ");
-        $fuStmt->execute([$userId, $fromDate, $toDate, $fromDate, $toDate]);
+        $fuSql = "SELECT f.id, f.inquiry_id, f.followup_type, f.remarks, f.followup_date, f.status, f.updated_at, i.inquiry_no 
+                  FROM followups f 
+                  JOIN inquiries i ON f.inquiry_id = i.id 
+                  WHERE f.done_by = ? AND f.status = 'Completed'";
+        $fuParams = [$userId];
+        if ($hasDateFilter) {
+            $fuSql .= " AND (DATE(f.updated_at) BETWEEN ? AND ? OR f.followup_date BETWEEN ? AND ?)";
+            $fuParams[] = $fromDate;
+            $fuParams[] = $toDate;
+            $fuParams[] = $fromDate;
+            $fuParams[] = $toDate;
+        }
+        $fuSql .= " ORDER BY f.updated_at DESC";
+        $fuStmt = $pdo->prepare($fuSql);
+        $fuStmt->execute($fuParams);
         $followupsCompleted = array_map(function ($f) {
             return [
                 'id' => (int) $f['id'],
@@ -115,17 +143,22 @@ if ($hasUserIdParam || $action === 'get_user_details') {
         }, $fuStmt->fetchAll(PDO::FETCH_ASSOC));
 
         // 3. Visits Done
-        $visStmt = $pdo->prepare("
-            SELECT v.id, v.inquiry_id, v.visit_start_date, v.remarks, 
-                   i.inquiry_no, 
-                   COALESCE(c.customer_name, i.basic_customer_name, '') as client_name
-            FROM visits v
-            LEFT JOIN inquiries i ON v.inquiry_id = i.id
-            LEFT JOIN customers c ON v.customer_id = c.id
-            WHERE v.created_by = ? AND DATE(v.visit_start_date) BETWEEN ? AND ?
-            ORDER BY v.visit_start_date DESC
-        ");
-        $visStmt->execute([$userId, $fromDate, $toDate]);
+        $visSql = "SELECT v.id, v.inquiry_id, v.visit_start_date, v.remarks, 
+                          i.inquiry_no, 
+                          COALESCE(c.customer_name, i.basic_customer_name, '') as client_name
+                   FROM visits v
+                   LEFT JOIN inquiries i ON v.inquiry_id = i.id
+                   LEFT JOIN customers c ON v.customer_id = c.id
+                   WHERE v.created_by = ?";
+        $visParams = [$userId];
+        if ($hasDateFilter) {
+            $visSql .= " AND DATE(v.visit_start_date) BETWEEN ? AND ?";
+            $visParams[] = $fromDate;
+            $visParams[] = $toDate;
+        }
+        $visSql .= " ORDER BY v.visit_start_date DESC";
+        $visStmt = $pdo->prepare($visSql);
+        $visStmt->execute($visParams);
         $visitsDone = array_map(function ($v) {
             return [
                 'id' => (int) $v['id'],
@@ -137,14 +170,19 @@ if ($hasUserIdParam || $action === 'get_user_details') {
             ];
         }, $visStmt->fetchAll(PDO::FETCH_ASSOC));
 
-        // 4. Converted (Status marked Won in range)
-        $convStmt = $pdo->prepare("
-            SELECT id, inquiry_no, lead_type, updated_at 
-            FROM inquiries 
-            WHERE (assigned_to = ? OR created_by = ?) AND status = 'Won' AND DATE(updated_at) BETWEEN ? AND ? 
-            ORDER BY updated_at DESC
-        ");
-        $convStmt->execute([$userId, $userId, $fromDate, $toDate]);
+        // 4. Converted (Won)
+        $convSql = "SELECT id, inquiry_no, lead_type, updated_at 
+                    FROM inquiries 
+                    WHERE (assigned_to = ? OR created_by = ?) AND status = 'Won'";
+        $convParams = [$userId, $userId];
+        if ($hasDateFilter) {
+            $convSql .= " AND DATE(updated_at) BETWEEN ? AND ?";
+            $convParams[] = $fromDate;
+            $convParams[] = $toDate;
+        }
+        $convSql .= " ORDER BY updated_at DESC";
+        $convStmt = $pdo->prepare($convSql);
+        $convStmt->execute($convParams);
         $convertedWon = array_map(function ($c) {
             return [
                 'id' => (int) $c['id'],
@@ -226,9 +264,8 @@ if ($search !== '') {
 }
 
 // Filter employees who have activity (Inquiry/Followup/Visit/Won/Attendance) OR created in date range
-// Default is 0 so all active staff members are returned, matching pages/reports.php
 $filterByDate = isset($input['filter_by_date']) ? (int) $input['filter_by_date'] : 0;
-if ($filterByDate === 1) {
+if ($filterByDate === 1 && $hasDateFilter) {
     $where .= " AND (
         EXISTS (SELECT 1 FROM inquiries WHERE created_by = u.id AND DATE(created_at) BETWEEN ? AND ?) OR
         EXISTS (SELECT 1 FROM followups WHERE done_by = u.id AND status = 'Completed' AND DATE(updated_at) BETWEEN ? AND ?) OR
@@ -251,21 +288,22 @@ if ($filterByDate === 1) {
     $params[] = $toDate;
 }
 
-// Clone params and add date filters for sub-queries
-// We have 5 subqueries inside SELECT, each taking 2 date parameters (from_date, to_date)
-// So 10 parameters in total, which must be placed before the WHERE clause parameters in PDO.
-$selectParams = [
-    $fromDate,
-    $toDate, // inquiries
-    $fromDate,
-    $toDate, // followups
-    $fromDate,
-    $toDate, // visits
-    $fromDate,
-    $toDate, // converted_won
-    $fromDate,
-    $toDate  // days_present
-];
+$inqCond = $hasDateFilter ? "AND DATE(created_at) BETWEEN ? AND ?" : "";
+$fuCond  = $hasDateFilter ? "AND DATE(updated_at) BETWEEN ? AND ?" : "";
+$visCond = $hasDateFilter ? "AND DATE(visit_start_date) BETWEEN ? AND ?" : "";
+$wonCond = $hasDateFilter ? "AND DATE(updated_at) BETWEEN ? AND ?" : "";
+$attCond = $hasDateFilter ? "AND attendance_in_date BETWEEN ? AND ?" : "";
+
+$selectParams = [];
+if ($hasDateFilter) {
+    $selectParams = [
+        $fromDate, $toDate, // inquiries
+        $fromDate, $toDate, // followups
+        $fromDate, $toDate, // visits
+        $fromDate, $toDate, // won
+        $fromDate, $toDate  // attendance
+    ];
+}
 $fullParams = array_merge($selectParams, $params);
 
 try {
@@ -290,11 +328,11 @@ try {
             r.role_name,
             r.role_slug,
             d.dealer_name,
-            (SELECT COUNT(*) FROM inquiries WHERE created_by = u.id AND DATE(created_at) BETWEEN ? AND ?) as inq_added,
-            (SELECT COUNT(*) FROM followups WHERE done_by = u.id AND status = 'Completed' AND DATE(updated_at) BETWEEN ? AND ?) as fu_completed,
-            (SELECT COUNT(*) FROM visits WHERE created_by = u.id AND DATE(visit_start_date) BETWEEN ? AND ?) as visits_done,
-            (SELECT COUNT(*) FROM inquiries WHERE (assigned_to = u.id OR created_by = u.id) AND status = 'Won' AND DATE(updated_at) BETWEEN ? AND ?) as converted_won,
-            (SELECT COUNT(DISTINCT attendance_in_date) FROM attendance WHERE user_id = u.id AND attendance_in_date BETWEEN ? AND ?) as days_present
+            (SELECT COUNT(*) FROM inquiries WHERE created_by = u.id $inqCond) as inq_added,
+            (SELECT COUNT(*) FROM followups WHERE done_by = u.id AND status = 'Completed' $fuCond) as fu_completed,
+            (SELECT COUNT(*) FROM visits WHERE created_by = u.id $visCond) as visits_done,
+            (SELECT COUNT(*) FROM inquiries WHERE (assigned_to = u.id OR created_by = u.id) AND status = 'Won' $wonCond) as converted_won,
+            (SELECT COUNT(DISTINCT attendance_in_date) FROM attendance WHERE user_id = u.id $attCond) as days_present
         FROM users u
         JOIN roles r ON u.role_id = r.id
         LEFT JOIN dealers d ON u.dealer_id = d.id
@@ -307,31 +345,29 @@ try {
     $stmt->execute($fullParams);
     $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-    // Get overall counts for summary cards (based on current filtered list but without page limit)
+    // Get overall counts for summary cards
+    $summarySelectParams = [];
+    if ($hasDateFilter) {
+        $summarySelectParams = [
+            $fromDate, $toDate, // inquiries
+            $fromDate, $toDate, // followups
+            $fromDate, $toDate, // visits
+            $fromDate, $toDate  // won
+        ];
+    }
+    $summaryFullParams = array_merge($summarySelectParams, $params);
+
     $summarySql = "
         SELECT 
-            COALESCE(SUM((SELECT COUNT(*) FROM inquiries WHERE created_by = u.id AND DATE(created_at) BETWEEN ? AND ?)), 0) as total_inquiries,
-            COALESCE(SUM((SELECT COUNT(*) FROM followups WHERE done_by = u.id AND status = 'Completed' AND DATE(updated_at) BETWEEN ? AND ?)), 0) as total_followups,
-            COALESCE(SUM((SELECT COUNT(*) FROM visits WHERE created_by = u.id AND DATE(visit_start_date) BETWEEN ? AND ?)), 0) as total_visits,
-            COALESCE(SUM((SELECT COUNT(*) FROM inquiries WHERE (assigned_to = u.id OR created_by = u.id) AND status = 'Won' AND DATE(updated_at) BETWEEN ? AND ?)), 0) as total_won
+            COALESCE(SUM((SELECT COUNT(*) FROM inquiries WHERE created_by = u.id $inqCond)), 0) as total_inquiries,
+            COALESCE(SUM((SELECT COUNT(*) FROM followups WHERE done_by = u.id AND status = 'Completed' $fuCond)), 0) as total_followups,
+            COALESCE(SUM((SELECT COUNT(*) FROM visits WHERE created_by = u.id $visCond)), 0) as total_visits,
+            COALESCE(SUM((SELECT COUNT(*) FROM inquiries WHERE (assigned_to = u.id OR created_by = u.id) AND status = 'Won' $wonCond)), 0) as total_won
         FROM users u
         JOIN roles r ON u.role_id = r.id
         LEFT JOIN dealers d ON u.dealer_id = d.id
         WHERE $where
     ";
-
-    // summarySql has 4 select subqueries, so 8 positional select parameters, then $where parameters
-    $summarySelectParams = [
-        $fromDate,
-        $toDate, // inquiries
-        $fromDate,
-        $toDate, // followups
-        $fromDate,
-        $toDate, // visits
-        $fromDate,
-        $toDate  // converted_won
-    ];
-    $summaryFullParams = array_merge($summarySelectParams, $params);
 
     $summaryStmt = $pdo->prepare($summarySql);
     $summaryStmt->execute($summaryFullParams);
@@ -376,4 +412,3 @@ try {
 } catch (PDOException $e) {
     apiJson(500, 'Database error: ' . $e->getMessage(), new stdClass(), 500);
 }
-
