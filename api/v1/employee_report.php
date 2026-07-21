@@ -21,8 +21,17 @@ apiRequirePermission($pdo, $user, 'reports', 'view');
 // Retrieve inputs (supports GET query params, POST form-data, and POST JSON body)
 $input = array_merge($_GET, apiRequestData());
 
-$fromDate = !empty($input['from_date']) ? trim((string) $input['from_date']) : date('Y-m-d');
-$toDate = !empty($input['to_date']) ? trim((string) $input['to_date']) : $fromDate;
+$days = isset($input['days']) && is_numeric($input['days']) ? (int) $input['days'] : 0;
+if (!empty($input['from_date'])) {
+    $fromDate = trim((string) $input['from_date']);
+    $toDate = !empty($input['to_date']) ? trim((string) $input['to_date']) : $fromDate;
+} elseif ($days > 0) {
+    $toDate = date('Y-m-d');
+    $fromDate = date('Y-m-d', strtotime('-' . ($days - 1) . ' days'));
+} else {
+    $fromDate = date('Y-m-d');
+    $toDate = date('Y-m-d');
+}
 $hasUserIdParam = isset($input['user_id']) || isset($input['employee_id']);
 $rawUserId = $input['user_id'] ?? $input['employee_id'] ?? null;
 $userId = is_numeric($rawUserId) ? (int) $rawUserId : 0;
