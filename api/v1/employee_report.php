@@ -186,8 +186,8 @@ if ($perPage > 50)
     $perPage = 50;
 $offset = ($page - 1) * $perPage;
 
-// Base WHERE condition - filter active users and exclude Dealer role
-$where = "u.is_active = 1 AND r.role_slug != 'dealer'";
+// Base WHERE condition - filter active users (matches pages/reports.php)
+$where = "u.is_active = 1";
 $params = [];
 
 // Apply role restrictions
@@ -217,7 +217,8 @@ if ($search !== '') {
 }
 
 // Filter employees who have activity (Inquiry/Followup/Visit/Won/Attendance) OR created in date range
-$filterByDate = isset($input['filter_by_date']) ? (int) $input['filter_by_date'] : 1;
+// Default is 0 so all active staff members are returned, matching pages/reports.php
+$filterByDate = isset($input['filter_by_date']) ? (int) $input['filter_by_date'] : 0;
 if ($filterByDate === 1) {
     $where .= " AND (
         EXISTS (SELECT 1 FROM inquiries WHERE created_by = u.id AND DATE(created_at) BETWEEN ? AND ?) OR
