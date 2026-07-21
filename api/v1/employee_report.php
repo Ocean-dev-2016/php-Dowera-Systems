@@ -147,7 +147,13 @@ if (($hasUserIdParam && $action !== 'summary') || $action === 'get_user_details'
         // 3. Visits Done
         $visSql = "SELECT v.id, v.inquiry_id, v.visit_start_date, v.remarks, 
                           i.inquiry_no, 
-                          COALESCE(c.customer_name, i.basic_customer_name, '') as client_name
+                          COALESCE(
+                              NULLIF(c.customer_name, ''), 
+                              NULLIF(i.client_name, ''), 
+                              NULLIF(i.basic_customer_name, ''), 
+                              NULLIF(v.visit_contact_person, ''),
+                              'Direct Visit'
+                          ) as client_name
                    FROM visits v
                    LEFT JOIN inquiries i ON v.inquiry_id = i.id
                    LEFT JOIN customers c ON v.customer_id = c.id
