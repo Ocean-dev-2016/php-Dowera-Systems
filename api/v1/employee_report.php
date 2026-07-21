@@ -21,52 +21,19 @@ apiRequirePermission($pdo, $user, 'reports', 'view');
 // Retrieve inputs (supports GET query params, POST form-data, and POST JSON body)
 $input = array_merge($_GET, apiRequestData());
 
-$rawFromDate = !empty($input['from_date']) ? trim((string) $input['from_date']) : null;
-$rawToDate = !empty($input['to_date']) ? trim((string) $input['to_date']) : null;
-
+$fromDate = !empty($input['from_date']) ? trim((string) $input['from_date']) : date('Y-m-d');
+$toDate = !empty($input['to_date']) ? trim((string) $input['to_date']) : $fromDate;
+$hasUserIdParam = isset($input['user_id']) || isset($input['employee_id']);
 $rawUserId = $input['user_id'] ?? $input['employee_id'] ?? null;
 $userId = is_numeric($rawUserId) ? (int) $rawUserId : 0;
 $action = (string) ($input['action'] ?? '');
 $search = trim((string) ($input['q'] ?? ''));
 
-// If dates are not provided, auto-detect the date range of user's latest activity or default to current date
-$fromDate = $rawFromDate;
-$toDate = $rawToDate;
-
-if ($fromDate === null || $toDate === null) {
-    if ($userId > 0) {
-        $maxDateStmt = $pdo->prepare("
-            SELECT MAX(d) as max_date, MIN(d) as min_date FROM (
-                SELECT DATE(created_at) as d FROM inquiries WHERE created_by = ?
-                UNION
-                SELECT DATE(updated_at) as d FROM followups WHERE done_by = ? AND status = 'Completed'
-                UNION
-                SELECT DATE(visit_start_date) as d FROM visits WHERE created_by = ?
-                UNION
-                SELECT attendance_in_date as d FROM attendance WHERE user_id = ?
-            ) t
-        ");
-        $maxDateStmt->execute([$userId, $userId, $userId, $userId]);
-        $dateRow = $maxDateStmt->fetch(PDO::FETCH_ASSOC);
-        $detectedDate = $dateRow['max_date'] ?? date('Y-m-d');
-        if ($fromDate === null)
-            $fromDate = $dateRow['min_date'] ?? $detectedDate;
-        if ($toDate === null)
-            $toDate = $detectedDate;
-    } else {
-        if ($fromDate === null)
-            $fromDate = date('Y-m-d');
-        if ($toDate === null)
-            $toDate = $fromDate;
-    }
-}
-
 $roleSlug = (string) ($user['role_slug'] ?? '');
 $isManager = ($roleSlug === 'super_admin' || $roleSlug === 'admin');
 
-// Route to individual employee activity drilldown details if user_id/employee_id is passed OR action is get_user_details/details=1
-$showDetails = ($userId > 0 || $action === 'get_user_details' || isset($input['details']));
-if ($showDetails) {
+// If user_id parameter was passed OR action is get_user_details, handle employee detail request
+if ($hasUserIdParam || $action === 'get_user_details') {
     if ($userId <= 0) {
         apiJson(400, 'Invalid user_id parameter. Must be a valid numeric ID.', new stdClass(), 400);
     }
@@ -249,9 +216,9 @@ if ($search !== '') {
     $params[] = '%' . $search . '%';
 }
 
-// By default, filter employees who have work/activity or attendance in the date range unless include_all=1 is passed
-$includeAll = isset($input['include_all']) && ($input['include_all'] == 1 || $input['include_all'] === 'true');
-if (!$includeAll) {
+// Filter employees who have activity (Inquiry/Followup/Visit/Won/Attendance) OR created in date range
+$filterByDate = isset($input['filter_by_date']) ? (int) $input['filter_by_date'] : 1;
+if ($filterByDate === 1) {
     $where .= " AND (
         EXISTS (SELECT 1 FROM inquiries WHERE created_by = u.id AND DATE(created_at) BETWEEN ? AND ?) OR
         EXISTS (SELECT 1 FROM followups WHERE done_by = u.id AND status = 'Completed' AND DATE(updated_at) BETWEEN ? AND ?) OR
