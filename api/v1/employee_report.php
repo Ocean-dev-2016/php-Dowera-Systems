@@ -197,6 +197,8 @@ if ($action === 'get_user_details' || $action === 'details') {
         $photo = (string) ($targetUser['profile_photo'] ?? '');
 
         apiJson(200, 'Employee activity details fetched successfully', [
+            'is_manager' => $isManager,
+            'show_filter' => $isManager,
             'user' => [
                 'id' => (int) $targetUser['id'],
                 'name' => (string) ($targetUser['name'] ?? ''),
@@ -295,7 +297,7 @@ if ($isManager && $hasDateFilter && $filterByDate === 1) {
 }
 
 $inqCond = $hasDateFilter ? "AND DATE(created_at) BETWEEN ? AND ?" : "";
-$fuCond  = $hasDateFilter ? "AND DATE(updated_at) BETWEEN ? AND ?" : "";
+$fuCond = $hasDateFilter ? "AND DATE(updated_at) BETWEEN ? AND ?" : "";
 $visCond = $hasDateFilter ? "AND DATE(visit_start_date) BETWEEN ? AND ?" : "";
 $wonCond = $hasDateFilter ? "AND DATE(updated_at) BETWEEN ? AND ?" : "";
 $attCond = $hasDateFilter ? "AND attendance_in_date BETWEEN ? AND ?" : "";
@@ -303,11 +305,16 @@ $attCond = $hasDateFilter ? "AND attendance_in_date BETWEEN ? AND ?" : "";
 $selectParams = [];
 if ($hasDateFilter) {
     $selectParams = [
-        $fromDate, $toDate, // inquiries
-        $fromDate, $toDate, // followups
-        $fromDate, $toDate, // visits
-        $fromDate, $toDate, // won
-        $fromDate, $toDate  // attendance
+        $fromDate,
+        $toDate, // inquiries
+        $fromDate,
+        $toDate, // followups
+        $fromDate,
+        $toDate, // visits
+        $fromDate,
+        $toDate, // won
+        $fromDate,
+        $toDate  // attendance
     ];
 }
 $fullParams = array_merge($selectParams, $whereParams);
@@ -355,10 +362,14 @@ try {
     $summarySelectParams = [];
     if ($hasDateFilter) {
         $summarySelectParams = [
-            $fromDate, $toDate, // inquiries
-            $fromDate, $toDate, // followups
-            $fromDate, $toDate, // visits
-            $fromDate, $toDate  // won
+            $fromDate,
+            $toDate, // inquiries
+            $fromDate,
+            $toDate, // followups
+            $fromDate,
+            $toDate, // visits
+            $fromDate,
+            $toDate  // won
         ];
     }
     $summaryFullParams = array_merge($summarySelectParams, $whereParams);
@@ -405,6 +416,8 @@ try {
     ];
 
     apiJson(200, 'Employee report fetched successfully', [
+        'is_manager' => $isManager,
+        'show_filter' => $isManager,
         'items' => $items,
         'summary' => $summary,
         'pagination' => [
