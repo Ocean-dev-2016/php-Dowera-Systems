@@ -11,22 +11,29 @@
  */
 
 require_once __DIR__ . '/_bootstrap.php';
-apiRequireMethod('GET');
+
+// Accept both GET and POST requests
+apiRequireMethod('GET', 'POST');
 
 // Authenticate via token
 $user = validateApiToken($pdo);
 
-// Retrieve inputs
-$page = max(1, (int) ($_GET['page'] ?? 1));
-$perPage = (int) ($_GET['per_page'] ?? 20);
+// Read inputs from both GET, POST, or JSON body
+$postBody = apiRequestData();
+$input = array_merge($_GET, $_POST, $postBody);
+
+$page = max(1, (int) ($input['page'] ?? 1));
+$perPage = (int) ($input['per_page'] ?? 20);
 if ($perPage < 1)
     $perPage = 20;
 if ($perPage > 50)
     $perPage = 50;
 $offset = ($page - 1) * $perPage;
 
-$search = trim((string) ($_GET['q'] ?? ''));
-$roleFilter = trim((string) ($_GET['role_slug'] ?? ''));
+$search = trim((string) ($input['q'] ?? $_GET['q'] ?? ''));
+$roleFilter = trim((string) ($input['role_slug'] ?? $_GET['role_slug'] ?? ''));
+$fromDate = trim((string) ($input['from_date'] ?? $_GET['from_date'] ?? ''));
+$toDate = trim((string) ($input['to_date'] ?? $_GET['to_date'] ?? ''));
 
 $roleSlug = (string) ($user['role_slug'] ?? '');
 $isManager = ($roleSlug === 'super_admin' || $roleSlug === 'admin');
@@ -34,6 +41,21 @@ $isManager = ($roleSlug === 'super_admin' || $roleSlug === 'admin');
 // Base WHERE condition
 $where = "u.is_active = 1";
 $params = [];
+
+// Filter out Dealers if only_employees parameter is passed
+if (isset($input['only_employees']) && ($input['only_employees'] == 1 || $input['only_employees'] === 'true')) {
+    $where .= " AND r.role_slug != 'dealer'";
+}
+
+// Apply date filter if provided (created_at date range)
+if ($fromDate !== '') {
+    if ($toDate === '') {
+        $toDate = $fromDate;
+    }
+    $where .= " AND DATE(u.created_at) BETWEEN ? AND ?";
+    $params[] = $fromDate;
+    $params[] = $toDate;
+}
 
 // Apply role restrictions (matching system security guidelines)
 if ($roleSlug === 'dealer' && isset($user['dealer_id'])) {

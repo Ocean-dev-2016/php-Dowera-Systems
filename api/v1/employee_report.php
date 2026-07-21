@@ -20,8 +20,9 @@ apiRequirePermission($pdo, $user, 'reports', 'view');
 
 // Retrieve inputs (supports GET query params, POST form-data, and POST JSON body)
 $input = array_merge($_GET, apiRequestData());
-$fromDate = $input['from_date'] ?? date('Y-m-d');
-$toDate = $input['to_date'] ?? $fromDate;
+
+$fromDate = !empty($input['from_date']) ? trim((string) $input['from_date']) : date('Y-m-d');
+$toDate = !empty($input['to_date']) ? trim((string) $input['to_date']) : $fromDate;
 $hasUserIdParam = isset($input['user_id']) || isset($input['employee_id']);
 $rawUserId = $input['user_id'] ?? $input['employee_id'] ?? null;
 $userId = is_numeric($rawUserId) ? (int) $rawUserId : 0;
@@ -185,8 +186,8 @@ if ($perPage > 50)
     $perPage = 50;
 $offset = ($page - 1) * $perPage;
 
-// Base WHERE condition
-$where = "u.is_active = 1";
+// Base WHERE condition - filter active users and exclude Dealer role
+$where = "u.is_active = 1 AND r.role_slug != 'dealer'";
 $params = [];
 
 // Apply role restrictions
@@ -200,12 +201,44 @@ if ($roleSlug === 'dealer' && isset($user['dealer_id'])) {
     $params[] = (int) $user['id'];
 }
 
+// Filter by specific user_id / employee_id if provided in list request
+$filterUserId = (int) ($input['user_id'] ?? $input['employee_id'] ?? 0);
+if ($filterUserId > 0) {
+    $where .= " AND u.id = ?";
+    $params[] = $filterUserId;
+}
+
 // Apply search filter if query is provided
 if ($search !== '') {
     $where .= " AND (u.name LIKE ? OR r.role_name LIKE ? OR d.dealer_name LIKE ?)";
     $params[] = '%' . $search . '%';
     $params[] = '%' . $search . '%';
     $params[] = '%' . $search . '%';
+}
+
+// Filter employees who have activity (Inquiry/Followup/Visit/Won/Attendance) OR created in date range
+$filterByDate = isset($input['filter_by_date']) ? (int) $input['filter_by_date'] : 1;
+if ($filterByDate === 1) {
+    $where .= " AND (
+        EXISTS (SELECT 1 FROM inquiries WHERE created_by = u.id AND DATE(created_at) BETWEEN ? AND ?) OR
+        EXISTS (SELECT 1 FROM followups WHERE done_by = u.id AND status = 'Completed' AND DATE(updated_at) BETWEEN ? AND ?) OR
+        EXISTS (SELECT 1 FROM visits WHERE created_by = u.id AND DATE(visit_start_date) BETWEEN ? AND ?) OR
+        EXISTS (SELECT 1 FROM inquiries WHERE (assigned_to = u.id OR created_by = u.id) AND status = 'Won' AND DATE(updated_at) BETWEEN ? AND ?) OR
+        EXISTS (SELECT 1 FROM attendance WHERE user_id = u.id AND attendance_in_date BETWEEN ? AND ?) OR
+        (DATE(u.created_at) BETWEEN ? AND ?)
+    )";
+    $params[] = $fromDate;
+    $params[] = $toDate;
+    $params[] = $fromDate;
+    $params[] = $toDate;
+    $params[] = $fromDate;
+    $params[] = $toDate;
+    $params[] = $fromDate;
+    $params[] = $toDate;
+    $params[] = $fromDate;
+    $params[] = $toDate;
+    $params[] = $fromDate;
+    $params[] = $toDate;
 }
 
 // Clone params and add date filters for sub-queries
