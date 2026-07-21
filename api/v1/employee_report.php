@@ -5,11 +5,13 @@
  * or all-time records when dates are omitted/null.
  * 
  * Query Params / Body Params:
+ *   - action: Optional 'get_user_details' or 'details' for single employee detailed activity log.
+ *   - user_id / employee_id: Employee ID filter for list or detailed request.
+ *   - days: Optional relative range in days (e.g., 1, 7, 15, 30).
  *   - from_date: Start date (YYYY-MM-DD). If empty/null, no start date restriction.
  *   - to_date: End date (YYYY-MM-DD). If empty/null, no end date restriction.
- *   - days: Optional relative range in days (e.g., 7, 30).
- *   - user_id / employee_id: Optional ID to get detailed logs for a single employee.
- *   - q: Search string for employee name, role, or dealer
+ *   - filter_by_date: Set to 1 to filter only employees with activity in the date range (default: 1 when dates supplied).
+ *   - q: Search string or employee ID for filtering
  *   - page: Page number (default: 1)
  *   - per_page: Items per page (default: 20, max: 50)
  */
@@ -59,8 +61,8 @@ $search = trim((string) ($input['q'] ?? ''));
 $roleSlug = (string) ($user['role_slug'] ?? '');
 $isManager = ($roleSlug === 'super_admin' || $roleSlug === 'admin');
 
-// If user_id parameter was passed OR action is get_user_details, handle employee detail request
-if ($hasUserIdParam || $action === 'get_user_details') {
+// Handle single employee detailed activity logs request when action is get_user_details or details
+if ($action === 'get_user_details' || $action === 'details') {
     if ($userId <= 0) {
         apiJson(400, 'Invalid user_id parameter. Must be a valid numeric ID.', new stdClass(), 400);
     }
@@ -233,59 +235,63 @@ if ($perPage > 50)
     $perPage = 50;
 $offset = ($page - 1) * $perPage;
 
-// Base WHERE condition - filter active users (matches pages/reports.php)
+// Base WHERE condition - filter active users
 $where = "u.is_active = 1";
-$params = [];
+$whereParams = [];
 
 // Apply role restrictions
 if ($roleSlug === 'dealer' && isset($user['dealer_id'])) {
     $where .= " AND (u.id = ? OR u.dealer_id = ?)";
-    $params[] = (int) $user['id'];
-    $params[] = (int) $user['dealer_id'];
+    $whereParams[] = (int) $user['id'];
+    $whereParams[] = (int) $user['dealer_id'];
 } elseif (!$isManager) {
     // Non-managers see only themselves
     $where .= " AND u.id = ?";
-    $params[] = (int) $user['id'];
+    $whereParams[] = (int) $user['id'];
 }
 
-// Filter by specific user_id / employee_id if provided in list request
+// Filter by specific user_id / employee_id if provided in summary report request
 $filterUserId = (int) ($input['user_id'] ?? $input['employee_id'] ?? 0);
 if ($filterUserId > 0) {
     $where .= " AND u.id = ?";
-    $params[] = $filterUserId;
+    $whereParams[] = $filterUserId;
 }
 
-// Apply search filter if query is provided
+// Apply search filter if query is provided (supports name, role, dealer, or numeric employee ID)
 if ($search !== '') {
-    $where .= " AND (u.name LIKE ? OR r.role_name LIKE ? OR d.dealer_name LIKE ?)";
-    $params[] = '%' . $search . '%';
-    $params[] = '%' . $search . '%';
-    $params[] = '%' . $search . '%';
+    if (is_numeric($search)) {
+        $where .= " AND (u.id = ? OR u.name LIKE ? OR r.role_name LIKE ? OR d.dealer_name LIKE ?)";
+        $whereParams[] = (int) $search;
+        $whereParams[] = '%' . $search . '%';
+        $whereParams[] = '%' . $search . '%';
+        $whereParams[] = '%' . $search . '%';
+    } else {
+        $where .= " AND (u.name LIKE ? OR r.role_name LIKE ? OR d.dealer_name LIKE ?)";
+        $whereParams[] = '%' . $search . '%';
+        $whereParams[] = '%' . $search . '%';
+        $whereParams[] = '%' . $search . '%';
+    }
 }
 
-// Filter employees who have activity (Inquiry/Followup/Visit/Won/Attendance) OR created in date range
-$filterByDate = isset($input['filter_by_date']) ? (int) $input['filter_by_date'] : 0;
-if ($filterByDate === 1 && $hasDateFilter) {
+// Filter employees who have activity (Inquiry/Followup/Visit/Won) in date range
+// For managers, when a date range is supplied, filterByDate defaults to 1 to show only employees with activity.
+// For regular employees (!isManager), do NOT filter them out so they always see their own row.
+$filterByDate = isset($input['filter_by_date']) ? (int) $input['filter_by_date'] : 1;
+if ($isManager && $hasDateFilter && $filterByDate === 1) {
     $where .= " AND (
         EXISTS (SELECT 1 FROM inquiries WHERE created_by = u.id AND DATE(created_at) BETWEEN ? AND ?) OR
         EXISTS (SELECT 1 FROM followups WHERE done_by = u.id AND status = 'Completed' AND DATE(updated_at) BETWEEN ? AND ?) OR
         EXISTS (SELECT 1 FROM visits WHERE created_by = u.id AND DATE(visit_start_date) BETWEEN ? AND ?) OR
-        EXISTS (SELECT 1 FROM inquiries WHERE (assigned_to = u.id OR created_by = u.id) AND status = 'Won' AND DATE(updated_at) BETWEEN ? AND ?) OR
-        EXISTS (SELECT 1 FROM attendance WHERE user_id = u.id AND attendance_in_date BETWEEN ? AND ?) OR
-        (DATE(u.created_at) BETWEEN ? AND ?)
+        EXISTS (SELECT 1 FROM inquiries WHERE (assigned_to = u.id OR created_by = u.id) AND status = 'Won' AND DATE(updated_at) BETWEEN ? AND ?)
     )";
-    $params[] = $fromDate;
-    $params[] = $toDate;
-    $params[] = $fromDate;
-    $params[] = $toDate;
-    $params[] = $fromDate;
-    $params[] = $toDate;
-    $params[] = $fromDate;
-    $params[] = $toDate;
-    $params[] = $fromDate;
-    $params[] = $toDate;
-    $params[] = $fromDate;
-    $params[] = $toDate;
+    $whereParams[] = $fromDate;
+    $whereParams[] = $toDate;
+    $whereParams[] = $fromDate;
+    $whereParams[] = $toDate;
+    $whereParams[] = $fromDate;
+    $whereParams[] = $toDate;
+    $whereParams[] = $fromDate;
+    $whereParams[] = $toDate;
 }
 
 $inqCond = $hasDateFilter ? "AND DATE(created_at) BETWEEN ? AND ?" : "";
@@ -304,7 +310,7 @@ if ($hasDateFilter) {
         $fromDate, $toDate  // attendance
     ];
 }
-$fullParams = array_merge($selectParams, $params);
+$fullParams = array_merge($selectParams, $whereParams);
 
 try {
     // 1. Get total count
@@ -316,7 +322,7 @@ try {
         WHERE $where
     ";
     $countStmt = $pdo->prepare($countSql);
-    $countStmt->execute($params);
+    $countStmt->execute($whereParams);
     $total = (int) $countStmt->fetchColumn();
 
     // 2. Get paginated records
@@ -355,7 +361,7 @@ try {
             $fromDate, $toDate  // won
         ];
     }
-    $summaryFullParams = array_merge($summarySelectParams, $params);
+    $summaryFullParams = array_merge($summarySelectParams, $whereParams);
 
     $summarySql = "
         SELECT 
