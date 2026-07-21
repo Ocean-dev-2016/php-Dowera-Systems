@@ -22,17 +22,19 @@ apiRequirePermission($pdo, $user, 'reports', 'view');
 $input = array_merge($_GET, apiRequestData());
 $fromDate = $input['from_date'] ?? date('Y-m-d');
 $toDate = $input['to_date'] ?? $fromDate;
-$search = trim((string) ($input['q'] ?? ''));
-$userId = (int) ($input['user_id'] ?? $input['employee_id'] ?? 0);
+$hasUserIdParam = isset($input['user_id']) || isset($input['employee_id']);
+$rawUserId = $input['user_id'] ?? $input['employee_id'] ?? null;
+$userId = is_numeric($rawUserId) ? (int) $rawUserId : 0;
 $action = (string) ($input['action'] ?? '');
+$search = trim((string) ($input['q'] ?? ''));
 
 $roleSlug = (string) ($user['role_slug'] ?? '');
 $isManager = ($roleSlug === 'super_admin' || $roleSlug === 'admin');
 
-// If user_id or employee_id is provided, return detailed activity report for that specific employee
-if ($userId > 0 || $action === 'get_user_details') {
+// If user_id parameter was passed OR action is get_user_details, handle employee detail request
+if ($hasUserIdParam || $action === 'get_user_details') {
     if ($userId <= 0) {
-        apiJson(400, 'Invalid or missing user_id', new stdClass(), 400);
+        apiJson(400, 'Invalid user_id parameter. Must be a valid numeric ID.', new stdClass(), 400);
     }
 
     // Role access restriction check
