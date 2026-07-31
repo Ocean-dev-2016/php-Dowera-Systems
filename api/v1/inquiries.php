@@ -253,6 +253,11 @@ try {
             $where[] = "i.inquiry_date <= ?";
             $params[] = $toDate;
         }
+        $assignedToFilter = trim((string) ($in['assigned_to'] ?? $in['employee_id'] ?? $_GET['assigned_to'] ?? $_GET['employee_id'] ?? ''));
+        if ($assignedToFilter !== '') {
+            $where[] = "i.assigned_to = ?";
+            $params[] = (int) $assignedToFilter;
+        }
         if (isset($in['site_type_id']) && $in['site_type_id'] !== '') {
             $where[] = "i.site_type_id = ?";
             $params[] = (int) $in['site_type_id'];
