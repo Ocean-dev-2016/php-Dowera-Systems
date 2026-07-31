@@ -23,6 +23,55 @@ apiRequireMethod('GET', 'POST');
 $user = validateApiToken($pdo);
 apiRequirePermission($pdo, $user, 'reports', 'view');
 
+function parseInputDate(?string $dateStr): ?string {
+    if ($dateStr === null || trim($dateStr) === '') {
+        return null;
+    }
+    $dateStr = trim($dateStr);
+
+    // Try YYYY-MM-DD
+    if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateStr)) {
+        return $dateStr;
+    }
+
+    // Try YYYY/MM/DD
+    if (preg_match('/^\d{4}\/\d{2}\/\d{2}$/', $dateStr)) {
+        return str_replace('/', '-', $dateStr);
+    }
+
+    // Normalize separators to '-'
+    $normalized = str_replace(['/', '.'], '-', $dateStr);
+
+    // Try DD-MM-YYYY
+    if (preg_match('/^(\d{1,2})-(\d{1,2})-(\d{4})$/', $normalized, $matches)) {
+        $day = (int)$matches[1];
+        $month = (int)$matches[2];
+        $year = (int)$matches[3];
+        if (checkdate($month, $day, $year)) {
+            return sprintf('%04d-%02d-%02d', $year, $month, $day);
+        }
+    }
+
+    // Try DD-MM-YY
+    if (preg_match('/^(\d{1,2})-(\d{1,2})-(\d{2})$/', $normalized, $matches)) {
+        $day = (int)$matches[1];
+        $month = (int)$matches[2];
+        $year = (int)$matches[3];
+        $year = ($year < 70) ? (2000 + $year) : (1900 + $year);
+        if (checkdate($month, $day, $year)) {
+            return sprintf('%04d-%02d-%02d', $year, $month, $day);
+        }
+    }
+
+    // Fallback to standard strtotime
+    $time = strtotime($dateStr);
+    if ($time !== false) {
+        return date('Y-m-d', $time);
+    }
+
+    return null;
+}
+
 // Retrieve inputs (supports GET query params, POST form-data, and POST JSON body)
 $input = array_merge($_GET, apiRequestData());
 
@@ -34,12 +83,15 @@ $hasDateFilter = false;
 $fromDate = '';
 $toDate = '';
 
-if ($rawFromDate !== null && $rawFromDate !== '') {
-    $fromDate = $rawFromDate;
-    $toDate = ($rawToDate !== null && $rawToDate !== '') ? $rawToDate : $fromDate;
+$parsedFromDate = parseInputDate($rawFromDate);
+$parsedToDate = parseInputDate($rawToDate);
+
+if ($parsedFromDate !== null && $parsedFromDate !== '') {
+    $fromDate = $parsedFromDate;
+    $toDate = ($parsedToDate !== null && $parsedToDate !== '') ? $parsedToDate : $fromDate;
     $hasDateFilter = true;
-} elseif ($rawToDate !== null && $rawToDate !== '') {
-    $toDate = $rawToDate;
+} elseif ($parsedToDate !== null && $parsedToDate !== '') {
+    $toDate = $parsedToDate;
     $fromDate = $toDate;
     $hasDateFilter = true;
 } elseif ($days > 0) {
