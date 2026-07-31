@@ -29,37 +29,90 @@ function parseInputDate(?string $dateStr): ?string {
     }
     $dateStr = trim($dateStr);
 
-    // Try YYYY-MM-DD
-    if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateStr)) {
-        return $dateStr;
-    }
+    // Normalize separators (space, dot, slash, backslash, comma to dash)
+    $normalized = preg_replace('/[\s.\/\\\,]+/', '-', $dateStr);
+    $parts = explode('-', $normalized);
 
-    // Try YYYY/MM/DD
-    if (preg_match('/^\d{4}\/\d{2}\/\d{2}$/', $dateStr)) {
-        return str_replace('/', '-', $dateStr);
-    }
+    if (count($parts) === 3) {
+        $p0 = trim($parts[0]);
+        $p1 = trim($parts[1]);
+        $p2 = trim($parts[2]);
 
-    // Normalize separators to '-'
-    $normalized = str_replace(['/', '.'], '-', $dateStr);
+        if (is_numeric($p0) && is_numeric($p1) && is_numeric($p2)) {
+            $p0 = (int)$p0;
+            $p1 = (int)$p1;
+            $p2 = (int)$p2;
 
-    // Try DD-MM-YYYY
-    if (preg_match('/^(\d{1,2})-(\d{1,2})-(\d{4})$/', $normalized, $matches)) {
-        $day = (int)$matches[1];
-        $month = (int)$matches[2];
-        $year = (int)$matches[3];
-        if (checkdate($month, $day, $year)) {
-            return sprintf('%04d-%02d-%02d', $year, $month, $day);
-        }
-    }
+            // 1. Year as first part (YYYY-MM-DD)
+            if (strlen($parts[0]) === 4) {
+                if (checkdate($p1, $p2, $p0)) {
+                    return sprintf('%04d-%02d-%02d', $p0, $p1, $p2);
+                }
+            }
 
-    // Try DD-MM-YY
-    if (preg_match('/^(\d{1,2})-(\d{1,2})-(\d{2})$/', $normalized, $matches)) {
-        $day = (int)$matches[1];
-        $month = (int)$matches[2];
-        $year = (int)$matches[3];
-        $year = ($year < 70) ? (2000 + $year) : (1900 + $year);
-        if (checkdate($month, $day, $year)) {
-            return sprintf('%04d-%02d-%02d', $year, $month, $day);
+            // 2. Year as last part (DD-MM-YYYY or MM-DD-YYYY)
+            if (strlen($parts[2]) === 4) {
+                // If first part is > 12, it must be DD-MM-YYYY
+                if ($p0 > 12) {
+                    if (checkdate($p1, $p0, $p2)) {
+                        return sprintf('%04d-%02d-%02d', $p2, $p1, $p0);
+                    }
+                }
+                // If second part is > 12, it must be MM-DD-YYYY
+                if ($p1 > 12) {
+                    if (checkdate($p0, $p1, $p2)) {
+                        return sprintf('%04d-%02d-%02d', $p2, $p0, $p1);
+                    }
+                }
+                // Default: Try DD-MM-YYYY first
+                if (checkdate($p1, $p0, $p2)) {
+                    return sprintf('%04d-%02d-%02d', $p2, $p1, $p0);
+                }
+                // Try MM-DD-YYYY
+                if (checkdate($p0, $p1, $p2)) {
+                    return sprintf('%04d-%02d-%02d', $p2, $p0, $p1);
+                }
+            }
+
+            // 3. Year as 2 digits
+            $currentYY = (int)date('y');
+            
+            // Prioritize YY-MM-DD if the first part looks like the current/recent year
+            if ($p0 === $currentYY || $p0 === ($currentYY - 1) || $p0 === ($currentYY + 1)) {
+                $y = ($p0 < 70) ? (2000 + $p0) : (1900 + $p0);
+                if (checkdate($p1, $p2, $y)) {
+                    return sprintf('%04d-%02d-%02d', $y, $p1, $p2);
+                }
+            }
+
+            // Try DD-MM-YY (Year is $p2)
+            $y2 = ($p2 < 70) ? (2000 + $p2) : (1900 + $p2);
+            if ($p0 > 12) { // Must be DD-MM-YY
+                if (checkdate($p1, $p0, $y2)) {
+                    return sprintf('%04d-%02d-%02d', $y2, $p1, $p0);
+                }
+            }
+            if ($p1 > 12) { // Must be MM-DD-YY
+                if (checkdate($p0, $p1, $y2)) {
+                    return sprintf('%04d-%02d-%02d', $y2, $p0, $p1);
+                }
+            }
+
+            // Try DD-MM-YY (default check)
+            if (checkdate($p1, $p0, $y2)) {
+                return sprintf('%04d-%02d-%02d', $y2, $p1, $p0);
+            }
+
+            // Try MM-DD-YY
+            if (checkdate($p0, $p1, $y2)) {
+                return sprintf('%04d-%02d-%02d', $y2, $p0, $p1);
+            }
+
+            // Try YY-MM-DD
+            $y0 = ($p0 < 70) ? (2000 + $p0) : (1900 + $p0);
+            if (checkdate($p1, $p2, $y0)) {
+                return sprintf('%04d-%02d-%02d', $y0, $p1, $p2);
+            }
         }
     }
 
