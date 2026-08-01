@@ -37,6 +37,18 @@ try {
     $where = "is_active = 1";
     $params = [];
     
+    $roleSlug = (string)($user['role_slug'] ?? '');
+    $isManager = ($roleSlug === 'super_admin' || $roleSlug === 'admin');
+    
+    if ($roleSlug === 'dealer' && isset($user['dealer_id'])) {
+        $where .= " AND (id = ? OR dealer_id = ?)";
+        $params[] = (int)$user['id'];
+        $params[] = (int)$user['dealer_id'];
+    } elseif (!$isManager) {
+        $where .= " AND id = ?";
+        $params[] = (int)$user['id'];
+    }
+    
     if ($search !== '') {
         $where .= " AND (name LIKE ? OR username LIKE ?)";
         $params[] = '%' . $search . '%';
