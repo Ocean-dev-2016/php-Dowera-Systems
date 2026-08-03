@@ -386,7 +386,7 @@ function pushNotification(
         VALUES
             (?, ?, ?, ?, ?, ?, ?, 0, ?)
     ");
-    return $stmt->execute([
+    $inserted = $stmt->execute([
         $userId,
         substr($title, 0, 200),
         $message,
@@ -396,6 +396,28 @@ function pushNotification(
         $linkUrl !== null ? substr(trim($linkUrl), 0, 255) : null,
         ($createdBy && $createdBy > 0) ? $createdBy : null,
     ]);
+
+    if ($inserted) {
+        try {
+            $fcmStmt = $pdo->prepare("SELECT fcm_token FROM users WHERE id = ? AND is_active = 1");
+            $fcmStmt->execute([$userId]);
+            $fcmToken = $fcmStmt->fetchColumn();
+
+            if (!empty($fcmToken)) {
+                require_once __DIR__ . '/firebase.php';
+                $extraData = [
+                    'reference_type' => (string)($referenceType ?? ''),
+                    'reference_id' => (string)($referenceId ?? ''),
+                    'type' => (string)$type
+                ];
+                sendFirebaseNotification($fcmToken, $title, $message, $extraData);
+            }
+        } catch (Throwable $e) {
+            error_log("FCM trigger failed in pushNotification: " . $e->getMessage());
+        }
+    }
+
+    return $inserted;
 }
 
 // Generate follow-up reminders due by date/time for one user (idempotent).

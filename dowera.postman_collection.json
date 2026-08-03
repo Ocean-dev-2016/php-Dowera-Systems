@@ -21,7 +21,7 @@
         ],
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"username\": \"admin\",\n  \"password\": \"YOUR_PASSWORD\"\n}",
+          "raw": "{\n  \"username\": \"admin\",\n  \"password\": \"admin2008\"\n}",
           "options": {
             "raw": {
               "language": "json"
@@ -57,6 +57,46 @@
           "raw": "{{baseUrl}}logout.php",
           "host": [
             "{{baseUrl}}logout",
+            "php"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "2b. Update FCM Token",
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"fcm_token\": \"sample_fcm_token_123456\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{baseUrl}}update_fcm_token.php",
+          "host": [
+            "{{baseUrl}}update_fcm_token",
             "php"
           ]
         }
@@ -982,7 +1022,7 @@
         ],
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"from_date\": \"2026-05-21\",\n  \"to_date\": \"2026-07-21\",\n  \"q\": \"\",\n  \"page\": 1,\n  \"per_page\": 20\n}",
+          "raw": "{\n  \"from_date\": \"2026-01-21\",\n  \"to_date\": \"2026-07-21\",\n  \"q\":\"14\",\n  \"page\": 1,\n  \"per_page\": 20\n}",
           "options": {
             "raw": {
               "language": "json"
@@ -1117,8 +1157,41 @@
     {
       "name": "Get employee",
       "request": {
-        "method": "GET",
-        "header": []
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "body": {
+          "mode": "formdata",
+          "formdata": []
+        },
+        "url": {
+          "raw": "https://dowerasystem.com/api/v1/employees.php",
+          "protocol": "https",
+          "host": [
+            "dowerasystem",
+            "com"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "employees.php"
+          ]
+        }
       },
       "response": []
     }
