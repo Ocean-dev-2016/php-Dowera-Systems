@@ -388,7 +388,7 @@ try {
 
             // Notify assigned user
             $ctx = apiGetInquiryNotifContext($pdo, $inquiryId);
-            if ($ctx && (int)$ctx['assigned_to'] > 0 && (int)$ctx['assigned_to'] !== $userId) {
+            if ($ctx && (int)$ctx['assigned_to'] > 0) {
                 $inquiryNo = normalizeInquiryNo((string)$ctx['inquiry_no'], (int)$ctx['id']);
                 $msg = $inquiryNo . ' follow-up scheduled on ' . $fDate . ' for ' . (string)$ctx['lead_name'];
                 pushNotification($pdo, (int)$ctx['assigned_to'], 'Follow-up Reminder', $msg, 'Followup Reminder', 'followup', $newId, BASE_URL . 'pages/followups.php?inquiry_id=' . $inquiryId, $userId);
@@ -496,7 +496,7 @@ try {
 
             // Notify
             $ctx = apiGetInquiryNotifContext($pdo, $newInquiryId);
-            if ($ctx && (int)$ctx['assigned_to'] > 0 && (int)$ctx['assigned_to'] !== $userId) {
+            if ($ctx && (int)$ctx['assigned_to'] > 0) {
                 $inquiryNo = normalizeInquiryNo((string)$ctx['inquiry_no'], (int)$ctx['id']);
                 $msg = $inquiryNo . ' follow-up updated (' . $newStatus . ') for ' . (string)$ctx['lead_name'];
                 pushNotification($pdo, (int)$ctx['assigned_to'], 'Follow-up Updated', $msg, 'Followup Reminder', 'followup', $id, BASE_URL . 'pages/followups.php?inquiry_id=' . $newInquiryId, $userId);

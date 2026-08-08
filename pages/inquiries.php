@@ -629,7 +629,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_action'])) {
             $inquiryUrl = BASE_URL . 'pages/inquiries.php#row-' . $id;
 
             try {
-                if ($assigned && $assigned !== $currentUserId && $assigned !== $oldAssigned) {
+                if ($assigned && $assigned !== $oldAssigned) {
                     pushNotification(
                         $pdo,
                         (int) $assigned,
@@ -642,7 +642,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_action'])) {
                         $currentUserId
                     );
                 }
-                if ($assigned && $assigned !== $currentUserId && $oldStatus !== '' && $oldStatus !== $status) {
+                if ($assigned && $oldStatus !== '' && $oldStatus !== $status) {
                     pushNotification(
                         $pdo,
                         (int) $assigned,
@@ -719,7 +719,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_action'])) {
                     $leadName = $getLeadNameForInquiry($newId);
                     $inquiryUrl = BASE_URL . 'pages/inquiries.php#row-' . $newId;
                     try {
-                        if ($currentUserId > 0) {
+                        if ($currentUserId > 0 && (int)$assigned !== $currentUserId) {
                             pushNotification(
                                 $pdo,
                                 $currentUserId,
@@ -732,7 +732,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_action'])) {
                                 $currentUserId
                             );
                         }
-                        if ($assigned && $assigned !== $currentUserId) {
+                        if ($assigned) {
                             pushNotification(
                                 $pdo,
                                 (int) $assigned,
@@ -769,7 +769,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_action'])) {
             $leadName = $getLeadNameForInquiry($newId);
             $inquiryUrl = BASE_URL . 'pages/inquiries.php#row-' . $newId;
             try {
-                if ($currentUserId > 0) {
+                if ($currentUserId > 0 && (int)$assigned !== $currentUserId) {
                     pushNotification(
                         $pdo,
                         $currentUserId,
@@ -782,7 +782,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_action'])) {
                         $currentUserId
                     );
                 }
-                if ($assigned && $assigned !== $currentUserId) {
+                if ($assigned) {
                     pushNotification(
                         $pdo,
                         (int) $assigned,
@@ -1021,11 +1021,31 @@ if ($search) {
     )";
     $like = "%$search%";
     $params = array_merge($params, [
-        $like, $like, $like, $like, $like, $like,
-        $like, $like, $like, $like, $like,
-        $like, $like, $like, $like, $like,
-        $like, $like, $like, $like, $like,
-        $like, $like, $like, $like
+        $like,
+        $like,
+        $like,
+        $like,
+        $like,
+        $like,
+        $like,
+        $like,
+        $like,
+        $like,
+        $like,
+        $like,
+        $like,
+        $like,
+        $like,
+        $like,
+        $like,
+        $like,
+        $like,
+        $like,
+        $like,
+        $like,
+        $like,
+        $like,
+        $like
     ]);
 }
 
@@ -3368,8 +3388,8 @@ require_once __DIR__ . '/../includes/header.php';
                     </div>
                     <div>
                         <label class="lms-label">Contact Person Number</label>
-                        <input class="lms-control" type="text" id="client_contact_person_mobile_no" name="client_contact_person_mobile_no"
-                            placeholder="Contact Person Number">
+                        <input class="lms-control" type="text" id="client_contact_person_mobile_no"
+                            name="client_contact_person_mobile_no" placeholder="Contact Person Number">
                     </div>
                 </div>
                 <div class="form-grid-3">
@@ -3471,8 +3491,9 @@ require_once __DIR__ . '/../includes/header.php';
                         </div>
                     <?php endif; ?>
                     <div>
-                    <label class="lms-label">Budget (₹)</label>
-                    <input type="number" class="lms-control" name="budget" id="budget" placeholder="0.00" step="0.01">
+                        <label class="lms-label">Budget (₹)</label>
+                        <input type="number" class="lms-control" name="budget" id="budget" placeholder="0.00"
+                            step="0.01">
                     </div>
                 </div>
 
@@ -3589,7 +3610,8 @@ require_once __DIR__ . '/../includes/header.php';
             <div class="mt-4">
                 <label class="lms-label">Preview</label>
                 <div id="sharePreview" class="lms-control"
-                    style="font-family:monospace; font-size:0.78rem; background:rgba(0,0,0,0.05); border-color:var(--border); color:var(--text-primary); min-height:130px; max-height:190px; overflow:auto; white-space:pre-wrap; line-height:1.45;"></div>
+                    style="font-family:monospace; font-size:0.78rem; background:rgba(0,0,0,0.05); border-color:var(--border); color:var(--text-primary); min-height:130px; max-height:190px; overflow:auto; white-space:pre-wrap; line-height:1.45;">
+                </div>
                 <textarea id="sharePreviewText" style="position:absolute; left:-99999px; top:-99999px;"></textarea>
             </div>
         </div>

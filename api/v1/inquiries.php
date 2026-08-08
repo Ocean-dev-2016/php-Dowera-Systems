@@ -499,7 +499,7 @@ try {
             apiJson(500, 'Failed to generate unique inquiry number', new stdClass(), 500);
 
         // Notify assigned user
-        if ($assigned && $assigned !== $userId) {
+        if ($assigned) {
             $displayNo = normalizeInquiryNo($inqNo, $newId);
             pushNotification($pdo, $assigned, 'Inquiry Assigned', "$displayNo assigned to you", 'Inquiry Assigned', 'inquiry', $newId, BASE_URL . 'pages/inquiries.php#row-' . $newId, $userId);
         }
@@ -662,10 +662,10 @@ try {
         $displayNo = normalizeInquiryNo((string) $oldRow['inquiry_no'], $id);
         $inquiryUrl = BASE_URL . 'pages/inquiries.php#row-' . $id;
 
-        if ($newAssigned && $newAssigned !== $userId && $newAssigned !== (int) $oldRow['assigned_to']) {
+        if ($newAssigned && $newAssigned !== (int) $oldRow['assigned_to']) {
             pushNotification($pdo, $newAssigned, 'Inquiry Assigned', "$displayNo assigned to you", 'Inquiry Assigned', 'inquiry', $id, $inquiryUrl, $userId);
         }
-        if ($newAssigned && $newAssigned !== $userId && $newStatus !== $oldRow['status']) {
+        if ($newAssigned && $newStatus !== $oldRow['status']) {
             pushNotification($pdo, $newAssigned, 'Inquiry Status Updated', "$displayNo moved to $newStatus", 'System', 'inquiry', $id, $inquiryUrl, $userId);
         }
 
@@ -733,7 +733,7 @@ try {
         $act->execute([$id, (string) $oldRow['status'], $status, 'Status updated via fast-update API', $userId]);
 
         // Notification if status changed
-        if ($status !== $oldRow['status'] && $oldRow['assigned_to'] > 0 && $oldRow['assigned_to'] !== $userId) {
+        if ($status !== $oldRow['status'] && $oldRow['assigned_to'] > 0) {
             $displayNo = normalizeInquiryNo((string) $oldRow['inquiry_no'], $id);
             $inquiryUrl = BASE_URL . 'pages/inquiries.php#row-' . $id;
             pushNotification($pdo, (int) $oldRow['assigned_to'], 'Inquiry Status Updated', "$displayNo moved to $status", 'System', 'inquiry', $id, $inquiryUrl, $userId);
