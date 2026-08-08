@@ -16,6 +16,7 @@ $data = is_array($data) ? $data : $_POST;
 
 $username = sanitize((string) ($data['username'] ?? ''));
 $password = (string) ($data['password'] ?? '');
+$fcmToken = isset($data['fcm_token']) ? trim((string) $data['fcm_token']) : '';
 
 if (empty($username) || empty($password)) {
     apiJson(400, 'Username and password are required', new stdClass(), 400);
@@ -55,8 +56,12 @@ try {
         $pdo->prepare("INSERT INTO users_tokens (user_id, token, expires_at) VALUES (?, ?, ?)")
             ->execute([$user['id'], $token, $expires]);
 
-        // Update last login
-        $pdo->prepare("UPDATE users SET last_login = NOW() WHERE id = ?")->execute([$user['id']]);
+        // Update last login and FCM token if provided
+        if ($fcmToken !== '') {
+            $pdo->prepare("UPDATE users SET last_login = NOW(), fcm_token = ? WHERE id = ?")->execute([$fcmToken, $user['id']]);
+        } else {
+            $pdo->prepare("UPDATE users SET last_login = NOW() WHERE id = ?")->execute([$user['id']]);
+        }
 
         // Standardize data (No Nulls)
         $profilePhoto = (string) ($user['profile_photo'] ?? '');
@@ -102,7 +107,8 @@ try {
             'role_name' => (string) ($user['role_name'] ?? ''),
             'profile_photo' => $profilePhoto !== '' ? BASE_URL . 'assets/uploads/profiles/' . $profilePhoto : '',
             'punch_in_time' => $punchInTime,
-            'punch_out_time' => $punchOutTime
+            'punch_out_time' => $punchOutTime,
+            'fcm_token' => $fcmToken !== '' ? $fcmToken : (string) ($user['fcm_token'] ?? '')
         ];
 
         // Attendance info

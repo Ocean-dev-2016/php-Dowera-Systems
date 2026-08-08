@@ -1,0 +1,1233 @@
+{
+  "info": {
+    "_postman_id": "bbd18b18-16ff-4633-b157-5deb6fe1a5ee",
+    "name": "dowera",
+    "description": "Dowera LMS Complete API v1 Postman Collection",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "_exporter_id": "53194898",
+    "_collection_link": "https://go.postman.co/collection/53194898-bbd18b18-16ff-4633-b157-5deb6fe1a5ee?source=collection_link"
+  },
+  "item": [
+    {
+      "name": "1. Login",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"username\": \"admin\",\n  \"password\": \"admin2008\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{baseUrl}}login.php",
+          "host": [
+            "{{baseUrl}}login",
+            "php"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "2. Logout",
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "POST",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}logout.php",
+          "host": [
+            "{{baseUrl}}logout",
+            "php"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "2b. Update FCM Token",
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"fcm_token\": \"sample_fcm_token_123456\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{baseUrl}}update_fcm_token.php",
+          "host": [
+            "{{baseUrl}}update_fcm_token",
+            "php"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "3. Permissions",
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}permissions.php",
+          "host": [
+            "{{baseUrl}}permissions",
+            "php"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "4. Profile Get",
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}profile.php",
+          "host": [
+            "{{baseUrl}}profile",
+            "php"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "5. Profile Update",
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"New Name\",\n  \"email\": \"email@example.com\",\n  \"phone\": \"9999999999\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{baseUrl}}profile.php",
+          "host": [
+            "{{baseUrl}}profile",
+            "php"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "6. Dealer List",
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}dealer_list.php?page=1&per_page=20&q=",
+          "host": [
+            "{{baseUrl}}dealer_list",
+            "php"
+          ],
+          "query": [
+            {
+              "key": "page",
+              "value": "1"
+            },
+            {
+              "key": "per_page",
+              "value": "20"
+            },
+            {
+              "key": "q",
+              "value": ""
+            }
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "7. Add Dealer",
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"dealer_code\": \"D-001\",\n  \"dealer_name\": \"ABC Dealer\",\n  \"phone\": \"9999999999\",\n  \"country_id\": 1,\n  \"state_id\": 1,\n  \"city_id\": 1,\n  \"is_active\": 1\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{baseUrl}}add_dealer.php",
+          "host": [
+            "{{baseUrl}}add_dealer",
+            "php"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "8. Update Dealer",
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"id\": 1,\n  \"dealer_name\": \"ABC Dealer Updated\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{baseUrl}}update_dealer.php",
+          "host": [
+            "{{baseUrl}}update_dealer",
+            "php"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "9. Delete Dealer",
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"id\": 1\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{baseUrl}}delete_dealer.php",
+          "host": [
+            "{{baseUrl}}delete_dealer",
+            "php"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "10. Architect List",
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}architect_list.php?page=1&per_page=20&q=",
+          "host": [
+            "{{baseUrl}}architect_list",
+            "php"
+          ],
+          "query": [
+            {
+              "key": "page",
+              "value": "1"
+            },
+            {
+              "key": "per_page",
+              "value": "20"
+            },
+            {
+              "key": "q",
+              "value": ""
+            }
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "11. Add Architect",
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"architect_code\": \"A-001\",\n  \"architect_name\": \"Mr Architect\",\n  \"firm_name\": \"My Firm\",\n  \"phone\": \"9999999999\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{baseUrl}}add_architect.php",
+          "host": [
+            "{{baseUrl}}add_architect",
+            "php"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "12. Update Architect",
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"id\": 1,\n  \"architect_name\": \"Mr Architect Updated\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{baseUrl}}update_architect.php",
+          "host": [
+            "{{baseUrl}}update_architect",
+            "php"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "13. Delete Architect",
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"id\": 1\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{baseUrl}}delete_architect.php",
+          "host": [
+            "{{baseUrl}}delete_architect",
+            "php"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "14. Customer List",
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}customer_list.php?page=1&per_page=20&q=",
+          "host": [
+            "{{baseUrl}}customer_list",
+            "php"
+          ],
+          "query": [
+            {
+              "key": "page",
+              "value": "1"
+            },
+            {
+              "key": "per_page",
+              "value": "20"
+            },
+            {
+              "key": "q",
+              "value": ""
+            }
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "15. Add Customer",
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"customer_code\": \"C-001\",\n  \"customer_name\": \"Mr Customer\",\n  \"phone\": \"9999999999\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{baseUrl}}add_customer.php",
+          "host": [
+            "{{baseUrl}}add_customer",
+            "php"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "16. Update Customer",
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"id\": 1,\n  \"customer_name\": \"Mr Customer Updated\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{baseUrl}}update_customer.php",
+          "host": [
+            "{{baseUrl}}update_customer",
+            "php"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "17. Delete Customer",
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"id\": 1\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{baseUrl}}delete_customer.php",
+          "host": [
+            "{{baseUrl}}delete_customer",
+            "php"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "18. Inquiry List",
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}inquiry_list.php?page=1&per_page=20&q=",
+          "host": [
+            "{{baseUrl}}inquiry_list",
+            "php"
+          ],
+          "query": [
+            {
+              "key": "page",
+              "value": "1"
+            },
+            {
+              "key": "per_page",
+              "value": "20"
+            },
+            {
+              "key": "q",
+              "value": ""
+            }
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "19. Add Inquiry",
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"lead_type\": \"Direct\",\n  \"source_id\": 1,\n  \"client_name\": \"Sample Client\",\n  \"client_mobile_no\": \"9988776655\",\n  \"inquiry_date\": \"2026-06-06\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{baseUrl}}add_inquiry.php",
+          "host": [
+            "{{baseUrl}}add_inquiry",
+            "php"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "20. Update Inquiry",
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"id\": 1,\n  \"status\": \"Follow-up\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{baseUrl}}update_inquiry.php",
+          "host": [
+            "{{baseUrl}}update_inquiry",
+            "php"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "21. Delete Inquiry",
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"id\": 1\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{baseUrl}}delete_inquiry.php",
+          "host": [
+            "{{baseUrl}}delete_inquiry",
+            "php"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "22. Followup List",
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}followup_list.php",
+          "host": [
+            "{{baseUrl}}followup_list",
+            "php"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "23. Add Followup",
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"inquiry_id\": 1,\n  \"followup_date\": \"2026-07-21\",\n  \"followup_type\": \"Call\",\n  \"remarks\": \"Sample followup\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{baseUrl}}add_followup.php",
+          "host": [
+            "{{baseUrl}}add_followup",
+            "php"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "24. Visit List",
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}visit_list.php",
+          "host": [
+            "{{baseUrl}}visit_list",
+            "php"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "25. Start Visit",
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"inquiry_id\": 1,\n  \"remarks\": \"Starting client visit\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{baseUrl}}start_visit.php",
+          "host": [
+            "{{baseUrl}}start_visit",
+            "php"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "26. End Visit",
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"id\": 1,\n  \"remarks\": \"Completed visit\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{baseUrl}}end_visit.php",
+          "host": [
+            "{{baseUrl}}end_visit",
+            "php"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "27. Employee Work Report Summary (POST)",
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"from_date\": \"2026-01-21\",\n  \"to_date\": \"2026-07-21\",\n  \"q\":\"14\",\n  \"page\": 1,\n  \"per_page\": 20\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{baseUrl}}employee_report.php",
+          "host": [
+            "{{baseUrl}}employee_report",
+            "php"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "28. Employee Activity Log Details (POST)",
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"user_id\": 1,\n  \"from_date\": \"2026-05-21\",\n  \"to_date\": \"2026-07-21\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{baseUrl}}employee_report.php",
+          "host": [
+            "{{baseUrl}}employee_report",
+            "php"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "29. Dashboard UI Counts",
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}ui_counts.php",
+          "host": [
+            "{{baseUrl}}ui_counts",
+            "php"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "30. Locations States",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}locations.php?action=states&country_id=1",
+          "host": [
+            "{{baseUrl}}locations",
+            "php"
+          ],
+          "query": [
+            {
+              "key": "action",
+              "value": "states"
+            },
+            {
+              "key": "country_id",
+              "value": "1"
+            }
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "31. Locations Cities",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}locations.php?action=cities&state_id=1",
+          "host": [
+            "{{baseUrl}}locations",
+            "php"
+          ],
+          "query": [
+            {
+              "key": "action",
+              "value": "cities"
+            },
+            {
+              "key": "state_id",
+              "value": "1"
+            }
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Get employee",
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "body": {
+          "mode": "formdata",
+          "formdata": []
+        },
+        "url": {
+          "raw": "https://dowerasystem.com/api/v1/employees.php",
+          "protocol": "https",
+          "host": [
+            "dowerasystem",
+            "com"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "employees.php"
+          ]
+        }
+      },
+      "response": []
+    }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "packages": {},
+        "requests": {},
+        "exec": [
+          ""
+        ]
+      }
+    },
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "packages": {},
+        "requests": {},
+        "exec": [
+          ""
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost/server/php-Dowera-Systems/api/v1/"
+    },
+    {
+      "key": "token",
+      "value": ""
+    }
+  ]
+}
