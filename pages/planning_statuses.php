@@ -1,0 +1,727 @@
+<?php
+defined('BASEPATH') or define('BASEPATH', true);
+if (session_status() === PHP_SESSION_NONE) session_start();
+require_once __DIR__ . '/../config/db.php';
+require_once __DIR__ . '/../includes/functions.php';
+
+$pageTitle = 'Planning Status Masters';
+$activeNav = 'planning_statuses';
+
+requireAuth();
+
+$defaultTypes = [
+    ['raw_material', 'Raw Material Planning', 1],
+    ['hardware', 'Hardware Planning', 2],
+    ['measurement_inform', 'Informing to take Measurements', 3],
+    ['final_measurement', 'Final Measurement Status & Dt.', 4],
+    ['final_production_approval', 'Final Production Approval', 5],
+    ['final_production_size', 'Final Production Size', 6],
+    ['production_report_print', 'Production Report Print', 7],
+    ['production_report_cross_check', 'Production Report Cross check', 8],
+    ['production_planning_report', 'Production Planning as per Report', 9],
+    ['plited_integrated_order', 'Plited & Integrated Order Status', 10],
+    ['material_coating', 'Material Coating', 11],
+    ['hardware_status', 'Hardware Status', 12],
+    ['glass_order_intimation', 'Glass Order Intimation status', 13],
+    ['glass_type_plant_site', 'Glass Type With qty', 14],
+    ['glass_exp_delivery', 'Glass exp.delivery dt. Plant/site', 16],
+    ['glass_order', 'Glass Order Status', 17],
+    ['glass_received', 'Glass received Status', 18],
+    ['fabrication', 'Fabrication', 19],
+    ['expected_completion', 'Expected Completion Date', 20],
+    ['quality_check', 'Quality Check', 21],
+    ['packing', 'Packing', 22],
+    ['dispatch', 'Dispatch Status & Date', 23],
+    ['material_lifting', 'Material Lifting', 24],
+    ['glass_lifting', 'Glass Lifting', 25],
+    ['installation', 'Installation Status', 26],
+];
+
+$defaultStatuses = [
+    'raw_material' => ['IN STOCK', 'NEED TO ORDER', 'ORDER DONE'],
+    'hardware' => ['IN STOCK', 'NEED TO ORDER', 'ORDER DONE'],
+    'measurement_inform' => ['Take measurement', 'Hold', 'Measurement Done'],
+    'final_measurement' => ['Partial', 'Complete'],
+    'final_production_approval' => ['Go ahead', 'Hold', 'Priority'],
+    'final_production_size' => ['Received', 'Complete'],
+    'production_report_print' => ['Received', 'Complete'],
+    'production_report_cross_check' => ['Received', 'Complete'],
+    'production_planning_report' => ['Taken in Process', 'Received'],
+    'plited_integrated_order' => ['Order Done', 'Received', 'Partial Received', 'In Stock', 'NA', 'CONFIRMATION PENDING'],
+    'material_coating' => ['sent for coating', 'Material sorting', 'Received'],
+    'hardware_status' => ['Order Done', 'Received', 'Partial Received', 'In Stock', 'NA', 'CONFIRMATION PENDING'],
+    'glass_order_intimation' => ['Please Order', 'Hold', 'NA', 'Customer Scope'],
+    'glass_type_plant_site' => ['Entered'],
+    'glass_exp_delivery' => ['Entered'],
+    'glass_order' => ['Hold due to rate', 'Hold by Marshal', 'Hold by Sir', 'Order Done', 'NA', 'Customer Scope'],
+    'glass_received' => ['Partial Receive', 'Receive'],
+    'fabrication' => ['In Process', 'Pending', 'Done'],
+    'expected_completion' => ['Entered'],
+    'quality_check' => ['In process', 'Done'],
+    'packing' => ['In process', 'Done'],
+    'dispatch' => ['Dispatch Done', 'Ready for Dispatch', 'Partial Dispatch'],
+    'material_lifting' => ['Complete', 'Pending'],
+    'glass_lifting' => ['Complete', 'Pending'],
+    'installation' => ['Entered'],
+];
+
+try {
+    $permSeed = [
+        ['planning_statuses', 'view', 'View Planning Status Masters'],
+        ['planning_statuses', 'add', 'Add Planning Status'],
+        ['planning_statuses', 'edit', 'Edit Planning Status'],
+        ['planning_statuses', 'delete', 'Delete Planning Status'],
+    ];
+    $ins = $pdo->prepare("INSERT IGNORE INTO permissions (module, permission_key, label) VALUES (?,?,?)");
+    foreach ($permSeed as $p) {
+        $ins->execute($p);
+    }
+
+    $permIds = $pdo->query("SELECT id FROM permissions WHERE module = 'planning_statuses'")->fetchAll(PDO::FETCH_COLUMN);
+    $roleIds = $pdo->query("SELECT id FROM roles WHERE role_slug IN ('super_admin','admin')")->fetchAll(PDO::FETCH_COLUMN);
+    $currentUserId = (int) ($_SESSION['user_id'] ?? 0);
+    if ($currentUserId > 0) {
+        $ur = $pdo->prepare("SELECT role_id FROM users WHERE id = ? LIMIT 1");
+        $ur->execute([$currentUserId]);
+        $currentRoleId = (int) ($ur->fetchColumn() ?: 0);
+        if ($currentRoleId > 0) {
+            $roleIds[] = $currentRoleId;
+        }
+    }
+    $roleIds = array_values(array_unique(array_map('intval', $roleIds)));
+    if ($roleIds && $permIds) {
+        $link = $pdo->prepare("INSERT IGNORE INTO role_permissions (role_id, permission_id) VALUES (?, ?)");
+        foreach ($roleIds as $rid) {
+            foreach ($permIds as $pid) {
+                $link->execute([(int) $rid, (int) $pid]);
+            }
+        }
+    }
+    if ($currentUserId > 0) {
+        loadUserPermissions($pdo, $currentUserId);
+    }
+} catch (Throwable $e) {
+}
+
+requirePermission('planning_statuses', 'view');
+$canAdd = can('planning_statuses', 'add');
+$canEdit = can('planning_statuses', 'edit');
+$canDelete = can('planning_statuses', 'delete');
+
+$pdo->exec("
+CREATE TABLE IF NOT EXISTS `planning_master_types` (
+    `id` int(11) NOT NULL AUTO_INCREMENT,
+    `type_key` varchar(50) NOT NULL,
+    `type_name` varchar(150) NOT NULL,
+    `display_order` int(11) NOT NULL DEFAULT 1,
+    `is_active` tinyint(1) DEFAULT 1,
+    `created_by` int(11) DEFAULT NULL,
+    `created_at` timestamp DEFAULT CURRENT_TIMESTAMP,
+    `updated_at` timestamp DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `type_key` (`type_key`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+");
+
+$pdo->exec("
+CREATE TABLE IF NOT EXISTS `planning_status_masters` (
+    `id` int(11) NOT NULL AUTO_INCREMENT,
+    `type` varchar(50) NOT NULL,
+    `status_name` varchar(120) NOT NULL,
+    `display_order` int(11) NOT NULL DEFAULT 1,
+    `is_active` tinyint(1) DEFAULT 1,
+    `created_by` int(11) DEFAULT NULL,
+    `created_at` timestamp DEFAULT CURRENT_TIMESTAMP,
+    `updated_at` timestamp DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `type_status` (`type`,`status_name`),
+    KEY `idx_type_active` (`type`,`is_active`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+");
+
+// Seed default master types (INSERT IGNORE keeps new stages like Jay's in sync)
+$typeIns = $pdo->prepare("INSERT IGNORE INTO planning_master_types (type_key, type_name, display_order, is_active) VALUES (?, ?, ?, 1)");
+foreach ($defaultTypes as $t) {
+    $typeIns->execute($t);
+}
+
+// Seed default statuses for known types if empty (also ensure Received/Complete split)
+$cntStmt = $pdo->prepare("SELECT COUNT(*) FROM planning_status_masters WHERE type = ?");
+$seedIns = $pdo->prepare("INSERT IGNORE INTO planning_status_masters (type, status_name, display_order, is_active) VALUES (?, ?, ?, 1)");
+foreach ($defaultStatuses as $type => $names) {
+    $cntStmt->execute([$type]);
+    if ((int) $cntStmt->fetchColumn() === 0) {
+        $order = 1;
+        foreach ($names as $name) {
+            $seedIns->execute([$type, $name, $order++]);
+        }
+    } elseif (in_array($type, ['final_production_size', 'production_report_print', 'production_report_cross_check'], true)) {
+        // Only Received + Complete (remove legacy "Received Complete" etc.)
+        $pdo->prepare("DELETE FROM planning_status_masters WHERE type = ? AND status_name NOT IN ('Received', 'Complete')")
+            ->execute([$type]);
+        $seedIns->execute([$type, 'Received', 1]);
+        $seedIns->execute([$type, 'Complete', 2]);
+        $pdo->prepare("UPDATE planning_status_masters SET is_active = 1, display_order = 1 WHERE type = ? AND status_name = 'Received'")
+            ->execute([$type]);
+        $pdo->prepare("UPDATE planning_status_masters SET is_active = 1, display_order = 2 WHERE type = ? AND status_name = 'Complete'")
+            ->execute([$type]);
+    } elseif ($type === 'production_planning_report') {
+        $seedIns->execute([$type, 'Taken in Process', 1]);
+        $seedIns->execute([$type, 'Received', 2]);
+    } elseif ($type === 'plited_integrated_order') {
+        $order = 1;
+        foreach (['Order Done', 'Received', 'Partial Received', 'In Stock', 'NA', 'CONFIRMATION PENDING'] as $name) {
+            $seedIns->execute([$type, $name, $order++]);
+        }
+    } elseif ($type === 'material_coating') {
+        $order = 1;
+        foreach (['sent for coating', 'Material sorting', 'Received'] as $name) {
+            $seedIns->execute([$type, $name, $order++]);
+        }
+    } elseif ($type === 'hardware_status') {
+        $order = 1;
+        foreach (['Order Done', 'Received', 'Partial Received', 'In Stock', 'NA', 'CONFIRMATION PENDING'] as $name) {
+            $seedIns->execute([$type, $name, $order++]);
+        }
+    } elseif ($type === 'glass_order_intimation') {
+        $order = 1;
+        foreach (['Please Order', 'Hold', 'NA', 'Customer Scope'] as $name) {
+            $seedIns->execute([$type, $name, $order++]);
+        }
+    } elseif ($type === 'glass_type_plant_site') {
+        $seedIns->execute([$type, 'Entered', 1]);
+    } elseif ($type === 'glass_exp_delivery') {
+        $pdo->prepare("DELETE FROM planning_status_masters WHERE type = ? AND status_name IN ('Plant', 'Site')")->execute([$type]);
+        $seedIns->execute([$type, 'Entered', 1]);
+    } elseif ($type === 'glass_order') {
+        $order = 1;
+        foreach (['Hold due to rate', 'Hold by Marshal', 'Hold by Sir', 'Order Done', 'NA', 'Customer Scope'] as $name) {
+            $seedIns->execute([$type, $name, $order++]);
+        }
+    } elseif ($type === 'glass_received') {
+        // Only Partial Receive + Receive
+        $pdo->prepare("DELETE FROM planning_status_masters WHERE type = ? AND status_name NOT IN ('Partial Receive', 'Receive')")
+            ->execute([$type]);
+        $seedIns->execute([$type, 'Partial Receive', 1]);
+        $seedIns->execute([$type, 'Receive', 2]);
+        $pdo->prepare("UPDATE planning_status_masters SET is_active = 1, display_order = 1 WHERE type = ? AND status_name = 'Partial Receive'")
+            ->execute([$type]);
+        $pdo->prepare("UPDATE planning_status_masters SET is_active = 1, display_order = 2 WHERE type = ? AND status_name = 'Receive'")
+            ->execute([$type]);
+    } elseif ($type === 'fabrication') {
+        $order = 1;
+        foreach (['In Process', 'Pending', 'Done'] as $name) {
+            $seedIns->execute([$type, $name, $order++]);
+        }
+    } elseif ($type === 'expected_completion') {
+        $seedIns->execute([$type, 'Entered', 1]);
+    } elseif ($type === 'quality_check') {
+        $seedIns->execute([$type, 'In process', 1]);
+        $seedIns->execute([$type, 'Done', 2]);
+    } elseif ($type === 'packing') {
+        $seedIns->execute([$type, 'In process', 1]);
+        $seedIns->execute([$type, 'Done', 2]);
+    } elseif ($type === 'dispatch') {
+        $order = 1;
+        foreach (['Dispatch Done', 'Ready for Dispatch', 'Partial Dispatch'] as $name) {
+            $seedIns->execute([$type, $name, $order++]);
+        }
+    } elseif ($type === 'material_lifting' || $type === 'glass_lifting') {
+        $seedIns->execute([$type, 'Complete', 1]);
+        $seedIns->execute([$type, 'Pending', 2]);
+    } elseif ($type === 'installation') {
+        $seedIns->execute([$type, 'Entered', 1]);
+    }
+}
+
+function slugifyPlanningType(string $name): string {
+    $slug = strtolower(trim($name));
+    $slug = preg_replace('/[^a-z0-9]+/', '_', $slug);
+    $slug = trim((string) $slug, '_');
+    if ($slug === '') {
+        $slug = 'master_' . time();
+    }
+    return substr($slug, 0, 50);
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $action = $_POST['action'] ?? '';
+
+    // ── Add / Edit Master Type ──
+    if ($action === 'save_type' && ($canAdd || $canEdit)) {
+        $id = (int) ($_POST['type_id'] ?? 0);
+        $typeName = trim((string) ($_POST['type_name'] ?? ''));
+        $order = (int) ($_POST['type_display_order'] ?? 1);
+        if ($order < 1) {
+            $order = 1;
+        }
+
+        if ($typeName === '') {
+            setFlash('danger', 'Master name is required');
+            redirect('pages/planning_statuses.php?manage=1');
+        }
+
+        if ($id > 0) {
+            requirePermission('planning_statuses', 'edit');
+            $dup = $pdo->prepare("SELECT id FROM planning_master_types WHERE LOWER(type_name)=LOWER(?) AND id<>? LIMIT 1");
+            $dup->execute([sanitize($typeName), $id]);
+            if ($dup->fetchColumn()) {
+                setFlash('danger', 'Master name already exists');
+                redirect('pages/planning_statuses.php?manage=1&edit_type=' . $id);
+            }
+            $pdo->prepare("UPDATE planning_master_types SET type_name=?, display_order=?, is_active=? WHERE id=?")
+                ->execute([sanitize($typeName), $order, !empty($_POST['type_is_active']) ? 1 : 0, $id]);
+            setFlash('success', 'Master updated');
+            $keyRow = $pdo->prepare("SELECT type_key FROM planning_master_types WHERE id=?");
+            $keyRow->execute([$id]);
+            $typeKey = (string) ($keyRow->fetchColumn() ?: '');
+            redirect('pages/planning_statuses.php?type=' . urlencode($typeKey));
+        }
+
+        requirePermission('planning_statuses', 'add');
+        $typeKey = slugifyPlanningType($typeName);
+        // Ensure unique key
+        $baseKey = $typeKey;
+        $i = 2;
+        $chk = $pdo->prepare("SELECT id FROM planning_master_types WHERE type_key=? LIMIT 1");
+        while (true) {
+            $chk->execute([$typeKey]);
+            if (!$chk->fetchColumn()) {
+                break;
+            }
+            $typeKey = substr($baseKey, 0, 45) . '_' . $i;
+            $i++;
+        }
+
+        $dupName = $pdo->prepare("SELECT id FROM planning_master_types WHERE LOWER(type_name)=LOWER(?) LIMIT 1");
+        $dupName->execute([sanitize($typeName)]);
+        if ($dupName->fetchColumn()) {
+            setFlash('danger', 'Master name already exists');
+            redirect('pages/planning_statuses.php?manage=1');
+        }
+
+        $pdo->prepare("INSERT INTO planning_master_types (type_key, type_name, display_order, is_active, created_by) VALUES (?, ?, ?, 1, ?)")
+            ->execute([$typeKey, sanitize($typeName), $order, (int) ($_SESSION['user_id'] ?? 0) ?: null]);
+        setFlash('success', 'Master added');
+        redirect('pages/planning_statuses.php?type=' . urlencode($typeKey));
+    }
+
+    if ($action === 'delete_type' && $canDelete) {
+        requirePermission('planning_statuses', 'delete');
+        $id = (int) ($_POST['type_id'] ?? 0);
+        if ($id > 0) {
+            $st = $pdo->prepare("SELECT type_key FROM planning_master_types WHERE id=?");
+            $st->execute([$id]);
+            $typeKey = (string) ($st->fetchColumn() ?: '');
+            $pdo->prepare("UPDATE planning_master_types SET is_active=0 WHERE id=?")->execute([$id]);
+            if ($typeKey !== '') {
+                $pdo->prepare("UPDATE planning_status_masters SET is_active=0 WHERE type=?")->execute([$typeKey]);
+            }
+            setFlash('success', 'Master deleted');
+        }
+        redirect('pages/planning_statuses.php?manage=1');
+    }
+
+    // ── Add / Edit Status under a master ──
+    $type = trim((string) ($_POST['type'] ?? ''));
+    $validType = $pdo->prepare("SELECT type_key FROM planning_master_types WHERE type_key=? AND is_active=1 LIMIT 1");
+    $validType->execute([$type]);
+    if (!$validType->fetchColumn()) {
+        setFlash('danger', 'Invalid master selected');
+        redirect('pages/planning_statuses.php');
+    }
+
+    if ($action === 'save' && ($canAdd || $canEdit)) {
+        $id = (int) ($_POST['id'] ?? 0);
+        $name = trim((string) ($_POST['status_name'] ?? ''));
+        $order = (int) ($_POST['display_order'] ?? 1);
+        if ($order < 1) {
+            $order = 1;
+        }
+
+        if ($name === '') {
+            setFlash('danger', 'Status name is required');
+            redirect('pages/planning_statuses.php?type=' . urlencode($type) . ($id ? '&edit=' . $id : ''));
+        }
+
+        $dup = $pdo->prepare("SELECT id FROM planning_status_masters WHERE type = ? AND LOWER(status_name) = LOWER(?) AND id <> ? LIMIT 1");
+        $dup->execute([$type, sanitize($name), $id]);
+        if ($dup->fetchColumn()) {
+            setFlash('danger', 'Status already exists in this master');
+            redirect('pages/planning_statuses.php?type=' . urlencode($type) . ($id ? '&edit=' . $id : ''));
+        }
+
+        if ($id > 0) {
+            requirePermission('planning_statuses', 'edit');
+            $stmt = $pdo->prepare("UPDATE planning_status_masters SET status_name=?, display_order=?, is_active=? WHERE id=? AND type=?");
+            $stmt->execute([sanitize($name), $order, !empty($_POST['is_active']) ? 1 : 0, $id, $type]);
+            setFlash('success', 'Status updated');
+        } else {
+            requirePermission('planning_statuses', 'add');
+            $stmt = $pdo->prepare("INSERT INTO planning_status_masters (type, status_name, display_order, is_active, created_by) VALUES (?, ?, ?, 1, ?)");
+            $stmt->execute([$type, sanitize($name), $order, (int) ($_SESSION['user_id'] ?? 0) ?: null]);
+            setFlash('success', 'Status added');
+        }
+        redirect('pages/planning_statuses.php?type=' . urlencode($type));
+    }
+
+    if ($action === 'delete' && $canDelete) {
+        requirePermission('planning_statuses', 'delete');
+        $id = (int) ($_POST['id'] ?? 0);
+        if ($id > 0) {
+            $pdo->prepare("UPDATE planning_status_masters SET is_active=0 WHERE id=?")->execute([$id]);
+            setFlash('success', 'Status deleted');
+        }
+        redirect('pages/planning_statuses.php?type=' . urlencode($type));
+    }
+
+    // Role-wise access: which roles can update this planning master on production
+    if ($action === 'save_type_roles' && $canEdit) {
+        requirePermission('planning_statuses', 'edit');
+        ensureProductionPlanningSchema($pdo);
+        $typeKey = trim((string) ($_POST['type'] ?? ''));
+        $roleIds = array_map('intval', $_POST['role_ids'] ?? []);
+        $roleIds = array_values(array_unique(array_filter($roleIds)));
+
+        $valid = $pdo->prepare("SELECT type_key FROM planning_master_types WHERE type_key=? AND is_active=1 LIMIT 1");
+        $valid->execute([$typeKey]);
+        if (!$valid->fetchColumn()) {
+            setFlash('danger', 'Invalid master');
+            redirect('pages/planning_statuses.php');
+        }
+
+        $pdo->prepare("DELETE FROM planning_type_roles WHERE planning_type = ?")->execute([$typeKey]);
+        $insRole = $pdo->prepare("INSERT IGNORE INTO planning_type_roles (planning_type, role_id) VALUES (?, ?)");
+        foreach ($roleIds as $rid) {
+            $insRole->execute([$typeKey, $rid]);
+        }
+        setFlash('success', 'Role access updated for this master');
+        redirect('pages/planning_statuses.php?type=' . urlencode($typeKey));
+    }
+}
+
+$manageMode = isset($_GET['manage']);
+$masterTypes = $pdo->query("
+    SELECT * FROM planning_master_types
+    WHERE is_active = 1
+    ORDER BY display_order ASC, type_name ASC
+")->fetchAll(PDO::FETCH_ASSOC);
+
+$allMasterTypes = $pdo->query("
+    SELECT * FROM planning_master_types
+    ORDER BY is_active DESC, display_order ASC, type_name ASC
+")->fetchAll(PDO::FETCH_ASSOC);
+
+$typeLabels = [];
+foreach ($masterTypes as $mt) {
+    $typeLabels[$mt['type_key']] = $mt['type_name'];
+}
+
+$activeType = trim((string) ($_GET['type'] ?? ''));
+if ($activeType === '' || !isset($typeLabels[$activeType])) {
+    $activeType = $masterTypes[0]['type_key'] ?? '';
+}
+
+$editTypeId = (int) ($_GET['edit_type'] ?? 0);
+$editTypeRow = null;
+if ($editTypeId > 0 && $canEdit) {
+    $st = $pdo->prepare("SELECT * FROM planning_master_types WHERE id=?");
+    $st->execute([$editTypeId]);
+    $editTypeRow = $st->fetch(PDO::FETCH_ASSOC) ?: null;
+    $manageMode = true;
+}
+
+$editId = (int) ($_GET['edit'] ?? 0);
+$editRow = null;
+if ($editId > 0 && $canEdit && $activeType !== '') {
+    $st = $pdo->prepare("SELECT * FROM planning_status_masters WHERE id=? AND type=?");
+    $st->execute([$editId, $activeType]);
+    $editRow = $st->fetch(PDO::FETCH_ASSOC) ?: null;
+}
+
+$rows = [];
+if ($activeType !== '') {
+    $rowsStmt = $pdo->prepare("
+        SELECT * FROM planning_status_masters
+        WHERE type = ?
+        ORDER BY is_active DESC, display_order ASC, status_name ASC
+    ");
+    $rowsStmt->execute([$activeType]);
+    $rows = $rowsStmt->fetchAll(PDO::FETCH_ASSOC);
+}
+
+$activeTypeName = $typeLabels[$activeType] ?? 'Master';
+$nextTypeOrder = ((int) ($pdo->query("SELECT COALESCE(MAX(display_order),0) FROM planning_master_types")->fetchColumn())) + 1;
+
+ensureProductionPlanningSchema($pdo);
+$allRoles = $pdo->query("SELECT id, role_name, role_slug FROM roles WHERE is_active = 1 ORDER BY role_name")->fetchAll(PDO::FETCH_ASSOC);
+$mappedRoleIds = [];
+if ($activeType !== '') {
+    $mr = $pdo->prepare("SELECT role_id FROM planning_type_roles WHERE planning_type = ?");
+    $mr->execute([$activeType]);
+    $mappedRoleIds = array_map('intval', $mr->fetchAll(PDO::FETCH_COLUMN));
+}
+
+require_once __DIR__ . '/../includes/header.php';
+?>
+
+<div class="page-content">
+    <div class="d-flex align-items-center justify-content-between mb-3 flex-wrap gap-2">
+        <h5 class="mb-0">Planning Status Masters</h5>
+        <div class="d-flex gap-2 flex-wrap">
+            <?php if ($canAdd): ?>
+                <a class="btn btn-sm btn-danger" href="<?= BASE_URL ?>pages/planning_statuses.php?manage=1">
+                    <i class="bi bi-plus-lg me-1"></i>Add New Master
+                </a>
+            <?php endif; ?>
+            <a class="btn btn-sm btn-outline-secondary" href="<?= BASE_URL ?>pages/production.php">Go to Production</a>
+        </div>
+    </div>
+
+    <?php if ($manageMode): ?>
+        <div class="row g-3 mb-4">
+            <div class="col-lg-4">
+                <div class="card p-3">
+                    <h6 class="mb-3"><?= $editTypeRow ? 'Edit Master' : 'Add New Master' ?></h6>
+                    <?php if (!$editTypeRow && !$canAdd): ?>
+                        <div class="text-muted small">No permission to add.</div>
+                    <?php else: ?>
+                    <form method="post">
+                        <input type="hidden" name="action" value="save_type">
+                        <input type="hidden" name="type_id" value="<?= (int) ($editTypeRow['id'] ?? 0) ?>">
+                        <div class="mb-2">
+                            <label class="lms-label">Master Name</label>
+                            <input class="lms-control" type="text" name="type_name" required maxlength="150"
+                                   value="<?= htmlspecialchars($editTypeRow['type_name'] ?? '') ?>"
+                                   placeholder="e.g. Glass Planning">
+                        </div>
+                        <div class="mb-2">
+                            <label class="lms-label">Display Order</label>
+                            <input class="lms-control" type="number" name="type_display_order" min="1"
+                                   value="<?= (int) ($editTypeRow['display_order'] ?? $nextTypeOrder) ?>">
+                        </div>
+                        <?php if ($editTypeRow): ?>
+                        <div class="form-check mb-3">
+                            <input class="form-check-input" type="checkbox" id="type_is_active" name="type_is_active"
+                                   <?= !empty($editTypeRow['is_active']) ? 'checked' : '' ?>>
+                            <label class="form-check-label" for="type_is_active">Active</label>
+                        </div>
+                        <?php endif; ?>
+                        <div class="d-flex gap-2">
+                            <button class="btn btn-danger" type="submit"><?= $editTypeRow ? 'Update Master' : 'Create Master' ?></button>
+                            <a class="btn btn-outline-secondary" href="<?= BASE_URL ?>pages/planning_statuses.php">Back</a>
+                        </div>
+                    </form>
+                    <?php endif; ?>
+                </div>
+            </div>
+            <div class="col-lg-8">
+                <div class="card p-3">
+                    <h6 class="mb-3">All Masters</h6>
+                    <div class="table-responsive">
+                        <table class="table table-sm align-middle mb-0" data-no-datatable="1">
+                            <thead>
+                                <tr>
+                                    <th>#</th>
+                                    <th>Master Name</th>
+                                    <th>Order</th>
+                                    <th>Status</th>
+                                    <th>Action</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                            <?php if (!$allMasterTypes): ?>
+                                <tr><td colspan="5" class="text-center text-muted py-4">No masters yet.</td></tr>
+                            <?php else: ?>
+                                <?php foreach ($allMasterTypes as $i => $mt): ?>
+                                    <tr>
+                                        <td><?= $i + 1 ?></td>
+                                        <td class="fw-medium"><?= htmlspecialchars($mt['type_name']) ?></td>
+                                        <td><?= (int) $mt['display_order'] ?></td>
+                                        <td>
+                                            <span class="badge <?= !empty($mt['is_active']) ? 'bg-success' : 'bg-secondary' ?>">
+                                                <?= !empty($mt['is_active']) ? 'Active' : 'Inactive' ?>
+                                            </span>
+                                        </td>
+                                        <td class="d-flex gap-2 flex-wrap">
+                                            <?php if (!empty($mt['is_active'])): ?>
+                                                <a class="btn btn-sm btn-outline-dark"
+                                                   href="<?= BASE_URL ?>pages/planning_statuses.php?type=<?= urlencode($mt['type_key']) ?>">Open</a>
+                                            <?php endif; ?>
+                                            <?php if ($canEdit): ?>
+                                                <a class="btn btn-sm btn-outline-primary"
+                                                   href="<?= BASE_URL ?>pages/planning_statuses.php?manage=1&edit_type=<?= (int) $mt['id'] ?>">Edit</a>
+                                            <?php endif; ?>
+                                            <?php if ($canDelete && !empty($mt['is_active'])): ?>
+                                                <form method="post" data-confirm="Delete this master? Its statuses will also be deactivated.">
+                                                    <input type="hidden" name="action" value="delete_type">
+                                                    <input type="hidden" name="type_id" value="<?= (int) $mt['id'] ?>">
+                                                    <button class="btn btn-sm btn-outline-danger" type="submit">Delete</button>
+                                                </form>
+                                            <?php endif; ?>
+                                        </td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            <?php endif; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    <?php else: ?>
+
+    <ul class="nav nav-pills flex-wrap gap-2 mb-3">
+        <?php foreach ($masterTypes as $mt): ?>
+            <li class="nav-item">
+                <a class="nav-link <?= $activeType === $mt['type_key'] ? 'active' : '' ?>"
+                   href="<?= BASE_URL ?>pages/planning_statuses.php?type=<?= urlencode($mt['type_key']) ?>"
+                   style="<?= $activeType === $mt['type_key'] ? 'background:#CC0000;border-color:#CC0000;' : 'color:#333;border:1px solid #ddd;' ?>">
+                    <?= htmlspecialchars($mt['type_name']) ?>
+                </a>
+            </li>
+        <?php endforeach; ?>
+        <?php if ($canAdd): ?>
+            <li class="nav-item">
+                <a class="nav-link" href="<?= BASE_URL ?>pages/planning_statuses.php?manage=1"
+                   style="color:#CC0000;border:1px dashed #CC0000;">
+                    <i class="bi bi-plus-lg"></i> New Master
+                </a>
+            </li>
+        <?php endif; ?>
+    </ul>
+
+    <?php if ($activeType === ''): ?>
+        <div class="alert alert-info">No active masters. Click <strong>Add New Master</strong> to create one.</div>
+    <?php else: ?>
+    <div class="row g-3">
+        <div class="col-lg-4">
+            <div class="card p-3">
+                <h6 class="mb-3"><?= $editRow ? 'Edit Status' : 'Add Status' ?> — <?= htmlspecialchars($activeTypeName) ?></h6>
+                <?php if (!$editRow && !$canAdd): ?>
+                    <div class="text-muted" style="font-size:0.85rem;">You do not have permission to add.</div>
+                <?php else: ?>
+                <form method="post">
+                    <input type="hidden" name="action" value="save">
+                    <input type="hidden" name="type" value="<?= htmlspecialchars($activeType) ?>">
+                    <input type="hidden" name="id" value="<?= (int) ($editRow['id'] ?? 0) ?>">
+
+                    <div class="mb-2">
+                        <label class="lms-label">Status Name</label>
+                        <input class="lms-control" type="text" name="status_name"
+                               value="<?= htmlspecialchars($editRow['status_name'] ?? '') ?>"
+                               required maxlength="120">
+                    </div>
+
+                    <div class="mb-2">
+                        <label class="lms-label">Display Order</label>
+                        <input class="lms-control" type="number" name="display_order" min="1"
+                               value="<?= (int) ($editRow['display_order'] ?? (count($rows) + 1)) ?>">
+                    </div>
+
+                    <?php if ($editRow): ?>
+                    <div class="form-check mb-3">
+                        <input class="form-check-input" type="checkbox" id="is_active" name="is_active" <?= !empty($editRow['is_active']) ? 'checked' : '' ?>>
+                        <label class="form-check-label" for="is_active">Active</label>
+                    </div>
+                    <?php endif; ?>
+
+                    <div class="d-flex gap-2">
+                        <button class="btn btn-danger" type="submit"><?= $editRow ? 'Update' : 'Create' ?></button>
+                        <?php if ($editRow): ?>
+                            <a class="btn btn-outline-secondary" href="<?= BASE_URL ?>pages/planning_statuses.php?type=<?= urlencode($activeType) ?>">Cancel</a>
+                        <?php endif; ?>
+                    </div>
+                </form>
+                <?php endif; ?>
+            </div>
+        </div>
+
+        <div class="col-lg-8">
+            <div class="card p-3">
+                <h6 class="mb-3"><?= htmlspecialchars($activeTypeName) ?> — List</h6>
+                <div class="table-responsive">
+                    <table class="table table-sm align-middle mb-0" data-no-datatable="1">
+                        <thead>
+                            <tr>
+                                <th style="width:70px;">#</th>
+                                <th>Status Name</th>
+                                <th style="width:100px;">Order</th>
+                                <th style="width:120px;">Status</th>
+                                <th style="width:180px;">Action</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                        <?php if (!$rows): ?>
+                            <tr>
+                                <td colspan="5" class="text-center text-muted py-4">No statuses yet. Add first status on the left.</td>
+                            </tr>
+                        <?php else: ?>
+                            <?php foreach ($rows as $i => $r): ?>
+                                <tr>
+                                    <td><?= $i + 1 ?></td>
+                                    <td class="fw-medium"><?= htmlspecialchars($r['status_name']) ?></td>
+                                    <td><?= (int) $r['display_order'] ?></td>
+                                    <td>
+                                        <span class="badge <?= !empty($r['is_active']) ? 'bg-success' : 'bg-secondary' ?>">
+                                            <?= !empty($r['is_active']) ? 'Active' : 'Inactive' ?>
+                                        </span>
+                                    </td>
+                                    <td class="d-flex gap-2">
+                                        <?php if ($canEdit): ?>
+                                            <a class="btn btn-sm btn-outline-primary"
+                                               href="<?= BASE_URL ?>pages/planning_statuses.php?type=<?= urlencode($activeType) ?>&edit=<?= (int) $r['id'] ?>">Edit</a>
+                                        <?php endif; ?>
+                                        <?php if ($canDelete && !empty($r['is_active'])): ?>
+                                            <form method="post" data-confirm="Delete this status?">
+                                                <input type="hidden" name="action" value="delete">
+                                                <input type="hidden" name="type" value="<?= htmlspecialchars($activeType) ?>">
+                                                <input type="hidden" name="id" value="<?= (int) $r['id'] ?>">
+                                                <button class="btn btn-sm btn-outline-danger" type="submit">Delete</button>
+                                            </form>
+                                        <?php endif; ?>
+                                    </td>
+                                </tr>
+                            <?php endforeach; ?>
+                        <?php endif; ?>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <?php if ($canEdit): ?>
+            <div class="card p-3 mt-3">
+                <h6 class="mb-2">Who can update on Production? (Role-wise)</h6>
+                <p class="text-muted small mb-3">Selected roles (with Update Planning permission) can change this master status on Production Orders.</p>
+                <form method="post">
+                    <input type="hidden" name="action" value="save_type_roles">
+                    <input type="hidden" name="type" value="<?= htmlspecialchars($activeType) ?>">
+                    <div class="row g-2 mb-3">
+                        <?php foreach ($allRoles as $role):
+                            if (($role['role_slug'] ?? '') === 'super_admin') continue;
+                            $rid = (int) $role['id'];
+                            $checked = in_array($rid, $mappedRoleIds, true);
+                        ?>
+                            <div class="col-md-6 col-lg-4">
+                                <div class="form-check border rounded px-3 py-2">
+                                    <input class="form-check-input" type="checkbox" name="role_ids[]"
+                                           value="<?= $rid ?>" id="role_<?= $rid ?>" <?= $checked ? 'checked' : '' ?>>
+                                    <label class="form-check-label" for="role_<?= $rid ?>">
+                                        <?= htmlspecialchars($role['role_name']) ?>
+                                        <span class="text-muted small">(<?= htmlspecialchars($role['role_slug']) ?>)</span>
+                                    </label>
+                                </div>
+                            </div>
+                        <?php endforeach; ?>
+                    </div>
+                    <button type="submit" class="btn btn-danger btn-sm">Save Role Access</button>
+                </form>
+            </div>
+            <?php endif; ?>
+        </div>
+    </div>
+    <?php endif; ?>
+    <?php endif; ?>
+</div>
+
+<?php require_once __DIR__ . '/../includes/footer.php'; ?>

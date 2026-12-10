@@ -8,14 +8,14 @@ $host = 'localhost';
 $isLocal = ($_SERVER['HTTP_HOST'] === 'localhost' || $_SERVER['SERVER_ADDR'] === '127.0.0.1' || $_SERVER['SERVER_ADDR'] === '::1');
 
 if ($isLocal) {
-    $db_name  = 'dowera_lms';
+    $db_name  = 'doweracrmerp';
     $username = 'root';
     $password = '';
 } else {
     // Live Server Credentials
-    $db_name  = 'dowera_crm';
-    $username = 'dowera_crm';
-    $password = 'zY$&Su(?]v39';
+    $db_name  = '';
+    $username = '';
+    $password = '';
 }
 
 

@@ -18,8 +18,16 @@ $activeNav = $activeNav ?? '';
     <link href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap-icons/1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
     <link href="https://cdn.datatables.net/1.13.8/css/dataTables.bootstrap5.min.css" rel="stylesheet">
     <link href="https://cdn.datatables.net/responsive/2.5.0/css/responsive.bootstrap5.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/select2-bootstrap-5-theme@1.3.0/dist/select2-bootstrap-5-theme.min.css" rel="stylesheet">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=Poppins:wght@500;600;700;800;900&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="<?= BASE_URL ?>assets/css/style.css">
+    <style>
+    .select2-container--bootstrap-5 .select2-selection { min-height: 38px; }
+    .select2-container--bootstrap-5 .select2-selection--single .select2-selection__rendered { line-height: 36px; }
+    .select2-container--bootstrap-5 .select2-dropdown { z-index: 2000; }
+    .modal .select2-container { width: 100% !important; }
+    </style>
     <style>
     /* DataTable theme styling */
     .dataTables_wrapper .dataTables_length label,
@@ -168,7 +176,7 @@ $activeNav = $activeNav ?? '';
             <?php endif; ?>
         <?php endif; ?>
 
-        <?php if (can('dealers','view') || can('architects','view') || can('customers','view') || can('countries','view') || can('states','view') || can('cities','view') || can('sources','view') || can('site_types','view')): ?>
+        <?php if (can('dealers','view') || can('architects','view') || can('customers','view') || can('countries','view') || can('states','view') || can('cities','view') || can('sources','view') || can('site_types','view') || can('coating_shades','view') || can('glass_vendors','view') || can('planning_statuses','view')): ?>
         <div class="nav-section-label mt-3">Masters</div>
             <?php if (can('dealers','view')): ?>
             <a href="<?= BASE_URL ?>pages/dealers.php" class="nav-item <?= ($activeNav==='dealers') ? 'active' : '' ?>">
@@ -218,6 +226,24 @@ $activeNav = $activeNav ?? '';
                 Site Types
             </a>
             <?php endif; ?>
+            <?php if (can('coating_shades','view')): ?>
+            <a href="<?= BASE_URL ?>pages/coating_shades.php" class="nav-item <?= ($activeNav==='coating_shades') ? 'active' : '' ?>">
+                <div class="nav-icon"><i class="bi bi-palette2"></i></div>
+                Coating Shades
+            </a>
+            <?php endif; ?>
+            <?php if (can('glass_vendors','view')): ?>
+            <a href="<?= BASE_URL ?>pages/glass_vendors.php" class="nav-item <?= ($activeNav==='glass_vendors') ? 'active' : '' ?>">
+                <div class="nav-icon"><i class="bi bi-building"></i></div>
+                Glass Vendors
+            </a>
+            <?php endif; ?>
+            <?php if (can('planning_statuses','view')): ?>
+            <a href="<?= BASE_URL ?>pages/planning_statuses.php" class="nav-item <?= ($activeNav==='planning_statuses') ? 'active' : '' ?>">
+                <div class="nav-icon"><i class="bi bi-list-check"></i></div>
+                Planning Statuses
+            </a>
+            <?php endif; ?>
             <?php if (can('inquiry_statuses','view')): ?>
             <a href="<?= BASE_URL ?>pages/inquiry_statuses.php" class="nav-item <?= ($activeNav==='inquiry_statuses') ? 'active' : '' ?>">
                 <div class="nav-icon"><i class="bi bi-palette-fill"></i></div>
@@ -230,6 +256,14 @@ $activeNav = $activeNav ?? '';
                 Follow-up Master
             </a>
             <?php endif; ?>
+        <?php endif; ?>
+
+        <?php if (can('production','view')): ?>
+        <div class="nav-section-label mt-3">Production</div>
+        <a href="<?= BASE_URL ?>pages/production.php" class="nav-item <?= ($activeNav==='production') ? 'active' : '' ?>">
+            <div class="nav-icon"><i class="bi bi-hammer"></i></div>
+            Production Orders
+        </a>
         <?php endif; ?>
 
         <?php if (can('attendance','view')): ?>

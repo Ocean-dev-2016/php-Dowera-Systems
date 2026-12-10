@@ -13,14 +13,14 @@ $host = 'localhost';
 $isLocal = ($_SERVER['HTTP_HOST'] === 'localhost' || $_SERVER['SERVER_ADDR'] === '127.0.0.1' || $_SERVER['SERVER_ADDR'] === '::1');
 
 if ($isLocal) {
-    $db_name  = 'dowera_lms';
+    $db_name  = 'doweracrmerp';
     $username = 'root';
     $password = '';
 } else {
     // LIVE Server Credentials - UPDATE THESE IF NEEDED
-    $db_name  = 'dowera_crm';  // Your live database name
-    $username = 'dowera_crm';  // Your live username
-    $password = 'zY$&Su(?]v39'; // Your live password
+    $db_name  = '';  // Your live database name
+    $username = '';  // Your live username
+    $password = ''; // Your live password
 }
 
 echo "<h1>🔧 Database Fix Tool</h1>";

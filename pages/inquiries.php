@@ -1069,6 +1069,18 @@ $stmt = $pdo->prepare($sql);
 $stmt->execute($params);
 $inquiries = $stmt->fetchAll();
 
+// Map Won inquiries that already have a production order
+$productionOrderByInquiry = [];
+try {
+    ensureProductionOrdersSchema($pdo);
+    $poMapStmt = $pdo->query("SELECT id, inquiry_id FROM production_orders WHERE inquiry_id IS NOT NULL");
+    foreach ($poMapStmt->fetchAll(PDO::FETCH_ASSOC) as $poRow) {
+        $productionOrderByInquiry[(int) $poRow['inquiry_id']] = (int) $poRow['id'];
+    }
+} catch (Throwable $e) {
+    $productionOrderByInquiry = [];
+}
+
 // ── Status counts for filter tabs ─────────────────────────────
 $scWhere = "WHERE is_active=1";
 $scParams = [];
@@ -1762,7 +1774,8 @@ require_once __DIR__ . '/../includes/header.php';
     .inq-btn-edit,
     .inq-btn-del,
     .inq-btn-fu,
-    .inq-btn-share {
+    .inq-btn-share,
+    .inq-btn-prod {
         width: 30px;
         height: 30px;
         border-radius: 7px;
@@ -1817,6 +1830,18 @@ require_once __DIR__ . '/../includes/header.php';
         background: rgba(99, 102, 241, 0.15);
         border-color: #4f46e5;
         color: #4f46e5;
+    }
+
+    .inq-btn-prod {
+        border-color: rgba(5, 150, 105, 0.35);
+        color: #059669;
+        text-decoration: none;
+    }
+
+    .inq-btn-prod:hover {
+        background: rgba(5, 150, 105, 0.12);
+        border-color: #059669;
+        color: #047857;
     }
 
     /* Modal for Add/Edit */
@@ -2569,9 +2594,7 @@ require_once __DIR__ . '/../includes/header.php';
                         <th>Status</th>
                         <th>Lost Reason</th>
                         <th>Date</th>
-                        <?php if ($canEdit || $canDelete || $canFollowups): ?>
-                            <th>Actions</th>
-                        <?php endif; ?>
+                        <th>Actions</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -2727,41 +2750,53 @@ require_once __DIR__ . '/../includes/header.php';
                             <td style="font-size:0.78rem;color:var(--text-muted);white-space:nowrap;">
                                 <?= date('d M Y', strtotime($inq['inquiry_date'])) ?>
                             </td>
-                            <?php if ($canEdit || $canDelete || $canFollowups): ?>
-                                <td>
-                                    <div class="inq-actions">
-                                        <?php
-                                        $inqId = (int) $inq['id'];
-                                        if ($canEdit && empty($inq['customer_id']) && (strcasecmp($inq['lead_type'] ?? '', 'Other') === 0 || empty($inq['lead_type']))): ?>
-                                            <button class="inq-btn-convert" title="Convert to Customer"
-                                                onclick="doConvertRedirect('customers', <?= $inqId ?>)">
-                                                <i class="bi bi-person-plus-fill"></i>
-                                            </button>
-                                        <?php endif; ?>
-                                        <?php if ($canFollowups): ?>
-                                            <a class="inq-btn-fu" title="Follow-ups"
-                                                href="<?= BASE_URL ?>pages/followups.php?inquiry_id=<?= (int) $inq['id'] ?>">
-                                                <i class="bi bi-telephone-fill"></i>
+                            <td>
+                                <div class="inq-actions">
+                                    <?php
+                                    $inqId = (int) $inq['id'];
+                                    if ($canEdit && empty($inq['customer_id']) && (strcasecmp($inq['lead_type'] ?? '', 'Other') === 0 || empty($inq['lead_type']))): ?>
+                                        <button class="inq-btn-convert" title="Convert to Customer"
+                                            onclick="doConvertRedirect('customers', <?= $inqId ?>)">
+                                            <i class="bi bi-person-plus-fill"></i>
+                                        </button>
+                                    <?php endif; ?>
+                                    <?php if (($inq['status'] ?? '') === 'Won'):
+                                        $existingPoId = $productionOrderByInquiry[$inqId] ?? null;
+                                        if ($existingPoId && can('production', 'edit')): ?>
+                                            <a class="inq-btn-prod" title="Open Production Order"
+                                                href="<?= BASE_URL ?>pages/production_order_create.php?id=<?= (int) $existingPoId ?>">
+                                                <i class="bi bi-gear-wide-connected"></i>
+                                            </a>
+                                        <?php elseif (!$existingPoId && can('production', 'add')): ?>
+                                            <a class="inq-btn-prod" title="Create Production Order"
+                                                href="<?= BASE_URL ?>pages/production_order_create.php?inquiry_id=<?= $inqId ?>">
+                                                <i class="bi bi-hammer"></i>
                                             </a>
                                         <?php endif; ?>
-                                        <?php if ($canEdit): ?>
-                                            <button class="inq-btn-share" title="Share/Copy Details"
-                                                onclick="openShareInq(<?= $inq['id'] ?>)">
-                                                <i class="bi bi-share-fill"></i>
-                                            </button>
-                                            <button class="inq-btn-edit" title="Edit" onclick="openEdit(<?= $inq['id'] ?>)">
-                                                <i class="bi bi-pencil-fill"></i>
-                                            </button>
-                                        <?php endif; ?>
-                                        <?php if ($canDelete): ?>
-                                            <button class="inq-btn-del" title="Delete"
-                                                onclick="deleteInq(<?= $inq['id'] ?>, '<?= htmlspecialchars($displayInquiryNo) ?>')">
-                                                <i class="bi bi-trash-fill"></i>
-                                            </button>
-                                        <?php endif; ?>
-                                    </div>
-                                </td>
-                            <?php endif; ?>
+                                    <?php endif; ?>
+                                    <?php if ($canFollowups): ?>
+                                        <a class="inq-btn-fu" title="Follow-ups"
+                                            href="<?= BASE_URL ?>pages/followups.php?inquiry_id=<?= $inqId ?>">
+                                            <i class="bi bi-telephone-fill"></i>
+                                        </a>
+                                    <?php endif; ?>
+                                    <?php if ($canEdit): ?>
+                                        <button class="inq-btn-share" title="Share/Copy Details"
+                                            onclick="openShareInq(<?= $inqId ?>)">
+                                            <i class="bi bi-share-fill"></i>
+                                        </button>
+                                        <button class="inq-btn-edit" title="Edit" onclick="openEdit(<?= $inqId ?>)">
+                                            <i class="bi bi-pencil-fill"></i>
+                                        </button>
+                                    <?php endif; ?>
+                                    <?php if ($canDelete): ?>
+                                        <button class="inq-btn-del" title="Delete"
+                                            onclick="deleteInq(<?= $inqId ?>, '<?= htmlspecialchars($displayInquiryNo) ?>')">
+                                            <i class="bi bi-trash-fill"></i>
+                                        </button>
+                                    <?php endif; ?>
+                                </div>
+                            </td>
                         </tr>
                     <?php endforeach; ?>
                 </tbody>
@@ -2923,32 +2958,44 @@ require_once __DIR__ . '/../includes/header.php';
                             </div>
                         <?php endif; ?>
                     </div>
-                    <?php if ($canEdit || $canDelete || $canFollowups): ?>
-                        <div class="inq-card-actions">
-                            <?php if ($canEdit && empty($inq['customer_id']) && (strcasecmp($inq['lead_type'] ?? '', 'Other') === 0 || empty($inq['lead_type']))): ?>
-                                <button class="inq-btn-convert" title="Convert to Customer"
-                                    onclick="doConvertRedirect('customers', <?= (int) $inq['id'] ?>)">
-                                    <i class="bi bi-person-plus-fill"></i>
-                                </button>
+                    <div class="inq-card-actions">
+                        <?php if ($canEdit && empty($inq['customer_id']) && (strcasecmp($inq['lead_type'] ?? '', 'Other') === 0 || empty($inq['lead_type']))): ?>
+                            <button class="inq-btn-convert" title="Convert to Customer"
+                                onclick="doConvertRedirect('customers', <?= (int) $inq['id'] ?>)">
+                                <i class="bi bi-person-plus-fill"></i>
+                            </button>
+                        <?php endif; ?>
+                        <?php if (($inq['status'] ?? '') === 'Won'):
+                            $existingPoId = $productionOrderByInquiry[(int) $inq['id']] ?? null;
+                            if ($existingPoId && can('production', 'edit')): ?>
+                                <a class="inq-btn-prod" title="Open Production Order"
+                                    href="<?= BASE_URL ?>pages/production_order_create.php?id=<?= (int) $existingPoId ?>">
+                                    <i class="bi bi-gear-wide-connected"></i>
+                                </a>
+                            <?php elseif (!$existingPoId && can('production', 'add')): ?>
+                                <a class="inq-btn-prod" title="Create Production Order"
+                                    href="<?= BASE_URL ?>pages/production_order_create.php?inquiry_id=<?= (int) $inq['id'] ?>">
+                                    <i class="bi bi-hammer"></i>
+                                </a>
                             <?php endif; ?>
-                            <?php if ($canFollowups): ?>
-                                <a class="inq-btn-fu" title="Follow-ups"
-                                    href="<?= BASE_URL ?>pages/followups.php?inquiry_id=<?= (int) $inq['id'] ?>"><i
-                                        class="bi bi-telephone-fill"></i></a>
-                            <?php endif; ?>
-                            <?php if ($canEdit): ?>
-                                <button class="inq-btn-share" title="Share/Copy Details" onclick="openShareInq(<?= (int) $inq['id'] ?>)"><i
-                                        class="bi bi-share-fill"></i></button>
-                                <button class="inq-btn-edit" title="Edit" onclick="openEdit(<?= (int) $inq['id'] ?>)"><i
-                                        class="bi bi-pencil-fill"></i></button>
-                            <?php endif; ?>
-                            <?php if ($canDelete): ?>
-                                <button class="inq-btn-del" title="Delete"
-                                    onclick="deleteInq(<?= (int) $inq['id'] ?>, '<?= htmlspecialchars($displayInquiryNo) ?>')"><i
-                                        class="bi bi-trash-fill"></i></button>
-                            <?php endif; ?>
-                        </div>
-                    <?php endif; ?>
+                        <?php endif; ?>
+                        <?php if ($canFollowups): ?>
+                            <a class="inq-btn-fu" title="Follow-ups"
+                                href="<?= BASE_URL ?>pages/followups.php?inquiry_id=<?= (int) $inq['id'] ?>"><i
+                                    class="bi bi-telephone-fill"></i></a>
+                        <?php endif; ?>
+                        <?php if ($canEdit): ?>
+                            <button class="inq-btn-share" title="Share/Copy Details" onclick="openShareInq(<?= (int) $inq['id'] ?>)"><i
+                                    class="bi bi-share-fill"></i></button>
+                            <button class="inq-btn-edit" title="Edit" onclick="openEdit(<?= (int) $inq['id'] ?>)"><i
+                                    class="bi bi-pencil-fill"></i></button>
+                        <?php endif; ?>
+                        <?php if ($canDelete): ?>
+                            <button class="inq-btn-del" title="Delete"
+                                onclick="deleteInq(<?= (int) $inq['id'] ?>, '<?= htmlspecialchars($displayInquiryNo) ?>')"><i
+                                    class="bi bi-trash-fill"></i></button>
+                        <?php endif; ?>
+                    </div>
                 </div>
             <?php endforeach; ?>
         <?php else: ?>
@@ -3075,32 +3122,44 @@ require_once __DIR__ . '/../includes/header.php';
                                             </span>
                                         <?php endif; ?>
                                     </div>
-                                    <?php if ($canEdit || $canDelete || $canFollowups): ?>
-                                        <div class="inq-actions">
-                                            <?php if ($canEdit && empty($inq['customer_id']) && (strcasecmp($inq['lead_type'] ?? '', 'Other') === 0 || empty($inq['lead_type']))): ?>
-                                                <button class="inq-btn-convert" title="Convert to Customer"
-                                                    onclick="doConvertRedirect('customers', <?= (int) $inq['id'] ?>)">
-                                                    <i class="bi bi-person-plus-fill"></i>
-                                                </button>
+                                    <div class="inq-actions">
+                                        <?php if ($canEdit && empty($inq['customer_id']) && (strcasecmp($inq['lead_type'] ?? '', 'Other') === 0 || empty($inq['lead_type']))): ?>
+                                            <button class="inq-btn-convert" title="Convert to Customer"
+                                                onclick="doConvertRedirect('customers', <?= (int) $inq['id'] ?>)">
+                                                <i class="bi bi-person-plus-fill"></i>
+                                            </button>
+                                        <?php endif; ?>
+                                        <?php if (($inq['status'] ?? '') === 'Won'):
+                                            $existingPoId = $productionOrderByInquiry[(int) $inq['id']] ?? null;
+                                            if ($existingPoId && can('production', 'edit')): ?>
+                                                <a class="inq-btn-prod" title="Open Production Order"
+                                                    href="<?= BASE_URL ?>pages/production_order_create.php?id=<?= (int) $existingPoId ?>">
+                                                    <i class="bi bi-gear-wide-connected"></i>
+                                                </a>
+                                            <?php elseif (!$existingPoId && can('production', 'add')): ?>
+                                                <a class="inq-btn-prod" title="Create Production Order"
+                                                    href="<?= BASE_URL ?>pages/production_order_create.php?inquiry_id=<?= (int) $inq['id'] ?>">
+                                                    <i class="bi bi-hammer"></i>
+                                                </a>
                                             <?php endif; ?>
-                                            <?php if ($canFollowups): ?>
-                                                <a class="inq-btn-fu" title="Follow-ups"
-                                                    href="<?= BASE_URL ?>pages/followups.php?inquiry_id=<?= (int) $inq['id'] ?>"><i
-                                                        class="bi bi-telephone-fill"></i></a>
-                                            <?php endif; ?>
-                                            <?php if ($canEdit): ?>
-                                                <button class="inq-btn-share" title="Share/Copy Details"
-                                                    onclick="openShareInq(<?= (int) $inq['id'] ?>)"><i class="bi bi-share-fill"></i></button>
-                                                <button class="inq-btn-edit" title="Edit" onclick="openEdit(<?= (int) $inq['id'] ?>)"><i
-                                                        class="bi bi-pencil-fill"></i></button>
-                                            <?php endif; ?>
-                                            <?php if ($canDelete): ?>
-                                                <button class="inq-btn-del" title="Delete"
-                                                    onclick="deleteInq(<?= (int) $inq['id'] ?>, '<?= htmlspecialchars($displayInquiryNo) ?>')"><i
-                                                        class="bi bi-trash-fill"></i></button>
-                                            <?php endif; ?>
-                                        </div>
-                                    <?php endif; ?>
+                                        <?php endif; ?>
+                                        <?php if ($canFollowups): ?>
+                                            <a class="inq-btn-fu" title="Follow-ups"
+                                                href="<?= BASE_URL ?>pages/followups.php?inquiry_id=<?= (int) $inq['id'] ?>"><i
+                                                    class="bi bi-telephone-fill"></i></a>
+                                        <?php endif; ?>
+                                        <?php if ($canEdit): ?>
+                                            <button class="inq-btn-share" title="Share/Copy Details"
+                                                onclick="openShareInq(<?= (int) $inq['id'] ?>)"><i class="bi bi-share-fill"></i></button>
+                                            <button class="inq-btn-edit" title="Edit" onclick="openEdit(<?= (int) $inq['id'] ?>)"><i
+                                                    class="bi bi-pencil-fill"></i></button>
+                                        <?php endif; ?>
+                                        <?php if ($canDelete): ?>
+                                            <button class="inq-btn-del" title="Delete"
+                                                onclick="deleteInq(<?= (int) $inq['id'] ?>, '<?= htmlspecialchars($displayInquiryNo) ?>')"><i
+                                                    class="bi bi-trash-fill"></i></button>
+                                        <?php endif; ?>
+                                    </div>
                                 </div>
                             </div>
                         <?php endforeach; ?>

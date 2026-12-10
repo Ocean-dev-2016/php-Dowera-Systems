@@ -44,7 +44,7 @@ $current_page = basename($_SERVER['PHP_SELF']);
             </a>
         <?php endif; ?>
 
-        <?php if (can('dealers', 'view') || can('architects', 'view') || can('customers', 'view') || can('sources', 'view') || can('site_types', 'view')): ?>
+        <?php if (can('dealers', 'view') || can('architects', 'view') || can('customers', 'view') || can('sources', 'view') || can('site_types', 'view') || can('coating_shades', 'view')): ?>
             <div class="text-uppercase text-muted fs-7 fw-bold px-4 mt-3 mb-2"><span>Masters</span></div>
         <?php endif; ?>
 
@@ -78,6 +78,18 @@ $current_page = basename($_SERVER['PHP_SELF']);
                 <i class="bi bi-grid-3x3-gap-fill"></i> <span>Site Types</span>
             </a>
         <?php endif; ?>
+
+        <?php if (can('coating_shades', 'view')): ?>
+            <a href="coating_shades.php" class="nav-link <?php echo $current_page == 'coating_shades.php' ? 'active' : ''; ?>">
+                <i class="bi bi-palette2"></i> <span>Coating Shades</span>
+            </a>
+        <?php endif; ?>
+
+        <div class="text-uppercase text-muted fs-7 fw-bold px-4 mt-3 mb-2"><span>Production</span></div>
+        <a href="production.php"
+            class="nav-link <?php echo in_array($current_page, ['production.php', 'production_order_create.php'], true) ? 'active' : ''; ?>">
+            <i class="bi bi-hammer"></i> <span>Production Orders</span>
+        </a>
 
         <div class="text-uppercase text-muted fs-7 fw-bold px-4 mt-3 mb-2"><span>HR &amp; Attendance</span></div>
         <a href="attendance.php" class="nav-link <?php echo $current_page == 'attendance.php' ? 'active' : ''; ?>">

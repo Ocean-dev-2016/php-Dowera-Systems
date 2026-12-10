@@ -288,6 +288,9 @@ function ensureNotificationsSchema(PDO $pdo): void {
     try { $pdo->query("SELECT created_by FROM notifications LIMIT 1"); }
     catch (Throwable $e) { try { $pdo->exec("ALTER TABLE notifications ADD COLUMN created_by INT(11) NULL AFTER is_read"); } catch (Throwable $e2) {} }
     try { $pdo->exec("ALTER TABLE notifications ADD INDEX idx_notifications_user_read (user_id, is_read)"); } catch (Throwable $e) {}
+    try {
+        $pdo->exec("ALTER TABLE notifications MODIFY COLUMN reference_type enum('inquiry','followup','visit','attendance','production') DEFAULT NULL");
+    } catch (Throwable $e) {}
 
     $ready = true;
 }
@@ -371,7 +374,7 @@ function pushNotification(
     $allowedTypes = ['Followup Reminder', 'Inquiry Assigned', 'Visit Reminder', 'System', 'Other'];
     if (!in_array($type, $allowedTypes, true)) $type = 'Other';
 
-    $allowedRefs = ['inquiry', 'followup', 'visit', 'attendance'];
+    $allowedRefs = ['inquiry', 'followup', 'visit', 'attendance', 'production'];
     if ($referenceType !== null && !in_array($referenceType, $allowedRefs, true)) {
         $referenceType = null;
     }
@@ -418,6 +421,217 @@ function pushNotification(
     }
 
     return $inserted;
+}
+
+/**
+ * Hammer reminder via bell notifications: staff pending unlocked stages until entry done.
+ * Creates at most one new unread reminder every ~2 minutes while still pending.
+ */
+function ensurePendingProductionEntryNotifications(PDO $pdo, int $userId): int {
+    if ($userId <= 0) {
+        return 0;
+    }
+    ensureNotificationsSchema($pdo);
+    ensureProductionOrdersSchema($pdo);
+    ensureProductionPlanningExtraCols($pdo);
+
+    [$isAdminView, $mappedTypes] = getUserPlanningAccess($pdo, $userId);
+    if ($isAdminView || !$mappedTypes) {
+        return 0;
+    }
+
+    $myTypes = [];
+    foreach ($mappedTypes as $t) {
+        if (canUpdatePlanningType($pdo, $t, $userId)) {
+            $myTypes[] = $t;
+        }
+    }
+    $myTypes = array_values(array_unique($myTypes));
+    if (!$myTypes) {
+        return 0;
+    }
+
+    $labels = [
+        'raw_material' => 'Raw Material Planning',
+        'hardware' => 'Hardware Planning',
+        'measurement_inform' => 'Informing to take Measurements',
+        'final_measurement' => 'Final Measurement Status & Date',
+        'final_production_approval' => 'Final Production Approval',
+        'final_production_size' => 'Final Production Size',
+        'production_report_print' => 'Production Report Print',
+        'production_report_cross_check' => 'Production Report Cross check',
+        'production_planning_report' => 'Production Planning as per Report',
+        'plited_integrated_order' => 'Plited & Integrated Order Status',
+        'material_coating' => 'Material Coating',
+        'hardware_status' => 'Hardware Status',
+        'glass_order_intimation' => 'Glass Order Intimation status',
+        'glass_type_plant_site' => 'Glass Type With qty',
+        'glass_exp_delivery' => 'Glass exp.delivery dt. Plant/site',
+        'glass_order' => 'Glass Order Status',
+        'glass_received' => 'Glass received Status',
+        'fabrication' => 'Fabrication',
+        'expected_completion' => 'Expected Completion Date',
+        'quality_check' => 'Quality Check',
+        'packing' => 'Packing',
+        'dispatch' => 'Dispatch Status & Date',
+        'material_lifting' => 'Material Lifting',
+        'glass_lifting' => 'Glass Lifting',
+        'installation' => 'Installation Status',
+    ];
+
+    $orders = $pdo->query("SELECT id, project_no FROM production_orders ORDER BY id DESC LIMIT 200")->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    $clearStmt = $pdo->prepare("
+        UPDATE notifications
+        SET is_read = 1
+        WHERE user_id = ? AND is_read = 0 AND title = 'Pending Entry Reminder'
+    ");
+
+    if (!$orders) {
+        $clearStmt->execute([$userId]);
+        return 0;
+    }
+
+    $oidList = array_map(static fn($o) => (int) $o['id'], $orders);
+    $ph = implode(',', array_fill(0, count($oidList), '?'));
+    $needTypes = array_values(array_unique(array_merge($myTypes, [
+        'final_production_approval',
+        'final_production_size',
+        'production_report_print',
+        'dispatch',
+    ])));
+    $typePh = implode(',', array_fill(0, count($needTypes), '?'));
+    $pSt = $pdo->prepare("
+        SELECT production_order_id, planning_type, status_id, measured_qty, status_date, plant_qty, site_qty
+        FROM production_order_planning
+        WHERE production_order_id IN ($ph) AND planning_type IN ($typePh)
+    ");
+    $pSt->execute(array_merge($oidList, $needTypes));
+    $planBy = [];
+    foreach ($pSt->fetchAll(PDO::FETCH_ASSOC) as $pr) {
+        $planBy[(int) $pr['production_order_id']][(string) $pr['planning_type']] = $pr;
+    }
+
+    $isStageSet = static function (string $type, ?array $row): bool {
+        if (!$row) {
+            return false;
+        }
+        if ($type === 'glass_type_plant_site') {
+            return ($row['plant_qty'] !== null && $row['plant_qty'] !== '')
+                || ($row['site_qty'] !== null && $row['site_qty'] !== '');
+        }
+        if ($type === 'installation' || $type === 'glass_received') {
+            return !empty($row['status_id'])
+                && $row['measured_qty'] !== null && $row['measured_qty'] !== '';
+        }
+        if ($type === 'glass_exp_delivery') {
+            return !empty($row['status_date'])
+                && (
+                    ($row['plant_qty'] !== null && $row['plant_qty'] !== '')
+                    || ($row['site_qty'] !== null && $row['site_qty'] !== '')
+                );
+        }
+        if ($type === 'expected_completion') {
+            return !empty($row['status_date']);
+        }
+        if ($type === 'dispatch') {
+            return !empty($row['status_id']) && !empty($row['status_date']);
+        }
+        return !empty($row['status_id']);
+    };
+
+    $lines = [];
+    foreach ($orders as $o) {
+        $oid = (int) $o['id'];
+        $projectNo = (string) ($o['project_no'] ?? ('#' . $oid));
+        $plans = $planBy[$oid] ?? [];
+        $fpaOk = $isStageSet('final_production_approval', $plans['final_production_approval'] ?? null);
+        $dollyOk = $isStageSet('final_production_size', $plans['final_production_size'] ?? null);
+        $dishaOk = $isStageSet('production_report_print', $plans['production_report_print'] ?? null);
+        $dispatchOk = $isStageSet('dispatch', $plans['dispatch'] ?? null);
+
+        foreach ($myTypes as $type) {
+            if ($type === 'glass_ordered_qty') {
+                continue; // removed — use glass_type_plant_site
+            }
+            $locked = false;
+            if (in_array($type, ['final_production_size', 'production_report_print'], true)) {
+                $locked = !$fpaOk;
+            } elseif ($type === 'production_report_cross_check') {
+                $locked = !($dollyOk && $dishaOk);
+            } elseif (in_array($type, ['material_lifting', 'glass_lifting', 'installation'], true)) {
+                $locked = !$dispatchOk;
+            }
+            if ($locked) {
+                continue;
+            }
+            if ($isStageSet($type, $plans[$type] ?? null)) {
+                continue;
+            }
+            $lines[] = $projectNo . ' — ' . ($labels[$type] ?? $type);
+        }
+    }
+
+    if (!$lines) {
+        $clearStmt->execute([$userId]);
+        return 0;
+    }
+
+    // Do not flood: if unread reminder exists in last 2 minutes, keep it
+    $recent = $pdo->prepare("
+        SELECT id FROM notifications
+        WHERE user_id = ? AND title = 'Pending Entry Reminder' AND is_read = 0
+          AND created_at >= (NOW() - INTERVAL 2 MINUTE)
+        ORDER BY id DESC LIMIT 1
+    ");
+    $recent->execute([$userId]);
+    if ($recent->fetchColumn()) {
+        return 0;
+    }
+
+    // Mark older unread reminders read, then create a fresh hammer notification
+    $clearStmt->execute([$userId]);
+    $msg = "Your production entries are still pending. Please update them.\n" . implode("\n", array_slice($lines, 0, 10));
+    if (count($lines) > 10) {
+        $msg .= "\n+ " . (count($lines) - 10) . ' more';
+    }
+    $ok = pushNotification(
+        $pdo,
+        $userId,
+        'Pending Entry Reminder',
+        $msg,
+        'System',
+        'production',
+        null,
+        defined('BASE_URL') ? (BASE_URL . 'pages/production.php') : '/pages/production.php',
+        null
+    );
+    return $ok ? 1 : 0;
+}
+
+/** Notify all active users (optionally skip actor). Returns count inserted. */
+function pushNotificationToActiveUsers(
+    PDO $pdo,
+    string $title,
+    string $message,
+    string $type = 'System',
+    ?string $referenceType = null,
+    ?int $referenceId = null,
+    ?string $linkUrl = null,
+    ?int $createdBy = null,
+    ?int $excludeUserId = null
+): int {
+    ensureNotificationsSchema($pdo);
+    $ids = $pdo->query("SELECT id FROM users WHERE is_active = 1")->fetchAll(PDO::FETCH_COLUMN) ?: [];
+    $n = 0;
+    foreach ($ids as $uid) {
+        $uid = (int) $uid;
+        if ($uid <= 0) continue;
+        if ($excludeUserId && $uid === (int) $excludeUserId) continue;
+        if (pushNotification($pdo, $uid, $title, $message, $type, $referenceType, $referenceId, $linkUrl, $createdBy)) {
+            $n++;
+        }
+    }
+    return $n;
 }
 
 // Generate follow-up reminders due by date/time for one user (idempotent).
@@ -507,5 +721,883 @@ function generateDueFollowupNotificationsForUser(PDO $pdo, int $userId): int {
     }
 
     return $created;
+}
+
+/**
+ * Seed production module permissions and grant to Super Admin role.
+ */
+function ensureProductionPermissions(PDO $pdo): void {
+    static $ready = false;
+    if ($ready || !empty($_SESSION['_prod_perm_seeded'])) {
+        $ready = true;
+        return;
+    }
+    try {
+        $permSeed = [
+            ['production', 'view', 'View Production Orders'],
+            ['production', 'add', 'Create Production Orders'],
+            ['production', 'edit', 'Edit Production Orders'],
+            ['production', 'delete', 'Delete Production Orders'],
+            ['production', 'update_planning', 'Update Production Planning Status'],
+        ];
+        $ins = $pdo->prepare("INSERT IGNORE INTO permissions (module, permission_key, label) VALUES (?,?,?)");
+        foreach ($permSeed as $p) {
+            $ins->execute($p);
+        }
+
+        $permIds = $pdo->query("SELECT id FROM permissions WHERE module = 'production'")->fetchAll(PDO::FETCH_COLUMN);
+        $roleIds = $pdo->query("SELECT id FROM roles WHERE role_slug = 'super_admin'")->fetchAll(PDO::FETCH_COLUMN);
+        if ($permIds && $roleIds) {
+            $link = $pdo->prepare("INSERT IGNORE INTO role_permissions (role_id, permission_id) VALUES (?, ?)");
+            foreach ($roleIds as $rid) {
+                foreach ($permIds as $pid) {
+                    $link->execute([(int) $rid, (int) $pid]);
+                }
+            }
+        }
+        $_SESSION['_prod_perm_seeded'] = 1;
+        $ready = true;
+    } catch (Throwable $e) {
+    }
+}
+
+/**
+ * Planning status current values + history + assignees schema.
+ */
+function ensureProductionPlanningSchema(PDO $pdo): void {
+    static $ready = false;
+    if ($ready || !empty($_SESSION['_prod_plan_schema'])) {
+        $ready = true;
+        ensureProductionPlanningExtraCols($pdo);
+        return;
+    }
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS `production_order_planning` (
+            `id` int(11) NOT NULL AUTO_INCREMENT,
+            `production_order_id` int(11) NOT NULL,
+            `planning_type` varchar(50) NOT NULL,
+            `status_id` int(11) DEFAULT NULL,
+            `updated_by` int(11) DEFAULT NULL,
+            `updated_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            PRIMARY KEY (`id`),
+            UNIQUE KEY `uniq_order_type` (`production_order_id`,`planning_type`),
+            KEY `idx_pop_status` (`status_id`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    ");
+
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS `production_planning_history` (
+            `id` int(11) NOT NULL AUTO_INCREMENT,
+            `production_order_id` int(11) NOT NULL,
+            `planning_type` varchar(50) NOT NULL,
+            `old_status_id` int(11) DEFAULT NULL,
+            `new_status_id` int(11) DEFAULT NULL,
+            `old_status_name` varchar(120) DEFAULT NULL,
+            `new_status_name` varchar(120) DEFAULT NULL,
+            `changed_by` int(11) DEFAULT NULL,
+            `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (`id`),
+            KEY `idx_pph_order_type` (`production_order_id`,`planning_type`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    ");
+
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS `planning_type_roles` (
+            `id` int(11) NOT NULL AUTO_INCREMENT,
+            `planning_type` varchar(50) NOT NULL,
+            `role_id` int(11) NOT NULL,
+            `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (`id`),
+            UNIQUE KEY `uniq_type_role` (`planning_type`,`role_id`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    ");
+
+    // Drop legacy remark column if it exists (once)
+    try {
+        $pdo->query("SELECT remark FROM production_planning_history LIMIT 1");
+        $pdo->exec("ALTER TABLE production_planning_history DROP COLUMN remark");
+    } catch (Throwable $e) {
+    }
+    $_SESSION['_prod_plan_schema'] = 1;
+    $ready = true;
+    ensureProductionPlanningExtraCols($pdo);
+}
+
+/** Extra planning fields: measured qty, dates, plant/site glass qty, vendor, estimation, remark. */
+function ensureProductionPlanningExtraCols(PDO $pdo): void {
+    static $ready = false;
+    if ($ready || !empty($_SESSION['_prod_plan_extra_cols_v6'])) {
+        $ready = true;
+        return;
+    }
+    $cols = [
+        'measured_qty' => "ALTER TABLE production_order_planning ADD COLUMN measured_qty INT(11) DEFAULT NULL AFTER status_id",
+        'status_date' => "ALTER TABLE production_order_planning ADD COLUMN status_date DATE DEFAULT NULL AFTER measured_qty",
+        'complete_date' => "ALTER TABLE production_order_planning ADD COLUMN complete_date DATE DEFAULT NULL AFTER status_date",
+        'plant_qty' => "ALTER TABLE production_order_planning ADD COLUMN plant_qty INT(11) DEFAULT NULL AFTER complete_date",
+        'site_qty' => "ALTER TABLE production_order_planning ADD COLUMN site_qty INT(11) DEFAULT NULL AFTER plant_qty",
+        'vendor_id' => "ALTER TABLE production_order_planning ADD COLUMN vendor_id INT(11) DEFAULT NULL AFTER site_qty",
+        'estimation_no' => "ALTER TABLE production_order_planning ADD COLUMN estimation_no VARCHAR(120) DEFAULT NULL AFTER vendor_id",
+        'remark' => "ALTER TABLE production_order_planning ADD COLUMN remark TEXT DEFAULT NULL AFTER estimation_no",
+    ];
+    foreach ($cols as $col => $ddl) {
+        try {
+            $pdo->query("SELECT `$col` FROM production_order_planning LIMIT 1");
+        } catch (Throwable $e) {
+            try {
+                $pdo->exec($ddl);
+            } catch (Throwable $e2) {
+            }
+        }
+    }
+    unset(
+        $_SESSION['_prod_plan_extra_cols_v2'],
+        $_SESSION['_prod_plan_extra_cols_v3'],
+        $_SESSION['_prod_plan_extra_cols_v4'],
+        $_SESSION['_prod_plan_extra_cols_v5']
+    );
+    $_SESSION['_prod_plan_extra_cols_v6'] = 1;
+    $ready = true;
+}
+
+/**
+ * Batch-load lookup maps for planning rows (no JOINs).
+ * @return array{status: array<int,string>, user: array<int,array{name:string,username:string}>, vendor: array<int,string>, window: array<int,int>}
+ */
+function productionPlanningLookupMaps(PDO $pdo, array $planRows): array {
+    $statusIds = [];
+    $userIds = [];
+    $vendorIds = [];
+    $orderIds = [];
+    foreach ($planRows as $r) {
+        $sid = (int) ($r['status_id'] ?? 0);
+        if ($sid > 0) $statusIds[$sid] = $sid;
+        $uid = (int) ($r['updated_by'] ?? 0);
+        if ($uid > 0) $userIds[$uid] = $uid;
+        $vid = (int) ($r['vendor_id'] ?? 0);
+        if ($vid > 0) $vendorIds[$vid] = $vid;
+        $oid = (int) ($r['production_order_id'] ?? 0);
+        if ($oid > 0) $orderIds[$oid] = $oid;
+    }
+    $maps = ['status' => [], 'user' => [], 'vendor' => [], 'window' => []];
+    if ($statusIds) {
+        $ph = implode(',', array_fill(0, count($statusIds), '?'));
+        $st = $pdo->prepare("SELECT id, status_name FROM planning_status_masters WHERE id IN ($ph)");
+        $st->execute(array_values($statusIds));
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $maps['status'][(int) $row['id']] = (string) ($row['status_name'] ?? '');
+        }
+    }
+    if ($userIds) {
+        $ph = implode(',', array_fill(0, count($userIds), '?'));
+        $st = $pdo->prepare("SELECT id, name, username FROM users WHERE id IN ($ph)");
+        $st->execute(array_values($userIds));
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $maps['user'][(int) $row['id']] = [
+                'name' => (string) ($row['name'] ?? ''),
+                'username' => (string) ($row['username'] ?? ''),
+            ];
+        }
+    }
+    if ($vendorIds) {
+        try {
+            ensureGlassVendorsSchema($pdo);
+            $ph = implode(',', array_fill(0, count($vendorIds), '?'));
+            $st = $pdo->prepare("SELECT id, vendor_name FROM glass_vendors WHERE id IN ($ph)");
+            $st->execute(array_values($vendorIds));
+            foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $row) {
+                $maps['vendor'][(int) $row['id']] = (string) ($row['vendor_name'] ?? '');
+            }
+        } catch (Throwable $e) {
+        }
+    }
+    if ($orderIds) {
+        $ph = implode(',', array_fill(0, count($orderIds), '?'));
+        $st = $pdo->prepare("SELECT id, total_window_qty FROM production_orders WHERE id IN ($ph)");
+        $st->execute(array_values($orderIds));
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $maps['window'][(int) $row['id']] = (int) ($row['total_window_qty'] ?? 0);
+        }
+    }
+    return $maps;
+}
+
+/** Glass vendor master used by Jyoti Glass Order stage. */
+function ensureGlassVendorsSchema(PDO $pdo): void {
+    static $ready = false;
+    if ($ready || !empty($_SESSION['_glass_vendors_schema'])) {
+        $ready = true;
+        return;
+    }
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS `glass_vendors` (
+            `id` int(11) NOT NULL AUTO_INCREMENT,
+            `vendor_name` varchar(150) NOT NULL,
+            `is_active` tinyint(1) DEFAULT 1,
+            `created_by` int(11) DEFAULT NULL,
+            `created_at` timestamp DEFAULT CURRENT_TIMESTAMP,
+            `updated_at` timestamp DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            PRIMARY KEY (`id`),
+            UNIQUE KEY `vendor_name` (`vendor_name`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    ");
+    $_SESSION['_glass_vendors_schema'] = 1;
+    $ready = true;
+}
+
+/**
+ * Can this user update a planning type status? (role-based)
+ * Super admin / production.edit always yes.
+ * Otherwise needs update_planning permission AND user's role mapped to that planning type.
+ */
+function canUpdatePlanningType(PDO $pdo, string $planningType, ?int $userId = null): bool {
+    static $cache = [];
+    static $roleMaps = [];
+    $userId = $userId ?? (int) ($_SESSION['user_id'] ?? 0);
+    if ($userId <= 0 || $planningType === '') {
+        return false;
+    }
+    $cacheKey = $userId . ':' . $planningType;
+    if (array_key_exists($cacheKey, $cache)) {
+        return $cache[$cacheKey];
+    }
+    $roleSlug = $_SESSION['role_slug'] ?? ($_SESSION['role'] ?? null);
+    if ($roleSlug === 'super_admin') {
+        return $cache[$cacheKey] = true;
+    }
+
+    $roleId = (int) ($_SESSION['role_id'] ?? 0);
+    if ($roleId <= 0) {
+        $stRole = $pdo->prepare("SELECT role_id FROM users WHERE id = ? LIMIT 1");
+        $stRole->execute([$userId]);
+        $roleId = (int) ($stRole->fetchColumn() ?: 0);
+    }
+    if ($roleId <= 0) {
+        return $cache[$cacheKey] = false;
+    }
+
+    // Dynamic: whatever planning types are mapped to this role
+    if (!isset($roleMaps[$roleId])) {
+        try {
+            $stMap = $pdo->prepare("SELECT planning_type FROM planning_type_roles WHERE role_id = ?");
+            $stMap->execute([$roleId]);
+            $roleMaps[$roleId] = $stMap->fetchAll(PDO::FETCH_COLUMN) ?: [];
+        } catch (Throwable $e) {
+            $roleMaps[$roleId] = [];
+        }
+    }
+    $mapped = $roleMaps[$roleId];
+    if ($mapped) {
+        return $cache[$cacheKey] = in_array($planningType, $mapped, true);
+    }
+
+    // No planning-type mapping on role → treat as production admin if they can add/edit
+    if (can('production', 'add') || can('production', 'edit')) {
+        return $cache[$cacheKey] = true;
+    }
+    return $cache[$cacheKey] = false;
+}
+
+/** Grant production CRUD + update_planning on a planning staff role (role change stays dynamic). */
+function grantProductionStaffPerms(PDO $pdo, int $roleId): void {
+    if ($roleId <= 0) {
+        return;
+    }
+    $link = $pdo->prepare("INSERT IGNORE INTO role_permissions (role_id, permission_id) VALUES (?, ?)");
+    foreach ([
+        ['dashboard', 'view', 'View Dashboard'],
+        ['production', 'view', 'View Production Orders'],
+        ['production', 'add', 'Add Production Orders'],
+        ['production', 'edit', 'Edit Production Orders'],
+        ['production', 'delete', 'Delete Production Orders'],
+        ['production', 'update_planning', 'Update Production Planning Status'],
+    ] as [$module, $key, $label]) {
+        $pdo->prepare("INSERT IGNORE INTO permissions (module, permission_key, label) VALUES (?, ?, ?)")
+            ->execute([$module, $key, $label]);
+        $get = $pdo->prepare("SELECT id FROM permissions WHERE module=? AND permission_key=? LIMIT 1");
+        $get->execute([$module, $key]);
+        $permId = (int) ($get->fetchColumn() ?: 0);
+        if ($permId > 0) {
+            $link->execute([$roleId, $permId]);
+        }
+    }
+}
+
+/**
+ * Create/find a planning role and grant dashboard + production view/update_planning.
+ */
+function ensurePlanningRole(PDO $pdo, string $slug, string $name, string $description, ?string $legacySlug = null): int {
+    // Migrate old slug → new slug if needed
+    if ($legacySlug) {
+        $legacy = $pdo->prepare("SELECT id FROM roles WHERE role_slug = ? LIMIT 1");
+        $legacy->execute([$legacySlug]);
+        $legacyId = (int) ($legacy->fetchColumn() ?: 0);
+        if ($legacyId > 0) {
+            $existsNew = $pdo->prepare("SELECT id FROM roles WHERE role_slug = ? LIMIT 1");
+            $existsNew->execute([$slug]);
+            $newId = (int) ($existsNew->fetchColumn() ?: 0);
+            if ($newId <= 0) {
+                $pdo->prepare("UPDATE roles SET role_slug = ?, role_name = ?, description = ? WHERE id = ?")
+                    ->execute([$slug, $name, $description, $legacyId]);
+            } elseif ($newId !== $legacyId) {
+                // New slug already exists: move users off legacy, drop legacy role
+                $pdo->prepare("UPDATE users SET role_id = ? WHERE role_id = ?")->execute([$newId, $legacyId]);
+                $pdo->prepare("UPDATE IGNORE planning_type_roles SET role_id = ? WHERE role_id = ?")->execute([$newId, $legacyId]);
+                $pdo->prepare("DELETE FROM planning_type_roles WHERE role_id = ?")->execute([$legacyId]);
+                $pdo->prepare("DELETE FROM role_permissions WHERE role_id = ?")->execute([$legacyId]);
+                $pdo->prepare("DELETE FROM roles WHERE id = ?")->execute([$legacyId]);
+            }
+        }
+    }
+
+    $role = $pdo->prepare("SELECT id FROM roles WHERE role_slug = ? LIMIT 1");
+    $role->execute([$slug]);
+    $roleId = (int) ($role->fetchColumn() ?: 0);
+    if ($roleId <= 0) {
+        $pdo->prepare("INSERT INTO roles (role_name, role_slug, description, is_active) VALUES (?, ?, ?, 1)")
+            ->execute([$name, $slug, $description]);
+        $roleId = (int) $pdo->lastInsertId();
+    }
+
+    // Grant perms only when role was newly created or mapping missing
+    $needGrant = true;
+    try {
+        $chk = $pdo->prepare("
+            SELECT 1 FROM role_permissions rp
+            INNER JOIN permissions p ON p.id = rp.permission_id
+            WHERE rp.role_id = ? AND p.module = 'production' AND p.permission_key = 'update_planning'
+            LIMIT 1
+        ");
+        $chk->execute([$roleId]);
+        $needGrant = !(bool) $chk->fetchColumn();
+    } catch (Throwable $e) {
+        $needGrant = true;
+    }
+    if ($needGrant) {
+        $link = $pdo->prepare("INSERT IGNORE INTO role_permissions (role_id, permission_id) VALUES (?, ?)");
+        $grantPerms = [
+            ['dashboard', 'view', 'View Dashboard'],
+            ['production', 'view', 'View Production Orders'],
+            ['production', 'update_planning', 'Update Production Planning Status'],
+        ];
+        foreach ($grantPerms as [$module, $key, $label]) {
+            $pdo->prepare("INSERT IGNORE INTO permissions (module, permission_key, label) VALUES (?, ?, ?)")
+                ->execute([$module, $key, $label]);
+            $get = $pdo->prepare("SELECT id FROM permissions WHERE module=? AND permission_key=? LIMIT 1");
+            $get->execute([$module, $key]);
+            $permId = (int) ($get->fetchColumn() ?: 0);
+            if ($permId > 0) {
+                $link->execute([$roleId, $permId]);
+            }
+        }
+    }
+    return $roleId;
+}
+
+/**
+ * Role-wise planning setup (fully dynamic via planning_type_roles).
+ * Change a user's role → their stage access changes automatically.
+ */
+function ensureRawMaterialPlanners(PDO $pdo): void {
+    static $ready = false;
+    if ($ready || !empty($_SESSION['_planning_seeded_v26'])) {
+        $ready = true;
+        return;
+    }
+    try {
+        ensureProductionPermissions($pdo);
+        ensureProductionPlanningSchema($pdo);
+        ensureProductionPlanningExtraCols($pdo);
+        ensureGlassVendorsSchema($pdo);
+
+        // Installation Status: shared entry — Gautam + Jay + Marshal (admin-side)
+        $installShareRoles = $pdo->query("
+            SELECT id FROM roles
+            WHERE role_slug IN (
+                'final_measurement_planning',
+                'production_planning_report_planning',
+                'measurement_inform_planning'
+            )
+        ")->fetchAll(PDO::FETCH_COLUMN) ?: [];
+        if ($installShareRoles) {
+            $mapInstall = $pdo->prepare("INSERT IGNORE INTO planning_type_roles (planning_type, role_id) VALUES ('installation', ?)");
+            foreach ($installShareRoles as $rid) {
+                $mapInstall->execute([(int) $rid]);
+            }
+        }
+
+        // Fast path: lifting + installation shared across 3 roles
+        $hasMatLift = (int) $pdo->query("SELECT COUNT(*) FROM planning_type_roles WHERE planning_type = 'material_lifting'")->fetchColumn();
+        $hasGlassLift = (int) $pdo->query("SELECT COUNT(*) FROM planning_type_roles WHERE planning_type = 'glass_lifting'")->fetchColumn();
+        $hasInstallShared = (int) $pdo->query("SELECT COUNT(DISTINCT role_id) FROM planning_type_roles WHERE planning_type = 'installation'")->fetchColumn();
+        if ($hasMatLift > 0 && $hasGlassLift > 0 && $hasInstallShared >= 3) {
+            $_SESSION['_planning_seeded_v26'] = 1;
+            $ready = true;
+            return;
+        }
+
+        $pdo->exec("
+            CREATE TABLE IF NOT EXISTS `planning_master_types` (
+                `id` int(11) NOT NULL AUTO_INCREMENT,
+                `type_key` varchar(50) NOT NULL,
+                `type_name` varchar(150) NOT NULL,
+                `display_order` int(11) NOT NULL DEFAULT 1,
+                `is_active` tinyint(1) DEFAULT 1,
+                `created_by` int(11) DEFAULT NULL,
+                `created_at` timestamp DEFAULT CURRENT_TIMESTAMP,
+                `updated_at` timestamp DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                PRIMARY KEY (`id`),
+                UNIQUE KEY `type_key` (`type_key`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+        ");
+        $pdo->exec("
+            CREATE TABLE IF NOT EXISTS `planning_status_masters` (
+                `id` int(11) NOT NULL AUTO_INCREMENT,
+                `type` varchar(50) NOT NULL,
+                `status_name` varchar(120) NOT NULL,
+                `display_order` int(11) NOT NULL DEFAULT 1,
+                `is_active` tinyint(1) DEFAULT 1,
+                `created_by` int(11) DEFAULT NULL,
+                `created_at` timestamp DEFAULT CURRENT_TIMESTAMP,
+                `updated_at` timestamp DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                PRIMARY KEY (`id`),
+                UNIQUE KEY `type_status` (`type`,`status_name`),
+                KEY `idx_psm_type` (`type`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+        ");
+
+        $typeIns = $pdo->prepare("INSERT IGNORE INTO planning_master_types (type_key, type_name, display_order, is_active) VALUES (?, ?, ?, 1)");
+        $typeIns->execute(['raw_material', 'Raw Material Planning', 1]);
+        $typeIns->execute(['hardware', 'Hardware Planning', 2]);
+        $typeIns->execute(['measurement_inform', 'Informing to take Measurements', 3]);
+        $typeIns->execute(['final_measurement', 'Final Measurement Status & Date', 4]);
+        $typeIns->execute(['final_production_approval', 'Final Production Approval', 5]);
+        $typeIns->execute(['final_production_size', 'Final Production Size', 6]);
+        $typeIns->execute(['production_report_print', 'Production Report Print', 7]);
+        $typeIns->execute(['production_report_cross_check', 'Production Report Cross check', 8]);
+        $typeIns->execute(['production_planning_report', 'Production Planning as per Report', 9]);
+        $typeIns->execute(['plited_integrated_order', 'Plited & Integrated Order Status', 10]);
+        $typeIns->execute(['material_coating', 'Material Coating', 11]);
+        $typeIns->execute(['hardware_status', 'Hardware Status', 12]);
+        $typeIns->execute(['glass_order_intimation', 'Glass Order Intimation status', 13]);
+        $typeIns->execute(['glass_type_plant_site', 'Glass Type With qty', 14]);
+        $typeIns->execute(['glass_exp_delivery', 'Glass exp.delivery dt. Plant/site', 16]);
+        // Remove legacy separate Glass Ordered QTY type (merged into glass_type_plant_site)
+        try {
+            $pdo->exec("DELETE FROM production_planning_history WHERE planning_type = 'glass_ordered_qty'");
+            $pdo->exec("DELETE FROM production_order_planning WHERE planning_type = 'glass_ordered_qty'");
+            $pdo->exec("DELETE FROM planning_type_roles WHERE planning_type = 'glass_ordered_qty'");
+            $pdo->exec("DELETE FROM planning_status_masters WHERE type = 'glass_ordered_qty'");
+            $pdo->exec("DELETE FROM planning_master_types WHERE type_key = 'glass_ordered_qty'");
+        } catch (Throwable $eRm) {
+        }
+        $typeIns->execute(['glass_order', 'Glass Order Status', 17]);
+        $typeIns->execute(['glass_received', 'Glass received Status', 18]);
+        $typeIns->execute(['fabrication', 'Fabrication', 19]);
+        $typeIns->execute(['expected_completion', 'Expected Completion Date', 20]);
+        $typeIns->execute(['quality_check', 'Quality Check', 21]);
+        $typeIns->execute(['packing', 'Packing', 22]);
+        $typeIns->execute(['dispatch', 'Dispatch Status & Date', 23]);
+        $typeIns->execute(['material_lifting', 'Material Lifting', 24]);
+        $typeIns->execute(['glass_lifting', 'Glass Lifting', 25]);
+        $typeIns->execute(['installation', 'Installation Status', 26]);
+
+        $statusIns = $pdo->prepare("INSERT IGNORE INTO planning_status_masters (type, status_name, display_order, is_active) VALUES (?, ?, ?, 1)");
+        foreach (['raw_material', 'hardware'] as $ptype) {
+            $order = 1;
+            foreach (['IN STOCK', 'NEED TO ORDER', 'ORDER DONE'] as $sname) {
+                $statusIns->execute([$ptype, $sname, $order++]);
+            }
+        }
+        $miOrder = 1;
+        foreach (['Take measurement', 'Hold', 'Measurement Done'] as $sname) {
+            $statusIns->execute(['measurement_inform', $sname, $miOrder++]);
+        }
+        $fmOrder = 1;
+        foreach (['Partial', 'Complete'] as $sname) {
+            $statusIns->execute(['final_measurement', $sname, $fmOrder++]);
+        }
+        $fpaOrder = 1;
+        foreach (['Go ahead', 'Hold', 'Priority'] as $sname) {
+            $statusIns->execute(['final_production_approval', $sname, $fpaOrder++]);
+        }
+        foreach (['final_production_size', 'production_report_print', 'production_report_cross_check'] as $dualType) {
+            $pdo->prepare("DELETE FROM planning_status_masters WHERE type = ? AND status_name NOT IN ('Received', 'Complete')")
+                ->execute([$dualType]);
+            $statusIns->execute([$dualType, 'Received', 1]);
+            $statusIns->execute([$dualType, 'Complete', 2]);
+            $pdo->prepare("UPDATE planning_status_masters SET is_active = 1, display_order = 1 WHERE type = ? AND status_name = 'Received'")
+                ->execute([$dualType]);
+            $pdo->prepare("UPDATE planning_status_masters SET is_active = 1, display_order = 2 WHERE type = ? AND status_name = 'Complete'")
+                ->execute([$dualType]);
+        }
+        $statusIns->execute(['production_planning_report', 'Taken in Process', 1]);
+        $statusIns->execute(['production_planning_report', 'Received', 2]);
+        $pioOrder = 1;
+        foreach (['Order Done', 'Received', 'Partial Received', 'In Stock', 'NA', 'CONFIRMATION PENDING'] as $sname) {
+            $statusIns->execute(['plited_integrated_order', $sname, $pioOrder++]);
+        }
+        $mcOrder = 1;
+        foreach (['sent for coating', 'Material sorting', 'Received'] as $sname) {
+            $statusIns->execute(['material_coating', $sname, $mcOrder++]);
+        }
+        $hsOrder = 1;
+        foreach (['Order Done', 'Received', 'Partial Received', 'In Stock', 'NA', 'CONFIRMATION PENDING'] as $sname) {
+            $statusIns->execute(['hardware_status', $sname, $hsOrder++]);
+        }
+        $goiOrder = 1;
+        foreach (['Please Order', 'Hold', 'NA', 'Customer Scope'] as $sname) {
+            $statusIns->execute(['glass_order_intimation', $sname, $goiOrder++]);
+        }
+        $statusIns->execute(['glass_type_plant_site', 'Entered', 1]);
+        $pdo->prepare("DELETE FROM planning_status_masters WHERE type = 'glass_exp_delivery' AND status_name IN ('Plant', 'Site')")->execute();
+        $statusIns->execute(['glass_exp_delivery', 'Entered', 1]);
+        $gosOrder = 1;
+        foreach (['Hold due to rate', 'Hold by Marshal', 'Hold by Sir', 'Order Done', 'NA', 'Customer Scope'] as $sname) {
+            $statusIns->execute(['glass_order', $sname, $gosOrder++]);
+        }
+        $pdo->prepare("DELETE FROM planning_status_masters WHERE type = 'glass_received' AND status_name NOT IN ('Partial Receive', 'Receive')")->execute();
+        $statusIns->execute(['glass_received', 'Partial Receive', 1]);
+        $statusIns->execute(['glass_received', 'Receive', 2]);
+        $pdo->prepare("UPDATE planning_status_masters SET is_active = 1, display_order = 1 WHERE type = 'glass_received' AND status_name = 'Partial Receive'")->execute();
+        $pdo->prepare("UPDATE planning_status_masters SET is_active = 1, display_order = 2 WHERE type = 'glass_received' AND status_name = 'Receive'")->execute();
+        $fabOrder = 1;
+        foreach (['In Process', 'Pending', 'Done'] as $sname) {
+            $statusIns->execute(['fabrication', $sname, $fabOrder++]);
+        }
+        $statusIns->execute(['expected_completion', 'Entered', 1]);
+        $statusIns->execute(['quality_check', 'In process', 1]);
+        $statusIns->execute(['quality_check', 'Done', 2]);
+        $statusIns->execute(['packing', 'In process', 1]);
+        $statusIns->execute(['packing', 'Done', 2]);
+        $dispOrder = 1;
+        foreach (['Dispatch Done', 'Ready for Dispatch', 'Partial Dispatch'] as $sname) {
+            $statusIns->execute(['dispatch', $sname, $dispOrder++]);
+        }
+        foreach (['material_lifting', 'glass_lifting'] as $liftType) {
+            $statusIns->execute([$liftType, 'Complete', 1]);
+            $statusIns->execute([$liftType, 'Pending', 2]);
+        }
+        $statusIns->execute(['installation', 'Entered', 1]);
+
+        $rmRole = ensurePlanningRole($pdo, 'raw_material_planning', 'Raw Material Planning', 'Raw Material + Material Coating + Fabrication + Expected Completion + Quality Check', 'planning_staff');
+        $hwRole = ensurePlanningRole($pdo, 'hardware_planning', 'Hardware Planning', 'Hardware + Hardware Status + Quality Check', 'hardware_staff');
+        $bothRole = ensurePlanningRole($pdo, 'rm_hw_planning', 'RM & Hardware Planning', 'RM + Hardware + Plited + Glass Order', 'rm_hw_staff');
+        $miRole = ensurePlanningRole($pdo, 'measurement_inform_planning', 'Informing to take Measurements', 'Measurements + FPA + Cross check');
+        $fmRole = ensurePlanningRole($pdo, 'final_measurement_planning', 'Final Measurement + Lifting + Installation', 'Final Measurement, Material/Glass Lifting, Installation');
+        $dollyRole = ensurePlanningRole($pdo, 'final_production_size_planning', 'Final Production Size', 'Final Production Size stage');
+        $dishaRole = ensurePlanningRole($pdo, 'production_report_print_planning', 'Production Report Print', 'Production Report Print stage');
+        $jayRole = ensurePlanningRole($pdo, 'production_planning_report_planning', 'Production Planning as per Report', 'Planning Report + Glass + Packing + Dispatch');
+
+        // Dolly / Disha / Jay also need PO create/edit (stage staff with full production CRUD)
+        grantProductionStaffPerms($pdo, $dollyRole);
+        grantProductionStaffPerms($pdo, $dishaRole);
+        grantProductionStaffPerms($pdo, $jayRole);
+
+        $map = $pdo->prepare("INSERT IGNORE INTO planning_type_roles (planning_type, role_id) VALUES (?, ?)");
+        $map->execute(['raw_material', $rmRole]);
+        $map->execute(['material_coating', $rmRole]);
+        $map->execute(['fabrication', $rmRole]);
+        $map->execute(['expected_completion', $rmRole]); // Tejas
+        $map->execute(['quality_check', $rmRole]); // Tejas
+        $map->execute(['hardware', $hwRole]);
+        $map->execute(['hardware_status', $hwRole]);
+        $map->execute(['quality_check', $hwRole]); // Sagar
+        $map->execute(['raw_material', $bothRole]);
+        $map->execute(['hardware', $bothRole]);
+        $map->execute(['plited_integrated_order', $bothRole]);
+        $map->execute(['glass_order', $bothRole]);
+        $map->execute(['measurement_inform', $miRole]);
+        $map->execute(['final_production_approval', $miRole]);
+        $map->execute(['production_report_cross_check', $miRole]);
+        $map->execute(['final_measurement', $fmRole]);
+        $map->execute(['material_lifting', $fmRole]);
+        $map->execute(['glass_lifting', $fmRole]);
+        $map->execute(['installation', $fmRole]); // Gautam
+        $map->execute(['installation', $jayRole]); // Jay
+        $map->execute(['installation', $miRole]); // Marshal (admin-side)
+        $map->execute(['final_production_size', $dollyRole]);
+        $map->execute(['production_report_print', $dishaRole]);
+        $map->execute(['production_planning_report', $jayRole]);
+        $map->execute(['plited_integrated_order', $jayRole]);
+        $map->execute(['glass_order_intimation', $jayRole]);
+        $map->execute(['glass_type_plant_site', $jayRole]);
+        $map->execute(['glass_exp_delivery', $jayRole]);
+        $map->execute(['glass_received', $jayRole]);
+        $map->execute(['expected_completion', $jayRole]); // Jay (shared with Tejas)
+        $map->execute(['packing', $jayRole]);
+        $map->execute(['dispatch', $jayRole]);
+
+        // Seed default user→role once (later changes via Users admin stay in effect)
+        $assignIfNeeded = $pdo->prepare("
+            UPDATE users u
+            SET u.role_id = ?
+            WHERE UPPER(u.username) = ? AND u.is_active = 1 AND u.role_id <> ?
+        ");
+        $assignIfNeeded->execute([$rmRole, 'TEJAS', $rmRole]);
+        $assignIfNeeded->execute([$hwRole, 'SAGAR', $hwRole]);
+        $assignIfNeeded->execute([$bothRole, 'JYOTI', $bothRole]);
+        $assignIfNeeded->execute([$miRole, 'MARSHAL', $miRole]);
+        $assignIfNeeded->execute([$fmRole, 'GAUTAM', $fmRole]);
+        $assignIfNeeded->execute([$dollyRole, 'DOLLY', $dollyRole]);
+        $assignIfNeeded->execute([$dishaRole, 'DISHA', $dishaRole]);
+        $assignIfNeeded->execute([$jayRole, 'JAY', $jayRole]);
+
+        $chkMarshal = $pdo->prepare("SELECT id FROM users WHERE UPPER(username) = 'MARSHAL' LIMIT 1");
+        $chkMarshal->execute();
+        if (!(int) $chkMarshal->fetchColumn()) {
+            $pdo->prepare("
+                INSERT INTO users (username, name, password, raw_password, role_id, is_active)
+                VALUES ('MARSHAL', 'Marshal', ?, 'MARSHAL', ?, 1)
+            ")->execute([password_hash('MARSHAL', PASSWORD_DEFAULT), $miRole]);
+        }
+
+        // Grant glass vendor master to Jyoti role
+        try {
+            $gvPerms = [
+                ['glass_vendors', 'view', 'View Glass Vendors'],
+                ['glass_vendors', 'add', 'Add Glass Vendor'],
+                ['glass_vendors', 'edit', 'Edit Glass Vendor'],
+            ];
+            $linkGv = $pdo->prepare("INSERT IGNORE INTO role_permissions (role_id, permission_id) VALUES (?, ?)");
+            foreach ($gvPerms as [$mod, $key, $label]) {
+                $pdo->prepare("INSERT IGNORE INTO permissions (module, permission_key, label) VALUES (?, ?, ?)")
+                    ->execute([$mod, $key, $label]);
+                $pid = (int) ($pdo->query("SELECT id FROM permissions WHERE module='glass_vendors' AND permission_key=" . $pdo->quote($key) . " LIMIT 1")->fetchColumn() ?: 0);
+                if ($pid > 0) {
+                    $linkGv->execute([$bothRole, $pid]);
+                }
+            }
+        } catch (Throwable $e) {
+        }
+
+        // Force permission refresh if current user role was reassigned
+        unset($_SESSION['_prod_perm_loaded'], $_SESSION['_planning_seeded_v14'], $_SESSION['_planning_seeded_v15'], $_SESSION['_planning_seeded_v16'], $_SESSION['_planning_seeded_v17'], $_SESSION['_planning_seeded_v18'], $_SESSION['_planning_seeded_v19'], $_SESSION['_planning_seeded_v20'], $_SESSION['_planning_seeded_v21'], $_SESSION['_planning_seeded_v22'], $_SESSION['_planning_seeded_v23'], $_SESSION['_planning_seeded_v24']);
+        $_SESSION['_planning_seeded_v26'] = 1;
+        $ready = true;
+    } catch (Throwable $e) {
+    }
+}
+
+/** Shared stages every production viewer can see (not edit unless role-mapped). */
+function planningSharedViewTypes(): array {
+    return [
+        // Everyone: view only (edit = mapped role)
+        'measurement_inform',           // Marshal
+        'final_production_approval',    // Marshal
+        'glass_exp_delivery',           // Jay
+        'expected_completion',          // Jay & Tejas
+    ];
+}
+
+/**
+ * Planning types mapped to the current user's role (empty = admin / unmapped = all).
+ * @return array{0: bool, 1: string[]} [isAdminView, mappedTypes]
+ */
+function getUserPlanningAccess(PDO $pdo, ?int $userId = null): array {
+    static $cache = [];
+    $userId = $userId ?? (int) ($_SESSION['user_id'] ?? 0);
+    if ($userId <= 0) {
+        return [false, []];
+    }
+    if (isset($cache[$userId])) {
+        return $cache[$userId];
+    }
+    $roleSlug = $_SESSION['role_slug'] ?? ($_SESSION['role'] ?? null);
+    if ($roleSlug === 'super_admin') {
+        return $cache[$userId] = [true, []];
+    }
+    $roleId = (int) ($_SESSION['role_id'] ?? 0);
+    if ($roleId <= 0) {
+        $stRole = $pdo->prepare("SELECT role_id FROM users WHERE id = ? LIMIT 1");
+        $stRole->execute([$userId]);
+        $roleId = (int) ($stRole->fetchColumn() ?: 0);
+    }
+    $mapped = [];
+    if ($roleId > 0) {
+        try {
+            $st = $pdo->prepare("SELECT planning_type FROM planning_type_roles WHERE role_id = ?");
+            $st->execute([$roleId]);
+            $mapped = $st->fetchAll(PDO::FETCH_COLUMN) ?: [];
+        } catch (Throwable $e) {
+            $mapped = [];
+        }
+    }
+    if ($mapped) {
+        return $cache[$userId] = [false, array_values(array_unique($mapped))];
+    }
+    // No mapping → production admin if they can add/edit
+    $isAdmin = can('production', 'add') || can('production', 'edit');
+    return $cache[$userId] = [$isAdmin, []];
+}
+
+/**
+ * Ensure production_orders schema exists (idempotent).
+ */
+function ensureProductionOrdersSchema(PDO $pdo): void {
+    static $ready = false;
+    if ($ready || !empty($_SESSION['_prod_orders_schema_v4'])) {
+        $ready = true;
+        return;
+    }
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS `production_orders` (
+            `id` int(11) NOT NULL AUTO_INCREMENT,
+            `project_no` varchar(50) NOT NULL,
+            `project_name` varchar(200) NOT NULL,
+            `work_type` enum('Project Work','Retail Work') DEFAULT NULL,
+            `total_window_qty` int(11) NOT NULL DEFAULT 0,
+            `inquiry_id` int(11) DEFAULT NULL,
+            `customer_id` int(11) DEFAULT NULL,
+            `lead_name` varchar(200) DEFAULT NULL,
+            `coating_shade_id` int(11) DEFAULT NULL,
+            `start_date` date DEFAULT NULL,
+            `dispatch_date` date DEFAULT NULL,
+            `status` enum('Pending','In Production','Completed') NOT NULL DEFAULT 'Pending',
+            `created_by` int(11) DEFAULT NULL,
+            `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            `updated_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            PRIMARY KEY (`id`),
+            UNIQUE KEY `project_no` (`project_no`),
+            UNIQUE KEY `inquiry_id` (`inquiry_id`),
+            KEY `idx_po_customer` (`customer_id`),
+            KEY `idx_po_status` (`status`),
+            KEY `idx_po_shade` (`coating_shade_id`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    ");
+
+    // Upgrade existing installs
+    $cols = [
+        'coating_shade_id' => "ALTER TABLE production_orders ADD COLUMN coating_shade_id INT(11) DEFAULT NULL AFTER lead_name",
+        'start_date' => "ALTER TABLE production_orders ADD COLUMN start_date DATE DEFAULT NULL AFTER coating_shade_id",
+        'dispatch_date' => "ALTER TABLE production_orders ADD COLUMN dispatch_date DATE DEFAULT NULL AFTER start_date",
+        'work_type' => "ALTER TABLE production_orders ADD COLUMN work_type ENUM('Project Work','Retail Work') DEFAULT NULL AFTER project_name",
+        'site_clearance' => "ALTER TABLE production_orders ADD COLUMN site_clearance TINYINT(1) NOT NULL DEFAULT 0 AFTER work_type",
+        'remark' => "ALTER TABLE production_orders ADD COLUMN remark TEXT DEFAULT NULL AFTER site_clearance",
+    ];
+    foreach ($cols as $col => $sql) {
+        try {
+            $pdo->query("SELECT `$col` FROM production_orders LIMIT 1");
+        } catch (Throwable $e) {
+            try {
+                $pdo->exec($sql);
+            } catch (Throwable $e2) {
+            }
+        }
+    }
+    unset($_SESSION['_prod_orders_schema'], $_SESSION['_prod_orders_schema_v2'], $_SESSION['_prod_orders_schema_v3']);
+    $_SESSION['_prod_orders_schema_v4'] = 1;
+    $ready = true;
+}
+
+/**
+ * Production order remarks log (append-only). Anyone with production view can add;
+ * all remarks are visible (admin sees every entry with user + time).
+ */
+function ensureProductionOrderRemarksSchema(PDO $pdo): void {
+    static $ready = false;
+    if ($ready || !empty($_SESSION['_prod_order_remarks_schema_v1'])) {
+        $ready = true;
+        return;
+    }
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS `production_order_remarks` (
+            `id` int(11) NOT NULL AUTO_INCREMENT,
+            `production_order_id` int(11) NOT NULL,
+            `remark` text NOT NULL,
+            `created_by` int(11) DEFAULT NULL,
+            `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (`id`),
+            KEY `idx_por_order` (`production_order_id`),
+            KEY `idx_por_created` (`created_at`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    ");
+    // One-time migrate legacy single remark column into log
+    try {
+        $pdo->query("SELECT remark FROM production_orders LIMIT 1");
+        $rows = $pdo->query("
+            SELECT id, remark, created_by
+            FROM production_orders
+            WHERE remark IS NOT NULL AND TRIM(remark) <> ''
+        ")->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        if ($rows) {
+            $ins = $pdo->prepare("
+                INSERT INTO production_order_remarks (production_order_id, remark, created_by)
+                SELECT ?, ?, ?
+                FROM DUAL
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM production_order_remarks
+                    WHERE production_order_id = ? AND remark = ? LIMIT 1
+                )
+            ");
+            foreach ($rows as $r) {
+                $oid = (int) $r['id'];
+                $txt = trim((string) $r['remark']);
+                $uid = (int) ($r['created_by'] ?? 0) ?: null;
+                $ins->execute([$oid, $txt, $uid, $oid, $txt]);
+            }
+        }
+    } catch (Throwable $e) {
+    }
+    $_SESSION['_prod_order_remarks_schema_v1'] = 1;
+    $ready = true;
+}
+
+/**
+ * Marshal / Super Admin can set Site Clearance on a production order.
+ */
+function canManageSiteClearance(PDO $pdo, ?int $userId = null): bool {
+    $userId = $userId ?? (int) ($_SESSION['user_id'] ?? 0);
+    if ($userId <= 0) {
+        return false;
+    }
+    $roleSlug = (string) ($_SESSION['role_slug'] ?? '');
+    if ($roleSlug === 'super_admin' || $roleSlug === 'measurement_inform_planning') {
+        return true;
+    }
+    return canUpdatePlanningType($pdo, 'measurement_inform', $userId);
+}
+
+/**
+ * Resolve display lead/dealer/customer name for an inquiry.
+ */
+function getLeadNameForInquiry(PDO $pdo, int $inquiryId): string {
+    if ($inquiryId <= 0) {
+        return 'Direct';
+    }
+    $st = $pdo->prepare("
+        SELECT COALESCE(
+            NULLIF(CASE
+                WHEN i.lead_type = 'Dealer' THEN d.dealer_name
+                WHEN i.lead_type = 'Architect' THEN a.architect_name
+                WHEN i.lead_type = 'Customer' THEN c.customer_name
+                WHEN i.lead_type = 'Other' THEN COALESCE(NULLIF(i.client_name, ''), a.architect_name, i.basic_customer_name)
+                ELSE COALESCE(NULLIF(i.client_name, ''), i.basic_customer_name, c.customer_name, d.dealer_name, a.architect_name)
+            END, ''),
+            'Direct'
+        ) AS lead_name
+        FROM inquiries i
+        LEFT JOIN dealers d ON i.dealer_id = d.id
+        LEFT JOIN architects a ON i.architect_id = a.id
+        LEFT JOIN customers c ON i.customer_id = c.id
+        WHERE i.id = ?
+        LIMIT 1
+    ");
+    $st->execute([$inquiryId]);
+    return (string) ($st->fetchColumn() ?: 'Direct');
+}
+
+/**
+ * Find existing production order id for an inquiry (if any).
+ */
+function getProductionOrderIdByInquiry(PDO $pdo, int $inquiryId): ?int {
+    if ($inquiryId <= 0) {
+        return null;
+    }
+    ensureProductionOrdersSchema($pdo);
+    $st = $pdo->prepare("SELECT id FROM production_orders WHERE inquiry_id = ? LIMIT 1");
+    $st->execute([$inquiryId]);
+    $id = $st->fetchColumn();
+    return $id ? (int) $id : null;
 }
 ?>

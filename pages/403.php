@@ -1,5 +1,20 @@
 <?php
 http_response_code(403);
+if (!defined('BASE_URL')) {
+    require_once dirname(__DIR__) . '/config/db.php';
+    require_once dirname(__DIR__) . '/includes/functions.php';
+}
+$backUrl = BASE_URL . 'pages/dashboard.php';
+if (function_exists('can')) {
+    if (can('dashboard', 'view')) {
+        $backUrl = BASE_URL . 'pages/dashboard.php';
+    } elseif (can('production', 'view')) {
+        $backUrl = BASE_URL . 'pages/production.php';
+    } else {
+        $backUrl = BASE_URL . 'pages/profile.php';
+    }
+}
+$backLabel = str_contains($backUrl, 'production') ? 'Go to Production' : (str_contains($backUrl, 'profile') ? 'Go to Profile' : 'Back to Dashboard');
 ?>
 <!doctype html>
 <html>
@@ -13,8 +28,8 @@ http_response_code(403);
     <div class="text-center px-4">
         <h1 class="display-5 fw-bold mb-3">Access Denied</h1>
         <p class="text-muted">You don't have permission to view this page.</p>
-        <a href="<?= BASE_URL ?>pages/dashboard.php" class="btn btn-outline-light mt-3">
-            <i class="bi bi-house-door"></i> Back to Dashboard
+        <a href="<?= htmlspecialchars($backUrl) ?>" class="btn btn-outline-light mt-3">
+            <i class="bi bi-house-door"></i> <?= htmlspecialchars($backLabel) ?>
         </a>
     </div>
 </body>

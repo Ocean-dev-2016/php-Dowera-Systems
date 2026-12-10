@@ -16,7 +16,7 @@ Use: /Dowera_Systems/setup/install.php?key=dowera2026</pre>');
 $host    = 'localhost';
 $db_user = 'root';
 $db_pass = '';
-$db_name = 'dowera_lms';
+$db_name = 'doweracrmerp';
 
 echo '<!DOCTYPE html><html><head>
 <meta charset="UTF-8">

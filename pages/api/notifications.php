@@ -32,6 +32,9 @@ function fallbackNotificationUrl(array $row): string {
     if ($refType === 'attendance') {
         return BASE_URL . 'pages/attendance.php';
     }
+    if ($refType === 'production') {
+        return BASE_URL . 'pages/production.php';
+    }
     return BASE_URL . 'pages/dashboard.php';
 }
 
@@ -41,6 +44,7 @@ try {
     $action = (string)($_POST['action'] ?? $_GET['action'] ?? 'list');
     $userId = (int)($_SESSION['user_id'] ?? 0);
     try { generateDueFollowupNotificationsForUser($pdo, $userId); } catch (Throwable $e) {}
+    try { ensurePendingProductionEntryNotifications($pdo, $userId); } catch (Throwable $e) {}
 
     if ($action === 'mark_read') {
         $id = (int)($_POST['id'] ?? $_GET['id'] ?? 0);

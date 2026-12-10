@@ -31,6 +31,7 @@ $flashMessages = $flash ?? (function_exists('getFlash') ? getFlash() : []);
 <!-- Bootstrap JS -->
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
 <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
 <script src="https://cdn.datatables.net/1.13.8/js/jquery.dataTables.min.js"></script>
 <script src="https://cdn.datatables.net/1.13.8/js/dataTables.bootstrap5.min.js"></script>
 <script src="https://cdn.datatables.net/responsive/2.5.0/js/dataTables.responsive.min.js"></script>
@@ -148,6 +149,7 @@ if (sidebar && sidebarToggle) {
 
     const API_URL = '<?= BASE_URL ?>pages/api/notifications.php';
     const SEEN_KEY = 'dowera_seen_notif_ids';
+    const BROWSER_NOTIF_KEY = 'dowera_browser_notif_asked';
     let initialLoaded = false;
     let seen = {};
 
@@ -158,6 +160,39 @@ if (sidebar && sidebarToggle) {
             .replace(/>/g, '&gt;')
             .replace(/"/g, '&quot;')
             .replace(/'/g, '&#39;');
+    }
+
+    function canUseBrowserNotif() {
+        return typeof window.Notification !== 'undefined';
+    }
+
+    function ensureBrowserNotifPermission() {
+        if (!canUseBrowserNotif()) return Promise.resolve('denied');
+        if (Notification.permission === 'granted' || Notification.permission === 'denied') {
+            return Promise.resolve(Notification.permission);
+        }
+        return Notification.requestPermission().then((p) => {
+            try { localStorage.setItem(BROWSER_NOTIF_KEY, '1'); } catch (e) {}
+            return p;
+        }).catch(() => 'denied');
+    }
+
+    function showBrowserNotification(title, body, url) {
+        if (!canUseBrowserNotif() || Notification.permission !== 'granted') return;
+        try {
+            const n = new Notification(String(title || 'DOWERA Systems'), {
+                body: String(body || ''),
+                icon: '<?= BASE_URL ?>assets/img/dowera_logo.png',
+                tag: 'dowera-' + String(url || Date.now()),
+                renotify: true
+            });
+            n.onclick = function () {
+                try { window.focus(); } catch (e) {}
+                if (url) window.location.href = url;
+                try { n.close(); } catch (e2) {}
+            };
+            setTimeout(() => { try { n.close(); } catch (e) {} }, 12000);
+        } catch (e) {}
     }
 
     function loadSeen() {
@@ -188,6 +223,20 @@ if (sidebar && sidebarToggle) {
             seen = compact;
             sessionStorage.setItem(SEEN_KEY, JSON.stringify(ids));
         } catch (e) {}
+    }
+
+    function shouldAlertNotif(n) {
+        const id = Number(n && n.id ? n.id : 0);
+        if (id <= 0 || !!n.is_read) return false;
+        // Toast once per session
+        return !seen[id];
+    }
+
+    function markAlerted(n) {
+        const id = Number(n && n.id ? n.id : 0);
+        if (id <= 0) return;
+        seen[id] = 1;
+        saveSeen();
     }
 
     function setUnreadBadge(value) {
@@ -248,9 +297,10 @@ if (sidebar && sidebarToggle) {
 
     async function refresh(showLiveToast, forceRender) {
         try {
-            const data = await callApi('list', { limit: 12 }, 'GET');
+            const data = await callApi('list', { limit: 30 }, 'GET');
             const items = Array.isArray(data.notifications) ? data.notifications : [];
             setUnreadBadge(data.unread || 0);
+
             if (forceRender || dd.classList.contains('open') || !initialLoaded) {
                 renderList(items);
             }
@@ -258,7 +308,8 @@ if (sidebar && sidebarToggle) {
             if (!initialLoaded) {
                 items.forEach((n) => {
                     const id = Number(n && n.id ? n.id : 0);
-                    if (id > 0) seen[id] = 1;
+                    if (id <= 0) return;
+                    seen[id] = 1;
                 });
                 saveSeen();
                 initialLoaded = true;
@@ -266,24 +317,42 @@ if (sidebar && sidebarToggle) {
             }
 
             if (showLiveToast) {
+                let hasAlert = false;
                 items.forEach((n) => {
-                    const id = Number(n && n.id ? n.id : 0);
-                    if (id <= 0 || !!n.is_read || seen[id]) return;
-                    seen[id] = 1;
+                    if (!shouldAlertNotif(n)) return;
+                    markAlerted(n);
+                    hasAlert = true;
                     const t = String(n.title || 'Notification');
                     const m = String(n.message || '');
+                    const url = String(n.url || '<?= BASE_URL ?>pages/dashboard.php');
                     showToast(t + (m ? (': ' + m) : ''), 'info', 5000);
+                    showBrowserNotification(t, m, url);
+                    try {
+                        window.dispatchEvent(new CustomEvent('dowera:new-notification', { detail: n }));
+                    } catch (e2) {}
                 });
-                saveSeen();
+                if (hasAlert) {
+                    renderList(items);
+                }
             }
         } catch (e) {}
     }
 
     seen = loadSeen();
 
+    // Ask browser permission once (or when user opens bell)
+    if (canUseBrowserNotif() && Notification.permission === 'default') {
+        try {
+            if (localStorage.getItem(BROWSER_NOTIF_KEY) !== '1') {
+                // Wait for a user gesture soon; also ask on first bell click below
+            }
+        } catch (e) {}
+    }
+
     btn.addEventListener('click', function (e) {
         e.preventDefault();
         e.stopPropagation();
+        ensureBrowserNotifPermission();
         dd.classList.toggle('open');
         if (dd.classList.contains('open')) refresh(false, true);
     });
@@ -293,6 +362,8 @@ if (sidebar && sidebarToggle) {
         e.stopPropagation();
         callApi('mark_all_read', {}, 'POST')
             .then(() => {
+                prodShownAt = {};
+                saveProdShownAt();
                 showToast('All notifications marked as read', 'success', 2200);
                 refresh(false, true);
             })
@@ -307,6 +378,7 @@ if (sidebar && sidebarToggle) {
         const url = item.getAttribute('data-url') || '<?= BASE_URL ?>pages/dashboard.php';
         const go = () => { window.location.href = url; };
         if (id > 0) {
+            try { delete prodShownAt[id]; saveProdShownAt(); } catch (err) {}
             callApi('mark_read', { id: id }, 'POST').finally(go);
         } else {
             go();
@@ -317,8 +389,19 @@ if (sidebar && sidebarToggle) {
         if (!wrap.contains(e.target)) dd.classList.remove('open');
     });
 
+    window.refreshTopbarNotifications = function (showToast) {
+        refresh(!!showToast, true);
+    };
+
     refresh(false, true);
-    setInterval(() => refresh(true, false), 15000);
+    setInterval(() => refresh(true, false), 10000);
+
+    document.addEventListener('visibilitychange', function () {
+        if (document.visibilityState === 'visible') refresh(true, true);
+    });
+    window.addEventListener('focus', function () {
+        refresh(true, false);
+    });
 })();
 
 // —— Global DataTable (theme-wise for all grid views) ————————————————
@@ -585,6 +668,27 @@ function showToast(message, type = 'success', duration = 3500) {
     const params = new URLSearchParams(window.location.search);
     if (params.get('success')) showToast(decodeURIComponent(params.get('success')), 'success');
     if (params.get('error'))   showToast(decodeURIComponent(params.get('error')), 'error');
+})();
+
+// ── Select2 (production + shared) ────────────────────────────
+(function () {
+    if (!window.jQuery || !jQuery.fn.select2) return;
+    function initSelect2(ctx) {
+        jQuery((ctx || document)).find('select.js-select2').each(function () {
+            const $el = jQuery(this);
+            if ($el.hasClass('select2-hidden-accessible')) return;
+            const $modal = $el.closest('.modal');
+            $el.select2({
+                theme: 'bootstrap-5',
+                width: '100%',
+                placeholder: $el.data('placeholder') || 'Select',
+                allowClear: !$el.prop('required'),
+                dropdownParent: $modal.length ? $modal : jQuery(document.body)
+            });
+        });
+    }
+    jQuery(function () { initSelect2(document); });
+    window.initDoweraSelect2 = initSelect2;
 })();
 </script>
 </body>

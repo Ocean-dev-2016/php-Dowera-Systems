@@ -9,6 +9,19 @@ $pageTitle = 'Dashboard';
 $activeNav = 'dashboard';
 
 requireAuth();
+ensureRawMaterialPlanners($pdo);
+if (!empty($_SESSION['user_id'])) {
+    $ru = $pdo->prepare("SELECT u.role_id, r.role_slug, r.role_name FROM users u JOIN roles r ON r.id = u.role_id WHERE u.id = ? LIMIT 1");
+    $ru->execute([(int) $_SESSION['user_id']]);
+    $roleRow = $ru->fetch(PDO::FETCH_ASSOC);
+    if ($roleRow) {
+        $_SESSION['role_id'] = (int) $roleRow['role_id'];
+        $_SESSION['role_slug'] = $roleRow['role_slug'];
+        $_SESSION['role'] = $roleRow['role_slug'];
+        $_SESSION['role_name'] = $roleRow['role_name'];
+    }
+    loadUserPermissions($pdo, (int) $_SESSION['user_id']);
+}
 requirePermission('dashboard', 'view');
 
 // ── Load dynamic inquiry statuses ─────────────────────────────
