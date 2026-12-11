@@ -24,7 +24,6 @@ $defaultTypes = [
     ['hardware_status', 'Hardware Status', 12],
     ['glass_order_intimation', 'Glass Order Intimation status', 13],
     ['glass_type_plant_site', 'Glass Type With qty', 14],
-    ['glass_exp_delivery', 'Glass exp.delivery dt. Plant/site', 16],
     ['glass_order', 'Glass Order Status', 17],
     ['glass_received', 'Glass received Status', 18],
     ['fabrication', 'Fabrication', 19],
@@ -52,7 +51,6 @@ $defaultStatuses = [
     'hardware_status' => ['Order Done', 'Received', 'Partial Received', 'In Stock', 'NA', 'CONFIRMATION PENDING'],
     'glass_order_intimation' => ['Please Order', 'Hold', 'NA', 'Customer Scope'],
     'glass_type_plant_site' => ['Entered'],
-    'glass_exp_delivery' => ['Entered'],
     'glass_order' => ['Hold due to rate', 'Hold by Marshal', 'Hold by Sir', 'Order Done', 'NA', 'Customer Scope'],
     'glass_received' => ['Partial Receive', 'Receive'],
     'fabrication' => ['In Process', 'Pending', 'Done'],
@@ -189,9 +187,6 @@ foreach ($defaultStatuses as $type => $names) {
             $seedIns->execute([$type, $name, $order++]);
         }
     } elseif ($type === 'glass_type_plant_site') {
-        $seedIns->execute([$type, 'Entered', 1]);
-    } elseif ($type === 'glass_exp_delivery') {
-        $pdo->prepare("DELETE FROM planning_status_masters WHERE type = ? AND status_name IN ('Plant', 'Site')")->execute([$type]);
         $seedIns->execute([$type, 'Entered', 1]);
     } elseif ($type === 'glass_order') {
         $order = 1;

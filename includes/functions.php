@@ -468,7 +468,6 @@ function ensurePendingProductionEntryNotifications(PDO $pdo, int $userId): int {
         'hardware_status' => 'Hardware Status',
         'glass_order_intimation' => 'Glass Order Intimation status',
         'glass_type_plant_site' => 'Glass Type With qty',
-        'glass_exp_delivery' => 'Glass exp.delivery dt. Plant/site',
         'glass_order' => 'Glass Order Status',
         'glass_received' => 'Glass received Status',
         'fabrication' => 'Fabrication',
@@ -503,7 +502,7 @@ function ensurePendingProductionEntryNotifications(PDO $pdo, int $userId): int {
     ])));
     $typePh = implode(',', array_fill(0, count($needTypes), '?'));
     $pSt = $pdo->prepare("
-        SELECT production_order_id, planning_type, status_id, measured_qty, status_date, plant_qty, site_qty
+        SELECT production_order_id, planning_type, status_id, measured_qty, status_date, complete_date, plant_qty, site_qty
         FROM production_order_planning
         WHERE production_order_id IN ($ph) AND planning_type IN ($typePh)
     ");
@@ -518,19 +517,24 @@ function ensurePendingProductionEntryNotifications(PDO $pdo, int $userId): int {
             return false;
         }
         if ($type === 'glass_type_plant_site') {
-            return ($row['plant_qty'] !== null && $row['plant_qty'] !== '')
+            $hasQty = ($row['plant_qty'] !== null && $row['plant_qty'] !== '')
                 || ($row['site_qty'] !== null && $row['site_qty'] !== '');
+            if (!$hasQty) {
+                return false;
+            }
+            $pq = (int) ($row['plant_qty'] ?? 0);
+            $sq = (int) ($row['site_qty'] ?? 0);
+            if ($pq > 0 && empty($row['status_date'])) {
+                return false;
+            }
+            if ($sq > 0 && empty($row['complete_date'])) {
+                return false;
+            }
+            return true;
         }
         if ($type === 'installation' || $type === 'glass_received') {
             return !empty($row['status_id'])
                 && $row['measured_qty'] !== null && $row['measured_qty'] !== '';
-        }
-        if ($type === 'glass_exp_delivery') {
-            return !empty($row['status_date'])
-                && (
-                    ($row['plant_qty'] !== null && $row['plant_qty'] !== '')
-                    || ($row['site_qty'] !== null && $row['site_qty'] !== '')
-                );
         }
         if ($type === 'expected_completion') {
             return !empty($row['status_date']);
@@ -552,8 +556,8 @@ function ensurePendingProductionEntryNotifications(PDO $pdo, int $userId): int {
         $dispatchOk = $isStageSet('dispatch', $plans['dispatch'] ?? null);
 
         foreach ($myTypes as $type) {
-            if ($type === 'glass_ordered_qty') {
-                continue; // removed — use glass_type_plant_site
+            if ($type === 'glass_ordered_qty' || $type === 'glass_exp_delivery') {
+                continue; // removed — merged into glass_type_plant_site
             }
             $locked = false;
             if (in_array($type, ['final_production_size', 'production_report_print'], true)) {
@@ -1125,12 +1129,90 @@ function ensurePlanningRole(PDO $pdo, string $slug, string $name, string $descri
 }
 
 /**
+ * Merge legacy glass_exp_delivery into glass_type_plant_site, then drop the old stage.
+ * Plant qty > 0 → status_date (plant exp); Site qty > 0 → complete_date (site exp).
+ */
+function migrateGlassExpDeliveryIntoGlassType(PDO $pdo): void {
+    try {
+        $pdo->prepare("INSERT IGNORE INTO planning_master_types (type_key, type_name, display_order, is_active) VALUES (?, ?, ?, 1)")
+            ->execute(['glass_type_plant_site', 'Glass Type With qty', 14]);
+        $pdo->prepare("INSERT IGNORE INTO planning_status_masters (type, status_name, display_order, is_active) VALUES (?, ?, ?, 1)")
+            ->execute(['glass_type_plant_site', 'Entered', 1]);
+
+        $expRows = $pdo->query("
+            SELECT production_order_id, status_date, complete_date, plant_qty, site_qty, status_id, updated_by
+            FROM production_order_planning
+            WHERE planning_type = 'glass_exp_delivery'
+        ")->fetchAll(PDO::FETCH_ASSOC) ?: [];
+
+        if ($expRows) {
+            $getGt = $pdo->prepare("
+                SELECT id, status_date, complete_date, plant_qty, site_qty, status_id
+                FROM production_order_planning
+                WHERE production_order_id = ? AND planning_type = 'glass_type_plant_site'
+                LIMIT 1
+            ");
+            $updGt = $pdo->prepare("
+                UPDATE production_order_planning
+                SET status_date = COALESCE(status_date, ?),
+                    complete_date = COALESCE(complete_date, ?),
+                    plant_qty = COALESCE(plant_qty, ?),
+                    site_qty = COALESCE(site_qty, ?),
+                    status_id = COALESCE(status_id, ?),
+                    updated_by = COALESCE(updated_by, ?),
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE production_order_id = ? AND planning_type = 'glass_type_plant_site'
+            ");
+            $insGt = $pdo->prepare("
+                INSERT INTO production_order_planning
+                    (production_order_id, planning_type, status_id, status_date, complete_date, plant_qty, site_qty, updated_by)
+                VALUES (?, 'glass_type_plant_site', ?, ?, ?, ?, ?, ?)
+            ");
+            $enteredId = (int) ($pdo->query("SELECT id FROM planning_status_masters WHERE type='glass_type_plant_site' AND status_name='Entered' LIMIT 1")->fetchColumn() ?: 0);
+            foreach ($expRows as $er) {
+                $oid = (int) $er['production_order_id'];
+                $getGt->execute([$oid]);
+                $gt = $getGt->fetch(PDO::FETCH_ASSOC);
+                $pq = isset($er['plant_qty']) && $er['plant_qty'] !== null && $er['plant_qty'] !== '' ? (int) $er['plant_qty'] : null;
+                $sq = isset($er['site_qty']) && $er['site_qty'] !== null && $er['site_qty'] !== '' ? (int) $er['site_qty'] : null;
+                if ($gt) {
+                    if ($pq === null && isset($gt['plant_qty']) && $gt['plant_qty'] !== null && $gt['plant_qty'] !== '') {
+                        $pq = (int) $gt['plant_qty'];
+                    }
+                    if ($sq === null && isset($gt['site_qty']) && $gt['site_qty'] !== null && $gt['site_qty'] !== '') {
+                        $sq = (int) $gt['site_qty'];
+                    }
+                }
+                $rawPlantExp = !empty($er['status_date']) ? date('Y-m-d', strtotime((string) $er['status_date'])) : null;
+                $rawSiteExp = !empty($er['complete_date']) ? date('Y-m-d', strtotime((string) $er['complete_date'])) : null;
+                $plantExp = (($pq ?? 0) > 0) ? ($rawPlantExp ?: $rawSiteExp) : null;
+                $siteExp = (($sq ?? 0) > 0) ? ($rawSiteExp ?: $rawPlantExp) : null;
+                $sid = (int) ($er['status_id'] ?? 0) ?: ($enteredId ?: null);
+                $uid = (int) ($er['updated_by'] ?? 0) ?: null;
+                if ($gt) {
+                    $updGt->execute([$plantExp, $siteExp, $pq, $sq, $sid, $uid, $oid]);
+                } else {
+                    $insGt->execute([$oid, $sid, $plantExp, $siteExp, $pq, $sq, $uid]);
+                }
+            }
+        }
+
+        $pdo->exec("DELETE FROM production_planning_history WHERE planning_type IN ('glass_ordered_qty','glass_exp_delivery')");
+        $pdo->exec("DELETE FROM production_order_planning WHERE planning_type IN ('glass_ordered_qty','glass_exp_delivery')");
+        $pdo->exec("DELETE FROM planning_type_roles WHERE planning_type IN ('glass_ordered_qty','glass_exp_delivery')");
+        $pdo->exec("DELETE FROM planning_status_masters WHERE type IN ('glass_ordered_qty','glass_exp_delivery')");
+        $pdo->exec("DELETE FROM planning_master_types WHERE type_key IN ('glass_ordered_qty','glass_exp_delivery')");
+    } catch (Throwable $eRm) {
+    }
+}
+
+/**
  * Role-wise planning setup (fully dynamic via planning_type_roles).
  * Change a user's role → their stage access changes automatically.
  */
 function ensureRawMaterialPlanners(PDO $pdo): void {
     static $ready = false;
-    if ($ready || !empty($_SESSION['_planning_seeded_v26'])) {
+    if ($ready || !empty($_SESSION['_planning_seeded_v27'])) {
         $ready = true;
         return;
     }
@@ -1156,12 +1238,16 @@ function ensureRawMaterialPlanners(PDO $pdo): void {
             }
         }
 
+        // Always merge/remove legacy glass_exp_delivery (even on fast path)
+        migrateGlassExpDeliveryIntoGlassType($pdo);
+
         // Fast path: lifting + installation shared across 3 roles
         $hasMatLift = (int) $pdo->query("SELECT COUNT(*) FROM planning_type_roles WHERE planning_type = 'material_lifting'")->fetchColumn();
         $hasGlassLift = (int) $pdo->query("SELECT COUNT(*) FROM planning_type_roles WHERE planning_type = 'glass_lifting'")->fetchColumn();
         $hasInstallShared = (int) $pdo->query("SELECT COUNT(DISTINCT role_id) FROM planning_type_roles WHERE planning_type = 'installation'")->fetchColumn();
         if ($hasMatLift > 0 && $hasGlassLift > 0 && $hasInstallShared >= 3) {
-            $_SESSION['_planning_seeded_v26'] = 1;
+            unset($_SESSION['_planning_seeded_v26']);
+            $_SESSION['_planning_seeded_v27'] = 1;
             $ready = true;
             return;
         }
@@ -1211,16 +1297,7 @@ function ensureRawMaterialPlanners(PDO $pdo): void {
         $typeIns->execute(['hardware_status', 'Hardware Status', 12]);
         $typeIns->execute(['glass_order_intimation', 'Glass Order Intimation status', 13]);
         $typeIns->execute(['glass_type_plant_site', 'Glass Type With qty', 14]);
-        $typeIns->execute(['glass_exp_delivery', 'Glass exp.delivery dt. Plant/site', 16]);
-        // Remove legacy separate Glass Ordered QTY type (merged into glass_type_plant_site)
-        try {
-            $pdo->exec("DELETE FROM production_planning_history WHERE planning_type = 'glass_ordered_qty'");
-            $pdo->exec("DELETE FROM production_order_planning WHERE planning_type = 'glass_ordered_qty'");
-            $pdo->exec("DELETE FROM planning_type_roles WHERE planning_type = 'glass_ordered_qty'");
-            $pdo->exec("DELETE FROM planning_status_masters WHERE type = 'glass_ordered_qty'");
-            $pdo->exec("DELETE FROM planning_master_types WHERE type_key = 'glass_ordered_qty'");
-        } catch (Throwable $eRm) {
-        }
+        migrateGlassExpDeliveryIntoGlassType($pdo);
         $typeIns->execute(['glass_order', 'Glass Order Status', 17]);
         $typeIns->execute(['glass_received', 'Glass received Status', 18]);
         $typeIns->execute(['fabrication', 'Fabrication', 19]);
@@ -1281,8 +1358,6 @@ function ensureRawMaterialPlanners(PDO $pdo): void {
             $statusIns->execute(['glass_order_intimation', $sname, $goiOrder++]);
         }
         $statusIns->execute(['glass_type_plant_site', 'Entered', 1]);
-        $pdo->prepare("DELETE FROM planning_status_masters WHERE type = 'glass_exp_delivery' AND status_name IN ('Plant', 'Site')")->execute();
-        $statusIns->execute(['glass_exp_delivery', 'Entered', 1]);
         $gosOrder = 1;
         foreach (['Hold due to rate', 'Hold by Marshal', 'Hold by Sir', 'Order Done', 'NA', 'Customer Scope'] as $sname) {
             $statusIns->execute(['glass_order', $sname, $gosOrder++]);
@@ -1353,7 +1428,6 @@ function ensureRawMaterialPlanners(PDO $pdo): void {
         $map->execute(['plited_integrated_order', $jayRole]);
         $map->execute(['glass_order_intimation', $jayRole]);
         $map->execute(['glass_type_plant_site', $jayRole]);
-        $map->execute(['glass_exp_delivery', $jayRole]);
         $map->execute(['glass_received', $jayRole]);
         $map->execute(['expected_completion', $jayRole]); // Jay (shared with Tejas)
         $map->execute(['packing', $jayRole]);
@@ -1403,8 +1477,23 @@ function ensureRawMaterialPlanners(PDO $pdo): void {
         }
 
         // Force permission refresh if current user role was reassigned
-        unset($_SESSION['_prod_perm_loaded'], $_SESSION['_planning_seeded_v14'], $_SESSION['_planning_seeded_v15'], $_SESSION['_planning_seeded_v16'], $_SESSION['_planning_seeded_v17'], $_SESSION['_planning_seeded_v18'], $_SESSION['_planning_seeded_v19'], $_SESSION['_planning_seeded_v20'], $_SESSION['_planning_seeded_v21'], $_SESSION['_planning_seeded_v22'], $_SESSION['_planning_seeded_v23'], $_SESSION['_planning_seeded_v24']);
-        $_SESSION['_planning_seeded_v26'] = 1;
+        unset(
+            $_SESSION['_prod_perm_loaded'],
+            $_SESSION['_planning_seeded_v14'],
+            $_SESSION['_planning_seeded_v15'],
+            $_SESSION['_planning_seeded_v16'],
+            $_SESSION['_planning_seeded_v17'],
+            $_SESSION['_planning_seeded_v18'],
+            $_SESSION['_planning_seeded_v19'],
+            $_SESSION['_planning_seeded_v20'],
+            $_SESSION['_planning_seeded_v21'],
+            $_SESSION['_planning_seeded_v22'],
+            $_SESSION['_planning_seeded_v23'],
+            $_SESSION['_planning_seeded_v24'],
+            $_SESSION['_planning_seeded_v25'],
+            $_SESSION['_planning_seeded_v26']
+        );
+        $_SESSION['_planning_seeded_v27'] = 1;
         $ready = true;
     } catch (Throwable $e) {
     }
@@ -1416,7 +1505,6 @@ function planningSharedViewTypes(): array {
         // Everyone: view only (edit = mapped role)
         'measurement_inform',           // Marshal
         'final_production_approval',    // Marshal
-        'glass_exp_delivery',           // Jay
         'expected_completion',          // Jay & Tejas
     ];
 }
