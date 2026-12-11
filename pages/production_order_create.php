@@ -78,7 +78,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     try {
         $projectName = trim((string) ($_POST['project_name'] ?? ''));
         $projectNo = trim((string) ($_POST['project_no'] ?? ''));
-        $workType = trim((string) ($_POST['work_type'] ?? ''));
+        $siteTypeId = (int) ($_POST['site_type_id'] ?? 0);
         $totalWindowQty = (int) ($_POST['total_window_qty'] ?? 0);
         $coatingShadeId = (int) ($_POST['coating_shade_id'] ?? 0) ?: null;
         $startDate = trim((string) ($_POST['start_date'] ?? ''));
@@ -87,8 +87,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!in_array($status, ['Pending', 'Completed'], true)) {
             $status = 'Pending';
         }
-        if (!in_array($workType, ['Project Work', 'Retail Work'], true)) {
-            throw new Exception('Please select Project Work or Retail Work.');
+        if ($siteTypeId <= 0) {
+            throw new Exception('Please select Site Type.');
+        }
+        $stChk = $pdo->prepare("SELECT id FROM site_types WHERE id = ? AND is_active = 1 LIMIT 1");
+        $stChk->execute([$siteTypeId]);
+        if (!(int) $stChk->fetchColumn()) {
+            throw new Exception('Invalid Site Type.');
         }
         $postInquiryId = (int) ($_POST['inquiry_id'] ?? 0) ?: null;
         $customerId = (int) ($_POST['customer_id'] ?? 0) ?: null;
@@ -163,14 +168,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($orderRemarkDb !== null) {
                     $stmt = $pdo->prepare("
                         UPDATE production_orders
-                        SET project_no = ?, project_name = ?, work_type = ?, total_window_qty = ?, inquiry_id = ?, customer_id = ?,
+                        SET project_no = ?, project_name = ?, site_type_id = ?, total_window_qty = ?, inquiry_id = ?, customer_id = ?,
                             lead_name = ?, coating_shade_id = ?, start_date = ?, dispatch_date = ?, status = ?, site_clearance = ?, remark = ?
                         WHERE id = ?
                     ");
                     $stmt->execute([
                         $projectNo,
                         $projectName,
-                        $workType,
+                        $siteTypeId,
                         $totalWindowQty,
                         $postInquiryId,
                         $customerId,
@@ -186,14 +191,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 } else {
                     $stmt = $pdo->prepare("
                         UPDATE production_orders
-                        SET project_no = ?, project_name = ?, work_type = ?, total_window_qty = ?, inquiry_id = ?, customer_id = ?,
+                        SET project_no = ?, project_name = ?, site_type_id = ?, total_window_qty = ?, inquiry_id = ?, customer_id = ?,
                             lead_name = ?, coating_shade_id = ?, start_date = ?, dispatch_date = ?, status = ?, site_clearance = ?
                         WHERE id = ?
                     ");
                     $stmt->execute([
                         $projectNo,
                         $projectName,
-                        $workType,
+                        $siteTypeId,
                         $totalWindowQty,
                         $postInquiryId,
                         $customerId,
@@ -210,14 +215,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($orderRemarkDb !== null) {
                     $stmt = $pdo->prepare("
                         UPDATE production_orders
-                        SET project_no = ?, project_name = ?, work_type = ?, total_window_qty = ?, inquiry_id = ?, customer_id = ?,
+                        SET project_no = ?, project_name = ?, site_type_id = ?, total_window_qty = ?, inquiry_id = ?, customer_id = ?,
                             lead_name = ?, coating_shade_id = ?, start_date = ?, dispatch_date = ?, status = ?, remark = ?
                         WHERE id = ?
                     ");
                     $stmt->execute([
                         $projectNo,
                         $projectName,
-                        $workType,
+                        $siteTypeId,
                         $totalWindowQty,
                         $postInquiryId,
                         $customerId,
@@ -232,14 +237,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 } else {
                     $stmt = $pdo->prepare("
                         UPDATE production_orders
-                        SET project_no = ?, project_name = ?, work_type = ?, total_window_qty = ?, inquiry_id = ?, customer_id = ?,
+                        SET project_no = ?, project_name = ?, site_type_id = ?, total_window_qty = ?, inquiry_id = ?, customer_id = ?,
                             lead_name = ?, coating_shade_id = ?, start_date = ?, dispatch_date = ?, status = ?
                         WHERE id = ?
                     ");
                     $stmt->execute([
                         $projectNo,
                         $projectName,
-                        $workType,
+                        $siteTypeId,
                         $totalWindowQty,
                         $postInquiryId,
                         $customerId,
@@ -260,14 +265,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             $stmt = $pdo->prepare("
                 INSERT INTO production_orders
-                    (project_no, project_name, work_type, total_window_qty, inquiry_id, customer_id, lead_name,
+                    (project_no, project_name, site_type_id, total_window_qty, inquiry_id, customer_id, lead_name,
                      coating_shade_id, start_date, dispatch_date, status, site_clearance, remark, created_by)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ");
             $stmt->execute([
                 $projectNo,
                 $projectName,
-                $workType,
+                $siteTypeId,
                 $totalWindowQty,
                 $postInquiryId,
                 $customerId,
@@ -301,6 +306,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 $customers = $pdo->query("SELECT id, customer_name FROM customers WHERE is_active = 1 ORDER BY customer_name")->fetchAll(PDO::FETCH_ASSOC);
 $coatingShades = $pdo->query("SELECT id, shade_name FROM coating_shades WHERE is_active = 1 ORDER BY shade_name")->fetchAll(PDO::FETCH_ASSOC);
+$siteTypes = $pdo->query("SELECT id, site_type_name FROM site_types WHERE is_active = 1 ORDER BY site_type_name")->fetchAll(PDO::FETCH_ASSOC);
 
 $defaultProjectNo = $editRow['project_no'] ?? '';
 $formProjectName = $editRow['project_name'] ?? '';
@@ -318,7 +324,7 @@ $formDispatchDate = $editRow['dispatch_date'] ?? '';
 $formSiteClearance = (int) ($editRow['site_clearance'] ?? 0) === 1;
 $formRemark = ''; // always add new; history shows on production page
 $canSiteClearance = canManageSiteClearance($pdo);
-$formWorkType = trim((string) ($editRow['work_type'] ?? ''));
+$formSiteTypeId = (int) ($editRow['site_type_id'] ?? ($inquiryRow['site_type_id'] ?? 0));
 
 include dirname(__DIR__) . '/includes/header.php';
 ?>
@@ -348,20 +354,16 @@ include dirname(__DIR__) . '/includes/header.php';
                 <?php endif; ?>
 
                 <div class="row g-3">
-                    <div class="col-12">
-                        <label class="form-label text-muted small fw-bold">Work Type <span class="text-danger">*</span></label>
-                        <div class="d-flex flex-wrap gap-3">
-                            <div class="form-check">
-                                <input class="form-check-input" type="radio" name="work_type" id="work_type_project"
-                                       value="Project Work" required <?= $formWorkType === 'Project Work' ? 'checked' : '' ?>>
-                                <label class="form-check-label fw-semibold" for="work_type_project">Project Work</label>
-                            </div>
-                            <div class="form-check">
-                                <input class="form-check-input" type="radio" name="work_type" id="work_type_retail"
-                                       value="Retail Work" <?= $formWorkType === 'Retail Work' ? 'checked' : '' ?>>
-                                <label class="form-check-label fw-semibold" for="work_type_retail">Retail Work</label>
-                            </div>
-                        </div>
+                    <div class="col-md-6">
+                        <label class="form-label text-muted small fw-bold">Site Type <span class="text-danger">*</span></label>
+                        <select name="site_type_id" class="form-select js-select2" required data-placeholder="Select Site Type">
+                            <option value="">Select Site Type</option>
+                            <?php foreach ($siteTypes as $st): ?>
+                                <option value="<?= (int) $st['id'] ?>" <?= $formSiteTypeId === (int) $st['id'] ? 'selected' : '' ?>>
+                                    <?= htmlspecialchars($st['site_type_name']) ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
                     </div>
 
                     <div class="col-12">

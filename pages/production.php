@@ -1044,18 +1044,43 @@ if ($filterWork === '' || strcasecmp($filterWork, 'All') === 0) {
 }
 $q = trim((string) ($_GET['q'] ?? ''));
 
+$siteTypesFilter = [];
+try {
+    $siteTypesFilter = $pdo->query("SELECT id, site_type_name FROM site_types WHERE is_active = 1 ORDER BY site_type_name")->fetchAll(PDO::FETCH_ASSOC) ?: [];
+} catch (Throwable $e) {
+    $siteTypesFilter = [];
+}
+$siteTypeFilterMap = [];
+foreach ($siteTypesFilter as $stRow) {
+    $siteTypeFilterMap[(int) $stRow['id']] = (string) $stRow['site_type_name'];
+}
+
 $where = ['1=1'];
 $params = [];
-// Project Work / Retail Work = active by work type; Completed Work = finished orders
-if ($filterWork === 'Project Work') {
-    $where[] = "work_type = 'Project Work'";
-    $where[] = "status <> 'Completed'";
-} elseif ($filterWork === 'Retail Work') {
-    $where[] = "work_type = 'Retail Work'";
-    $where[] = "status <> 'Completed'";
-} elseif ($filterWork === 'Completed Work' || $filterWork === 'Completed') {
+// Site Type filter (active orders) / Completed Work
+if ($filterWork === 'Completed Work' || $filterWork === 'Completed') {
     $where[] = "status = 'Completed'";
     $filterWork = 'Completed Work';
+} elseif ($filterWork !== 'All') {
+    $filterSiteTypeId = 0;
+    if (ctype_digit($filterWork)) {
+        $filterSiteTypeId = (int) $filterWork;
+    } else {
+        foreach ($siteTypeFilterMap as $stid => $stname) {
+            if (strcasecmp($stname, $filterWork) === 0) {
+                $filterSiteTypeId = (int) $stid;
+                break;
+            }
+        }
+    }
+    if ($filterSiteTypeId > 0 && isset($siteTypeFilterMap[$filterSiteTypeId])) {
+        $where[] = 'site_type_id = ?';
+        $params[] = $filterSiteTypeId;
+        $where[] = "status <> 'Completed'";
+        $filterWork = (string) $filterSiteTypeId;
+    } else {
+        $filterWork = 'All';
+    }
 }
 // All = no extra work/status filter
 if ($q !== '') {
@@ -1089,6 +1114,7 @@ if ($orders) {
     $customerIds = [];
     $shadeIds = [];
     $creatorIds = [];
+    $siteTypeIds = [];
     foreach ($orders as $o) {
         $iid = (int) ($o['inquiry_id'] ?? 0);
         if ($iid > 0) $inquiryIds[$iid] = $iid;
@@ -1098,6 +1124,21 @@ if ($orders) {
         if ($sid > 0) $shadeIds[$sid] = $sid;
         $uid = (int) ($o['created_by'] ?? 0);
         if ($uid > 0) $creatorIds[$uid] = $uid;
+        $stid = (int) ($o['site_type_id'] ?? 0);
+        if ($stid > 0) {
+            $siteTypeIds[$stid] = $stid;
+        }
+    }
+    $siteTypeMap = [];
+    if ($siteTypeIds) {
+        $ph = implode(',', array_fill(0, count($siteTypeIds), '?'));
+        $st = $pdo->prepare("SELECT id, site_type_name FROM site_types WHERE id IN ($ph)");
+        $st->execute(array_values($siteTypeIds));
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $siteTypeMap[(int) $row['id']] = (string) ($row['site_type_name'] ?? '');
+        }
+    } else {
+        $siteTypeMap = [];
     }
     $inquiryMap = [];
     if ($inquiryIds) {
@@ -1214,9 +1255,11 @@ if ($orders) {
         $cid = (int) ($ordRow['customer_id'] ?? 0);
         $shid = (int) ($ordRow['coating_shade_id'] ?? 0);
         $crid = (int) ($ordRow['created_by'] ?? 0);
+        $stid = (int) ($ordRow['site_type_id'] ?? 0);
         $ordRow['inquiry_no'] = $inquiryMap[$iid] ?? '';
         $ordRow['customer_name'] = $customerMap[$cid] ?? '';
         $ordRow['coating_shade_name'] = $shadeMap[$shid] ?? '';
+        $ordRow['site_type_name'] = $siteTypeMap[$stid] ?? '';
         $ordRow['created_by_name'] = (string) ($creatorMap[$crid]['name'] ?? '');
         $ordRow['created_by_username'] = (string) ($creatorMap[$crid]['username'] ?? '');
         if (!empty($flatByOrder[$oid])) {
@@ -1415,11 +1458,15 @@ include dirname(__DIR__) . '/includes/header.php';
                 <input type="text" name="q" value="<?= htmlspecialchars($q) ?>" class="form-control" placeholder="Search by project no, name, lead or inquiry">
             </div>
             <div class="col-md-3">
-                <label class="form-label text-muted small fw-bold mb-1">Work Filter</label>
-                <select name="work" class="form-select js-select2" data-placeholder="Select work filter">
-                    <?php foreach (['All', 'Project Work', 'Retail Work', 'Completed Work'] as $wf): ?>
-                        <option value="<?= htmlspecialchars($wf) ?>" <?= $filterWork === $wf ? 'selected' : '' ?>><?= htmlspecialchars($wf) ?></option>
+                <label class="form-label text-muted small fw-bold mb-1">Site Type</label>
+                <select name="work" class="form-select js-select2" data-placeholder="Select site type">
+                    <option value="All" <?= $filterWork === 'All' ? 'selected' : '' ?>>All</option>
+                    <?php foreach ($siteTypesFilter as $stOpt): ?>
+                        <option value="<?= (int) $stOpt['id'] ?>" <?= (string) $filterWork === (string) (int) $stOpt['id'] ? 'selected' : '' ?>>
+                            <?= htmlspecialchars($stOpt['site_type_name']) ?>
+                        </option>
                     <?php endforeach; ?>
+                    <option value="Completed Work" <?= $filterWork === 'Completed Work' ? 'selected' : '' ?>>Completed Work</option>
                 </select>
             </div>
             <div class="col-md-4 d-flex gap-2">
@@ -1933,7 +1980,7 @@ $planOwners = [
 
         <div class="prod-order-meta">
             <div><span>Sr No.</span><strong><?= (int) $srNo ?></strong></div>
-            <div><span>Work Type</span><strong><?= htmlspecialchars(trim((string) ($o['work_type'] ?? '')) ?: '—') ?></strong></div>
+            <div><span>Site Type</span><strong><?= htmlspecialchars(trim((string) ($o['site_type_name'] ?? '')) ?: '—') ?></strong></div>
             <div><span>Windows</span><strong><?= (int) $o['total_window_qty'] ?></strong></div>
             <div><span>Shade</span><strong><?= htmlspecialchars($o['coating_shade_name'] ?? '—') ?></strong></div>
             <div><span>Start</span><strong><?= htmlspecialchars($startTxt) ?></strong></div>

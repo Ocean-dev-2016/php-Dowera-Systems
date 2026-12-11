@@ -1436,7 +1436,7 @@ function getUserPlanningAccess(PDO $pdo, ?int $userId = null): array {
  */
 function ensureProductionOrdersSchema(PDO $pdo): void {
     static $ready = false;
-    if ($ready || !empty($_SESSION['_prod_orders_schema_v4'])) {
+    if ($ready || !empty($_SESSION['_prod_orders_schema_v6'])) {
         $ready = true;
         return;
     }
@@ -1445,7 +1445,7 @@ function ensureProductionOrdersSchema(PDO $pdo): void {
             `id` int(11) NOT NULL AUTO_INCREMENT,
             `project_no` varchar(50) NOT NULL,
             `project_name` varchar(200) NOT NULL,
-            `work_type` enum('Project Work','Retail Work') DEFAULT NULL,
+            `site_type_id` int(11) DEFAULT NULL,
             `total_window_qty` int(11) NOT NULL DEFAULT 0,
             `inquiry_id` int(11) DEFAULT NULL,
             `customer_id` int(11) DEFAULT NULL,
@@ -1454,6 +1454,8 @@ function ensureProductionOrdersSchema(PDO $pdo): void {
             `start_date` date DEFAULT NULL,
             `dispatch_date` date DEFAULT NULL,
             `status` enum('Pending','In Production','Completed') NOT NULL DEFAULT 'Pending',
+            `site_clearance` tinyint(1) NOT NULL DEFAULT 0,
+            `remark` text DEFAULT NULL,
             `created_by` int(11) DEFAULT NULL,
             `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
             `updated_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -1462,7 +1464,8 @@ function ensureProductionOrdersSchema(PDO $pdo): void {
             UNIQUE KEY `inquiry_id` (`inquiry_id`),
             KEY `idx_po_customer` (`customer_id`),
             KEY `idx_po_status` (`status`),
-            KEY `idx_po_shade` (`coating_shade_id`)
+            KEY `idx_po_shade` (`coating_shade_id`),
+            KEY `idx_po_site_type` (`site_type_id`)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     ");
 
@@ -1471,8 +1474,8 @@ function ensureProductionOrdersSchema(PDO $pdo): void {
         'coating_shade_id' => "ALTER TABLE production_orders ADD COLUMN coating_shade_id INT(11) DEFAULT NULL AFTER lead_name",
         'start_date' => "ALTER TABLE production_orders ADD COLUMN start_date DATE DEFAULT NULL AFTER coating_shade_id",
         'dispatch_date' => "ALTER TABLE production_orders ADD COLUMN dispatch_date DATE DEFAULT NULL AFTER start_date",
-        'work_type' => "ALTER TABLE production_orders ADD COLUMN work_type ENUM('Project Work','Retail Work') DEFAULT NULL AFTER project_name",
-        'site_clearance' => "ALTER TABLE production_orders ADD COLUMN site_clearance TINYINT(1) NOT NULL DEFAULT 0 AFTER work_type",
+        'site_type_id' => "ALTER TABLE production_orders ADD COLUMN site_type_id INT(11) DEFAULT NULL AFTER project_name",
+        'site_clearance' => "ALTER TABLE production_orders ADD COLUMN site_clearance TINYINT(1) NOT NULL DEFAULT 0 AFTER site_type_id",
         'remark' => "ALTER TABLE production_orders ADD COLUMN remark TEXT DEFAULT NULL AFTER site_clearance",
     ];
     foreach ($cols as $col => $sql) {
@@ -1485,8 +1488,24 @@ function ensureProductionOrdersSchema(PDO $pdo): void {
             }
         }
     }
-    unset($_SESSION['_prod_orders_schema'], $_SESSION['_prod_orders_schema_v2'], $_SESSION['_prod_orders_schema_v3']);
-    $_SESSION['_prod_orders_schema_v4'] = 1;
+    // Remove legacy Work Type column (replaced by site_type_id)
+    try {
+        $pdo->query("SELECT `work_type` FROM production_orders LIMIT 1");
+        $pdo->exec("ALTER TABLE production_orders DROP COLUMN `work_type`");
+    } catch (Throwable $e) {
+    }
+    try {
+        $pdo->exec("ALTER TABLE production_orders ADD KEY `idx_po_site_type` (`site_type_id`)");
+    } catch (Throwable $e) {
+    }
+    unset(
+        $_SESSION['_prod_orders_schema'],
+        $_SESSION['_prod_orders_schema_v2'],
+        $_SESSION['_prod_orders_schema_v3'],
+        $_SESSION['_prod_orders_schema_v4'],
+        $_SESSION['_prod_orders_schema_v5']
+    );
+    $_SESSION['_prod_orders_schema_v6'] = 1;
     $ready = true;
 }
 
