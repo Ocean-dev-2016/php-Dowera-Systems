@@ -988,6 +988,114 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             }
 
+            // Jyoti: Glass Order Status → Jay (Glass received Status)
+            if ($type === 'glass_order') {
+                try {
+                    $notifTitle = 'Glass received Status';
+                    $notifMsg = $orderProjectNo . ' — Glass Order Status updated to "' . $newStatus['status_name']
+                        . '" (by ' . $changer . '). Please update Glass received Status.';
+                    $linkProd = BASE_URL . 'pages/production.php';
+                    $stJay = $pdo->prepare("
+                        SELECT DISTINCT u.id
+                        FROM users u
+                        INNER JOIN planning_type_roles ptr ON ptr.role_id = u.role_id
+                        WHERE u.is_active = 1
+                          AND ptr.planning_type = 'glass_received'
+                    ");
+                    $stJay->execute();
+                    foreach ($stJay->fetchAll(PDO::FETCH_COLUMN) ?: [] as $nid) {
+                        $nid = (int) $nid;
+                        if ($nid <= 0 || $nid === $userId) {
+                            continue;
+                        }
+                        pushNotification(
+                            $pdo,
+                            $nid,
+                            $notifTitle,
+                            $notifMsg,
+                            'System',
+                            'production',
+                            $orderId,
+                            $linkProd,
+                            $userId
+                        );
+                    }
+                } catch (Throwable $eNotif) {
+                }
+            }
+
+            // Tejas: Fabrication Done → Jay (Expected Completion Date)
+            if ($type === 'fabrication' && strcasecmp(trim((string) ($newStatus['status_name'] ?? '')), 'Done') === 0) {
+                try {
+                    $notifTitle = 'Expected Completion Date';
+                    $notifMsg = $orderProjectNo . ' — Fabrication: Done (by ' . $changer
+                        . '). Please enter Expected Completion Date.';
+                    $linkProd = BASE_URL . 'pages/production.php';
+                    $stJay = $pdo->prepare("
+                        SELECT DISTINCT u.id
+                        FROM users u
+                        INNER JOIN planning_type_roles ptr ON ptr.role_id = u.role_id
+                        WHERE u.is_active = 1
+                          AND ptr.planning_type = 'expected_completion'
+                    ");
+                    $stJay->execute();
+                    foreach ($stJay->fetchAll(PDO::FETCH_COLUMN) ?: [] as $nid) {
+                        $nid = (int) $nid;
+                        if ($nid <= 0 || $nid === $userId) {
+                            continue;
+                        }
+                        pushNotification(
+                            $pdo,
+                            $nid,
+                            $notifTitle,
+                            $notifMsg,
+                            'System',
+                            'production',
+                            $orderId,
+                            $linkProd,
+                            $userId
+                        );
+                    }
+                } catch (Throwable $eNotif) {
+                }
+            }
+
+            // Tejas & Sagar: Quality Check Done → Jay (Packing)
+            if ($type === 'quality_check' && strcasecmp(trim((string) ($newStatus['status_name'] ?? '')), 'Done') === 0) {
+                try {
+                    $notifTitle = 'Packing';
+                    $notifMsg = $orderProjectNo . ' — Quality Check: Done (by ' . $changer
+                        . '). Please update Packing.';
+                    $linkProd = BASE_URL . 'pages/production.php';
+                    $stJay = $pdo->prepare("
+                        SELECT DISTINCT u.id
+                        FROM users u
+                        INNER JOIN planning_type_roles ptr ON ptr.role_id = u.role_id
+                        WHERE u.is_active = 1
+                          AND ptr.planning_type = 'packing'
+                    ");
+                    $stJay->execute();
+                    foreach ($stJay->fetchAll(PDO::FETCH_COLUMN) ?: [] as $nid) {
+                        $nid = (int) $nid;
+                        if ($nid <= 0 || $nid === $userId) {
+                            continue;
+                        }
+                        pushNotification(
+                            $pdo,
+                            $nid,
+                            $notifTitle,
+                            $notifMsg,
+                            'System',
+                            'production',
+                            $orderId,
+                            $linkProd,
+                            $userId
+                        );
+                    }
+                } catch (Throwable $eNotif) {
+                }
+            }
+
             if ($type === 'glass_order') {
                 $successMsg = $label . ' updated to "' . $newStatus['status_name'] . '".';
                 $statusParts = [(string) $newStatus['status_name'], date('d M Y', strtotime((string) $statusDate))];
@@ -2027,22 +2135,20 @@ $planOwners = [
             <?php if ($isAdminView): ?>
             <div><span>Created</span><strong><?= htmlspecialchars($createdBy) ?></strong></div>
             <?php endif; ?>
+            <?php if ($canSiteClearance): ?>
             <div class="prod-site-clearance" data-role="site-clearance-wrap">
                 <span>Site Clearance</span>
                 <?php $scOn = (int) ($o['site_clearance'] ?? 0) === 1; ?>
-                <?php if ($canSiteClearance): ?>
-                    <label class="prod-sc-check">
-                        <input type="checkbox" class="form-check-input"
-                               data-role="site-clearance"
-                               data-order-id="<?= (int) $o['id'] ?>"
-                               <?= $scOn ? 'checked' : '' ?>
-                               onchange="toggleSiteClearance(this)">
-                        <strong data-role="site-clearance-label"><?= $scOn ? 'Yes' : 'No' ?></strong>
-                    </label>
-                <?php else: ?>
-                    <strong data-role="site-clearance-label" class="<?= $scOn ? 'text-success' : 'text-muted' ?>"><?= $scOn ? 'Yes' : 'No' ?></strong>
-                <?php endif; ?>
+                <label class="prod-sc-check">
+                    <input type="checkbox" class="form-check-input"
+                           data-role="site-clearance"
+                           data-order-id="<?= (int) $o['id'] ?>"
+                           <?= $scOn ? 'checked' : '' ?>
+                           onchange="toggleSiteClearance(this)">
+                    <strong data-role="site-clearance-label"><?= $scOn ? 'Yes' : 'No' ?></strong>
+                </label>
             </div>
+            <?php endif; ?>
                     </div>
 
         <div class="prod-stage-grid<?= count($planCells) === 1 ? ' is-single' : '' ?>">

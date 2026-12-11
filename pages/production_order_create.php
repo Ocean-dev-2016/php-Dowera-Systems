@@ -453,11 +453,6 @@ include dirname(__DIR__) . '/includes/header.php';
                             <label class="form-check-label fw-semibold" for="site_clearance">Site Clearance done</label>
                         </div>
                     </div>
-                    <?php elseif ($editId > 0): ?>
-                    <div class="col-md-6">
-                        <label class="form-label text-muted small fw-bold">Site Clearance</label>
-                        <input type="text" class="form-control bg-light" readonly value="<?= $formSiteClearance ? 'Yes' : 'No' ?>">
-                    </div>
                     <?php endif; ?>
 
                     <div class="col-12">
