@@ -48,7 +48,7 @@ $defaultStatuses = [
     'production_report_cross_check' => ['Received', 'Complete'],
     'production_planning_report' => ['Taken in Process', 'Received'],
     'plited_integrated_order' => ['Order Done', 'Received', 'Partial Received', 'In Stock', 'NA', 'CONFIRMATION PENDING'],
-    'material_coating' => ['sent for coating', 'Material sorting', 'Received'],
+    'material_coating' => ['Sent for coating', 'Material sorting', 'Received'],
     'hardware_status' => ['Order Done', 'Received', 'Partial Received', 'In Stock', 'NA', 'CONFIRMATION PENDING'],
     'glass_order_intimation' => ['Please Order', 'Hold', 'NA', 'Customer Scope'],
     'glass_type_plant_site' => ['Entered'],
@@ -175,7 +175,7 @@ foreach ($defaultStatuses as $type => $names) {
         }
     } elseif ($type === 'material_coating') {
         $order = 1;
-        foreach (['sent for coating', 'Material sorting', 'Received'] as $name) {
+        foreach (['Sent for coating', 'Material sorting', 'Received'] as $name) {
             $seedIns->execute([$type, $name, $order++]);
         }
     } elseif ($type === 'hardware_status') {

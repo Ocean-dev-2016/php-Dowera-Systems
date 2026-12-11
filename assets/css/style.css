@@ -619,6 +619,162 @@ img {
     border-bottom-color: var(--border);
 }
 
+/* Bootstrap modals inherit body text color — force theme-aware surfaces */
+.modal-content {
+    background: var(--bg-card);
+    color: var(--text-primary);
+    border: 1px solid var(--border);
+}
+
+.modal-header,
+.modal-footer {
+    border-color: var(--border);
+    background: transparent;
+}
+
+.modal-title {
+    color: var(--text-primary);
+}
+
+.modal-body {
+    color: var(--text-primary);
+}
+
+.modal-body .text-muted,
+.modal-header .text-muted,
+.modal-footer .text-muted {
+    color: var(--text-muted) !important;
+}
+
+.modal .form-label,
+.modal label {
+    color: var(--text-primary);
+}
+
+.modal .form-control,
+.modal .form-select,
+.modal .form-control:focus,
+.modal .form-select:focus {
+    background: var(--bg-input);
+    color: var(--text-primary);
+    border-color: var(--border);
+}
+
+.modal .form-control::placeholder {
+    color: var(--text-faint);
+}
+
+.modal .form-control:disabled,
+.modal .form-select:disabled {
+    background: var(--bg-hover);
+    color: var(--text-muted);
+}
+
+.modal .bg-light {
+    background: var(--bg-card-alt) !important;
+    color: var(--text-primary);
+}
+
+.modal .btn-close {
+    filter: invert(1) grayscale(100%);
+    opacity: .7;
+}
+
+[data-theme="light"] .modal .btn-close {
+    filter: none;
+    opacity: .6;
+}
+
+.modal .btn-outline-secondary,
+.modal .btn-outline-dark {
+    color: var(--text-primary);
+    border-color: var(--border);
+}
+
+.modal .btn-outline-secondary:hover,
+.modal .btn-outline-dark:hover {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+    border-color: var(--border-hover);
+}
+
+/* Select2 theme-aware (filters + modals) */
+.select2-container--default .select2-selection--single {
+    background: var(--bg-input) !important;
+    border-color: var(--border) !important;
+    color: var(--text-primary) !important;
+    min-height: 38px;
+}
+
+.select2-container--default .select2-selection--single .select2-selection__rendered {
+    color: var(--text-primary) !important;
+    line-height: 36px;
+}
+
+.select2-container--default .select2-selection--single .select2-selection__placeholder {
+    color: var(--text-muted) !important;
+}
+
+.select2-container--default .select2-selection--single .select2-selection__arrow b {
+    border-color: var(--text-muted) transparent transparent transparent;
+}
+
+.select2-container--default .select2-dropdown {
+    background: var(--bg-card);
+    border-color: var(--border);
+    color: var(--text-primary);
+}
+
+.select2-container--default .select2-results__option {
+    color: var(--text-primary);
+}
+
+.select2-container--default .select2-results__option--highlighted.select2-results__option--selectable {
+    background: var(--red-primary);
+    color: #fff;
+}
+
+.select2-container--default .select2-search--dropdown .select2-search__field {
+    background: var(--bg-input);
+    color: var(--text-primary);
+    border-color: var(--border);
+}
+
+/* Global form controls (filters / create pages) */
+.form-control,
+.form-select {
+    background: var(--bg-input);
+    color: var(--text-primary);
+    border-color: var(--border);
+}
+
+.form-control:focus,
+.form-select:focus {
+    background: var(--bg-input);
+    color: var(--text-primary);
+    border-color: rgba(204, 0, 0, 0.45);
+    box-shadow: 0 0 0 .2rem rgba(204, 0, 0, 0.15);
+}
+
+.form-control::placeholder {
+    color: var(--text-faint);
+}
+
+.form-label {
+    color: var(--text-primary);
+}
+
+.btn-outline-dark {
+    color: var(--text-primary);
+    border-color: var(--border);
+}
+
+.btn-outline-dark:hover {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+    border-color: var(--border-hover);
+}
+
 /* ================================================================
    CARDS
    ================================================================ */
@@ -1945,14 +2101,18 @@ body,
     border-color: rgba(204, 0, 0, 0.2) !important;
 }
 
+html:not([data-theme="light"]) #quickAddLocationModal .modal-content,
+html:not([data-theme="light"]) #quickAddLocationModal .inq-modal,
 [data-theme="dark"] #quickAddLocationModal .modal-content,
 [data-theme="dark"] #quickAddLocationModal .inq-modal {
-    background: #1e1e1e;
+    background: var(--bg-card);
 }
 
+html:not([data-theme="light"]) #quickAddLocationModal .lms-control,
+html:not([data-theme="light"]) #quickAddLocationModal .form-control,
 [data-theme="dark"] #quickAddLocationModal .lms-control,
 [data-theme="dark"] #quickAddLocationModal .form-control {
-    background: #252525 !important;
-    color: #fff !important;
-    border-color: rgba(255, 255, 255, 0.1) !important;
+    background: var(--bg-input) !important;
+    color: var(--text-primary) !important;
+    border-color: var(--border) !important;
 }

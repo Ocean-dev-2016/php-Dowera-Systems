@@ -631,14 +631,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             } elseif ($type === 'glass_type_plant_site') {
                 $pq = trim((string) ($_POST['plant_qty'] ?? ''));
                 $sq = trim((string) ($_POST['site_qty'] ?? ''));
-                if ($pq === '' || !ctype_digit($pq)) {
-                    throw new Exception('Glass ordered plant quantity is required.');
+                if ($pq !== '' && !ctype_digit($pq)) {
+                    throw new Exception('Glass ordered plant quantity must be a valid number.');
                 }
-                if ($sq === '' || !ctype_digit($sq)) {
-                    throw new Exception('Glass ordered site quantity is required.');
+                if ($sq !== '' && !ctype_digit($sq)) {
+                    throw new Exception('Glass ordered site quantity must be a valid number.');
                 }
-                $plantQty = (int) $pq;
-                $siteQty = (int) $sq;
+                $plantQty = $pq !== '' ? (int) $pq : 0;
+                $siteQty = $sq !== '' ? (int) $sq : 0;
                 $measuredQty = null; // ordered qty field removed — plant + site only
             } elseif ($type === 'glass_exp_delivery') {
                 $sd = trim((string) ($_POST['status_date'] ?? ''));
@@ -648,14 +648,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $statusDate = $sd;
                 $pq = trim((string) ($_POST['plant_qty'] ?? ''));
                 $sq = trim((string) ($_POST['site_qty'] ?? ''));
-                if ($pq === '' || !ctype_digit($pq)) {
-                    throw new Exception('Plant quantity is required.');
+                if ($pq !== '' && !ctype_digit($pq)) {
+                    throw new Exception('Plant quantity must be a valid number.');
                 }
-                if ($sq === '' || !ctype_digit($sq)) {
-                    throw new Exception('Site quantity is required.');
+                if ($sq !== '' && !ctype_digit($sq)) {
+                    throw new Exception('Site quantity must be a valid number.');
                 }
-                $plantQty = (int) $pq;
-                $siteQty = (int) $sq;
+                $plantQty = $pq !== '' ? (int) $pq : 0;
+                $siteQty = $sq !== '' ? (int) $sq : 0;
             } elseif ($type === 'expected_completion') {
                 $sd = trim((string) ($_POST['status_date'] ?? ''));
                 if ($sd === '' || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $sd)) {
@@ -2753,6 +2753,49 @@ html:not([data-theme="light"]) .prod-stage-card.is-my-stage:not(.is-admin-view) 
 html:not([data-theme="light"]) .prod-stage-card.is-my-stage:not(.is-admin-view) .prod-stage-owners {
     color: #0f172a;
 }
+html:not([data-theme="light"]) .prod-stage-lock {
+    color: #94a3b8 !important;
+}
+html:not([data-theme="light"]) .prod-stage-by {
+    color: #94a3b8;
+}
+html:not([data-theme="light"]) .prod-entry-at {
+    color: #94a3b8;
+}
+html:not([data-theme="light"]) .prod-stage-history {
+    background: #131313;
+    border-color: rgba(255, 255, 255, .08);
+}
+html:not([data-theme="light"]) .prod-stage-history-title,
+html:not([data-theme="light"]) .prod-stage-history-empty,
+html:not([data-theme="light"]) .prod-hist-meta {
+    color: #94a3b8;
+}
+html:not([data-theme="light"]) .prod-hist-change {
+    color: #e2e8f0;
+}
+html:not([data-theme="light"]) .prod-dispatch-timing.is-early,
+html:not([data-theme="light"]) .prod-dispatch-timing.is-ontime {
+    background: rgba(22, 163, 74, .2);
+    color: #86efac;
+}
+html:not([data-theme="light"]) .prod-dispatch-timing.is-due {
+    background: rgba(245, 158, 11, .2);
+    color: #fcd34d;
+}
+html:not([data-theme="light"]) .prod-dispatch-timing.is-late,
+html:not([data-theme="light"]) .prod-dispatch-timing.is-overdue {
+    background: rgba(220, 38, 38, .22);
+    color: #fca5a5;
+}
+html:not([data-theme="light"]) #planningUpdateModal .alert-warning {
+    background: rgba(245, 158, 11, .12);
+    border-color: rgba(245, 158, 11, .35);
+    color: #fde68a;
+}
+html:not([data-theme="light"]) #planningUpdateModal .alert-warning .text-danger {
+    color: #fca5a5 !important;
+}
 .prod-stage-extra {
     margin-top: 4px;
     font-size: 11px;
@@ -2880,11 +2923,11 @@ html:not([data-theme="light"]) .prod-stage-card.is-my-stage:not(.is-admin-view) 
                 <div id="pu_plant_site_fields" style="display:none;">
                     <div class="row g-3">
                         <div class="col-6">
-                            <label class="form-label fw-bold small" id="pu_plant_qty_label">Glass Ordered Plant Qty <span class="text-danger">*</span></label>
+                            <label class="form-label fw-bold small" id="pu_plant_qty_label">Glass Ordered Plant Qty</label>
                             <input type="number" min="0" step="1" name="plant_qty" id="pu_plant_qty" class="form-control" placeholder="Enter plant quantity">
                         </div>
                         <div class="col-6">
-                            <label class="form-label fw-bold small" id="pu_site_qty_label">Glass Ordered Site Qty <span class="text-danger">*</span></label>
+                            <label class="form-label fw-bold small" id="pu_site_qty_label">Glass Ordered Site Qty</label>
                             <input type="number" min="0" step="1" name="site_qty" id="pu_site_qty" class="form-control" placeholder="Enter site quantity">
                         </div>
                     </div>
@@ -3500,14 +3543,14 @@ function openPlanningUpdate(orderId, projectNo, planningType, currentStatusId, m
     const plantLabelEl = document.getElementById('pu_plant_qty_label');
     const siteLabelEl = document.getElementById('pu_site_qty_label');
     if (plantLabelEl) {
-        plantLabelEl.innerHTML = isGlassExp
-            ? 'Plant Qty <span class="text-danger">*</span>'
-            : 'Glass Ordered Plant Qty <span class="text-danger">*</span>';
+        plantLabelEl.textContent = isGlassExp
+            ? 'Plant Qty'
+            : 'Glass Ordered Plant Qty';
     }
     if (siteLabelEl) {
-        siteLabelEl.innerHTML = isGlassExp
-            ? 'Site Qty <span class="text-danger">*</span>'
-            : 'Glass Ordered Site Qty <span class="text-danger">*</span>';
+        siteLabelEl.textContent = isGlassExp
+            ? 'Site Qty'
+            : 'Glass Ordered Site Qty';
     }
     if (plantEl) {
         plantEl.placeholder = isGlassExp ? 'Enter plant quantity' : 'Enter glass ordered plant quantity';
@@ -3532,13 +3575,13 @@ function openPlanningUpdate(orderId, projectNo, planningType, currentStatusId, m
     }
     if (isGlassOrder) fillGlassVendorSelect(Number(vendorId || 0));
     if (plantEl) {
-        plantEl.required = needsPlantSiteQty;
+        plantEl.required = false;
         plantEl.value = needsPlantSiteQty && (currentStatusId > 0 || Number(plantQty || 0) > 0 || Number(siteQty || 0) > 0)
             ? String(Number(plantQty || 0))
             : '';
     }
     if (siteEl) {
-        siteEl.required = needsPlantSiteQty;
+        siteEl.required = false;
         siteEl.value = needsPlantSiteQty && (currentStatusId > 0 || Number(plantQty || 0) > 0 || Number(siteQty || 0) > 0)
             ? String(Number(siteQty || 0))
             : '';

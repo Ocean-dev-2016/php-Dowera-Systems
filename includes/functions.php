@@ -1268,7 +1268,8 @@ function ensureRawMaterialPlanners(PDO $pdo): void {
             $statusIns->execute(['plited_integrated_order', $sname, $pioOrder++]);
         }
         $mcOrder = 1;
-        foreach (['sent for coating', 'Material sorting', 'Received'] as $sname) {
+        $pdo->prepare("UPDATE planning_status_masters SET status_name = 'Sent for coating' WHERE type = 'material_coating' AND BINARY status_name = 'sent for coating'")->execute();
+        foreach (['Sent for coating', 'Material sorting', 'Received'] as $sname) {
             $statusIns->execute(['material_coating', $sname, $mcOrder++]);
         }
         $hsOrder = 1;
