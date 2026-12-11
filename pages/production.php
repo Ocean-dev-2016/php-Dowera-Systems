@@ -441,6 +441,11 @@ $canDelete = can('production', 'delete');
 $isSuperAdmin = (($_SESSION['role_slug'] ?? '') === 'super_admin');
 $canSiteClearance = canManageSiteClearance($pdo);
 [$isAdminView, $mappedPlanningTypes] = getUserPlanningAccess($pdo);
+// Drop legacy merged stages if still mapped on older sessions/roles
+$mappedPlanningTypes = array_values(array_filter(
+    (array) $mappedPlanningTypes,
+    static fn($t) => !in_array($t, ['glass_exp_delivery', 'glass_ordered_qty'], true)
+));
 // Staff: pending own stages → bell notification (replaces popup)
 if (!$isAdminView && !empty($_SESSION['user_id'])) {
     try {
@@ -2905,7 +2910,7 @@ html:not([data-theme="light"]) #planningUpdateModal .alert-warning .text-danger 
                 </div>
                 <div id="pu_plant_site_fields" style="display:none;">
                     <div class="row g-3">
-                        <div class="col-6">
+                        <div class="col-md-6">
                             <label class="form-label fw-bold small" id="pu_plant_qty_label">Glass Ordered Plant Qty <span class="text-danger">*</span></label>
                             <input type="number" min="0" step="1" name="plant_qty" id="pu_plant_qty" class="form-control" placeholder="Enter plant quantity" oninput="syncGlassPlantSiteExpFields()">
                             <div class="mt-2" id="pu_plant_exp_wrap" style="display:none;">
@@ -2913,7 +2918,7 @@ html:not([data-theme="light"]) #planningUpdateModal .alert-warning .text-danger 
                                 <input type="date" name="plant_exp_date" id="pu_plant_exp_date" class="form-control">
                             </div>
                         </div>
-                        <div class="col-6">
+                        <div class="col-md-6">
                             <label class="form-label fw-bold small" id="pu_site_qty_label">Glass Ordered Site Qty <span class="text-danger">*</span></label>
                             <input type="number" min="0" step="1" name="site_qty" id="pu_site_qty" class="form-control" placeholder="Enter site quantity" oninput="syncGlassPlantSiteExpFields()">
                             <div class="mt-2" id="pu_site_exp_wrap" style="display:none;">
@@ -3153,6 +3158,37 @@ function syncGlassPlantSiteExpFields(opts) {
         siteExpEl.required = showSiteExp;
         if (!showSiteExp && clearHidden) siteExpEl.value = '';
     }
+}
+
+function validateGlassPlantSiteExpDates() {
+    const type = document.getElementById('pu_planning_type')?.value || '';
+    if (type !== 'glass_type_plant_site') return true;
+    syncGlassPlantSiteExpFields();
+    const plantQty = Number(document.getElementById('pu_plant_qty')?.value || 0);
+    const siteQty = Number(document.getElementById('pu_site_qty')?.value || 0);
+    const plantExp = String(document.getElementById('pu_plant_exp_date')?.value || '').trim();
+    const siteExp = String(document.getElementById('pu_site_exp_date')?.value || '').trim();
+    if (!(Number.isFinite(plantQty) && plantQty >= 0) || String(document.getElementById('pu_plant_qty')?.value || '').trim() === '') {
+        alert('Glass ordered plant quantity is required.');
+        document.getElementById('pu_plant_qty')?.focus();
+        return false;
+    }
+    if (!(Number.isFinite(siteQty) && siteQty >= 0) || String(document.getElementById('pu_site_qty')?.value || '').trim() === '') {
+        alert('Glass ordered site quantity is required.');
+        document.getElementById('pu_site_qty')?.focus();
+        return false;
+    }
+    if (plantQty > 0 && !/^\d{4}-\d{2}-\d{2}$/.test(plantExp)) {
+        alert('Glass expected delivery date Plant is required when Plant Qty is greater than 0.');
+        document.getElementById('pu_plant_exp_date')?.focus();
+        return false;
+    }
+    if (siteQty > 0 && !/^\d{4}-\d{2}-\d{2}$/.test(siteExp)) {
+        alert('Glass expected delivery date Site is required when Site Qty is greater than 0.');
+        document.getElementById('pu_site_exp_date')?.focus();
+        return false;
+    }
+    return true;
 }
 
 function syncInstallationPending() {
@@ -3897,14 +3933,10 @@ function applyPlanningLiveRow(row) {
             : String(v);
         let parts = [];
         if (row.planning_type === 'glass_type_plant_site') {
-            if (row.plant_qty !== null && row.plant_qty !== undefined && row.plant_qty !== '') {
-                parts.push('Plant: <strong data-role="plant-qty">' + escHtml(row.plant_qty) + '</strong>');
-            }
-            if (row.site_qty !== null && row.site_qty !== undefined && row.site_qty !== '') {
-                parts.push('Site: <strong data-role="site-qty">' + escHtml(row.site_qty) + '</strong>');
-            }
-            if (dt) parts.push('Plant Exp: <strong data-role="plant-exp-date">' + escHtml(fmt(dt)) + '</strong>');
-            if (cdt) parts.push('Site Exp: <strong data-role="site-exp-date">' + escHtml(fmt(cdt)) + '</strong>');
+            parts.push('Plant: <strong data-role="plant-qty">' + escHtml(row.plant_qty != null ? row.plant_qty : 0) + '</strong>');
+            parts.push('Site: <strong data-role="site-qty">' + escHtml(row.site_qty != null ? row.site_qty : 0) + '</strong>');
+            if (dt) parts.push('<br>Plant Exp: <strong data-role="plant-exp-date">' + escHtml(fmt(dt)) + '</strong>');
+            if (cdt) parts.push((dt ? ' · ' : '<br>') + 'Site Exp: <strong data-role="site-exp-date">' + escHtml(fmt(cdt)) + '</strong>');
         } else if (row.planning_type === 'installation' && qty !== null && qty !== undefined && qty !== '') {
             const orderCard = card.closest('.prod-order-card');
             const wq = Number(row.window_qty != null ? row.window_qty : (orderCard ? orderCard.getAttribute('data-window-qty') : 0) || 0);
@@ -3939,7 +3971,14 @@ function applyPlanningLiveRow(row) {
         }
         if (parts.length) {
             extraEl.style.display = '';
-            extraEl.innerHTML = parts.join(' · ');
+            if (row.planning_type === 'glass_type_plant_site') {
+                // First two parts are Plant/Site qty joined by · ; date parts already include separators
+                const qtyBits = parts.slice(0, 2).join(' · ');
+                const dateBits = parts.slice(2).join('');
+                extraEl.innerHTML = qtyBits + dateBits;
+            } else {
+                extraEl.innerHTML = parts.join(' · ');
+            }
         }
     }
 
@@ -4060,6 +4099,7 @@ async function refreshPlanningLive(forceHistory) {
         form.addEventListener('submit', async function (e) {
             e.preventDefault();
             if (!validateFinalMeasurementPartialQty()) return;
+            if (!validateGlassPlantSiteExpDates()) return;
             const fd = new FormData(form);
             fd.set('ajax', '1');
             const btn = form.querySelector('button[type="submit"]');
