@@ -49,13 +49,13 @@ try {
     if ($action === 'mark_read') {
         $id = (int)($_POST['id'] ?? $_GET['id'] ?? 0);
         if ($id <= 0) notifJson(['ok' => false, 'msg' => 'Invalid notification'], 422);
-        $st = $pdo->prepare("UPDATE notifications SET is_read=1 WHERE id=? AND user_id=?");
+        $st = $pdo->prepare("UPDATE notifications SET is_read=1, read_at=NOW() WHERE id=? AND user_id=?");
         $st->execute([$id, $userId]);
         notifJson(['ok' => true]);
     }
 
     if ($action === 'mark_all_read') {
-        $st = $pdo->prepare("UPDATE notifications SET is_read=1 WHERE user_id=? AND is_read=0");
+        $st = $pdo->prepare("UPDATE notifications SET is_read=1, read_at=NOW() WHERE user_id=? AND is_read=0");
         $st->execute([$userId]);
         notifJson(['ok' => true]);
     }

@@ -287,6 +287,8 @@ function ensureNotificationsSchema(PDO $pdo): void {
     catch (Throwable $e) { try { $pdo->exec("ALTER TABLE notifications ADD COLUMN link_url VARCHAR(255) NULL AFTER reference_id"); } catch (Throwable $e2) {} }
     try { $pdo->query("SELECT created_by FROM notifications LIMIT 1"); }
     catch (Throwable $e) { try { $pdo->exec("ALTER TABLE notifications ADD COLUMN created_by INT(11) NULL AFTER is_read"); } catch (Throwable $e2) {} }
+    try { $pdo->query("SELECT read_at FROM notifications LIMIT 1"); }
+    catch (Throwable $e) { try { $pdo->exec("ALTER TABLE notifications ADD COLUMN read_at DATETIME NULL DEFAULT NULL AFTER is_read"); } catch (Throwable $e2) {} }
     try { $pdo->exec("ALTER TABLE notifications ADD INDEX idx_notifications_user_read (user_id, is_read)"); } catch (Throwable $e) {}
     try {
         $pdo->exec("ALTER TABLE notifications MODIFY COLUMN reference_type enum('inquiry','followup','visit','attendance','production') DEFAULT NULL");
@@ -576,20 +578,29 @@ function ensurePendingProductionEntryNotifications(PDO $pdo, int $userId): int {
         return 0;
     }
 
-    // Do not flood: if unread reminder exists in last 2 minutes, keep it
-    $recent = $pdo->prepare("
+    // Keep existing unread reminder visible until user marks it as read
+    $unreadStmt = $pdo->prepare("
         SELECT id FROM notifications
         WHERE user_id = ? AND title = 'Pending Entry Reminder' AND is_read = 0
-          AND created_at >= (NOW() - INTERVAL 2 MINUTE)
         ORDER BY id DESC LIMIT 1
     ");
-    $recent->execute([$userId]);
-    if ($recent->fetchColumn()) {
+    $unreadStmt->execute([$userId]);
+    if ($unreadStmt->fetchColumn()) {
         return 0;
     }
 
-    // Mark older unread reminders read, then create a fresh hammer notification
-    $clearStmt->execute([$userId]);
+    // After user marks as read, wait 10 minutes before showing the reminder again
+    $cooldownStmt = $pdo->prepare("
+        SELECT id FROM notifications
+        WHERE user_id = ? AND title = 'Pending Entry Reminder' AND is_read = 1
+          AND COALESCE(read_at, created_at) >= (NOW() - INTERVAL 10 MINUTE)
+        ORDER BY id DESC LIMIT 1
+    ");
+    $cooldownStmt->execute([$userId]);
+    if ($cooldownStmt->fetchColumn()) {
+        return 0;
+    }
+
     $msg = "Your production entries are still pending. Please update them.\n" . implode("\n", array_slice($lines, 0, 10));
     if (count($lines) > 10) {
         $msg .= "\n+ " . (count($lines) - 10) . ' more';
