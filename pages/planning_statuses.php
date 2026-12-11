@@ -31,9 +31,7 @@ $defaultTypes = [
     ['quality_check', 'Quality Check', 21],
     ['packing', 'Packing', 22],
     ['dispatch', 'Dispatch Status & Date', 23],
-    ['material_lifting', 'Material Lifting', 24],
-    ['glass_lifting', 'Glass Lifting', 25],
-    ['installation', 'Installation Status', 26],
+    ['installation', 'Installation / Frame & Glass Lifting', 26],
 ];
 
 $defaultStatuses = [
@@ -58,8 +56,6 @@ $defaultStatuses = [
     'quality_check' => ['In process', 'Done'],
     'packing' => ['In process', 'Done'],
     'dispatch' => ['Dispatch Done', 'Ready for Dispatch', 'Partial Dispatch'],
-    'material_lifting' => ['Complete', 'Pending'],
-    'glass_lifting' => ['Complete', 'Pending'],
     'installation' => ['Entered'],
 ];
 
@@ -223,9 +219,6 @@ foreach ($defaultStatuses as $type => $names) {
         foreach (['Dispatch Done', 'Ready for Dispatch', 'Partial Dispatch'] as $name) {
             $seedIns->execute([$type, $name, $order++]);
         }
-    } elseif ($type === 'material_lifting' || $type === 'glass_lifting') {
-        $seedIns->execute([$type, 'Complete', 1]);
-        $seedIns->execute([$type, 'Pending', 2]);
     } elseif ($type === 'installation') {
         $seedIns->execute([$type, 'Entered', 1]);
     }

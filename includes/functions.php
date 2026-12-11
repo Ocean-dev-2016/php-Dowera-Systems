@@ -475,9 +475,7 @@ function ensurePendingProductionEntryNotifications(PDO $pdo, int $userId): int {
         'quality_check' => 'Quality Check',
         'packing' => 'Packing',
         'dispatch' => 'Dispatch Status & Date',
-        'material_lifting' => 'Material Lifting',
-        'glass_lifting' => 'Glass Lifting',
-        'installation' => 'Installation Status',
+        'installation' => 'Installation / Frame & Glass Lifting',
     ];
 
     $orders = $pdo->query("SELECT id, project_no FROM production_orders ORDER BY id DESC LIMIT 200")->fetchAll(PDO::FETCH_ASSOC) ?: [];
@@ -502,7 +500,7 @@ function ensurePendingProductionEntryNotifications(PDO $pdo, int $userId): int {
     ])));
     $typePh = implode(',', array_fill(0, count($needTypes), '?'));
     $pSt = $pdo->prepare("
-        SELECT production_order_id, planning_type, status_id, measured_qty, status_date, complete_date, plant_qty, site_qty
+        SELECT production_order_id, planning_type, status_id, measured_qty, status_date, complete_date, plant_qty, site_qty, frame_lifting, glass_lifting
         FROM production_order_planning
         WHERE production_order_id IN ($ph) AND planning_type IN ($typePh)
     ");
@@ -532,7 +530,13 @@ function ensurePendingProductionEntryNotifications(PDO $pdo, int $userId): int {
             }
             return true;
         }
-        if ($type === 'installation' || $type === 'glass_received') {
+        if ($type === 'installation') {
+            $frame = trim((string) ($row['frame_lifting'] ?? ''));
+            $glass = trim((string) ($row['glass_lifting'] ?? ''));
+            return $frame !== '' && $glass !== ''
+                && $row['measured_qty'] !== null && $row['measured_qty'] !== '';
+        }
+        if ($type === 'glass_received') {
             return !empty($row['status_id'])
                 && $row['measured_qty'] !== null && $row['measured_qty'] !== '';
         }
@@ -556,15 +560,15 @@ function ensurePendingProductionEntryNotifications(PDO $pdo, int $userId): int {
         $dispatchOk = $isStageSet('dispatch', $plans['dispatch'] ?? null);
 
         foreach ($myTypes as $type) {
-            if ($type === 'glass_ordered_qty' || $type === 'glass_exp_delivery') {
-                continue; // removed — merged into glass_type_plant_site
+            if ($type === 'glass_ordered_qty' || $type === 'glass_exp_delivery' || $type === 'material_lifting' || $type === 'glass_lifting') {
+                continue; // removed — merged into other stages
             }
             $locked = false;
             if (in_array($type, ['final_production_size', 'production_report_print'], true)) {
                 $locked = !$fpaOk;
             } elseif ($type === 'production_report_cross_check') {
                 $locked = !($dollyOk && $dishaOk);
-            } elseif (in_array($type, ['material_lifting', 'glass_lifting', 'installation'], true)) {
+            } elseif ($type === 'installation') {
                 $locked = !$dispatchOk;
             }
             if ($locked) {
@@ -841,7 +845,7 @@ function ensureProductionPlanningSchema(PDO $pdo): void {
 /** Extra planning fields: measured qty, dates, plant/site glass qty, vendor, estimation, remark. */
 function ensureProductionPlanningExtraCols(PDO $pdo): void {
     static $ready = false;
-    if ($ready || !empty($_SESSION['_prod_plan_extra_cols_v6'])) {
+    if ($ready || !empty($_SESSION['_prod_plan_extra_cols_v7'])) {
         $ready = true;
         return;
     }
@@ -854,6 +858,8 @@ function ensureProductionPlanningExtraCols(PDO $pdo): void {
         'vendor_id' => "ALTER TABLE production_order_planning ADD COLUMN vendor_id INT(11) DEFAULT NULL AFTER site_qty",
         'estimation_no' => "ALTER TABLE production_order_planning ADD COLUMN estimation_no VARCHAR(120) DEFAULT NULL AFTER vendor_id",
         'remark' => "ALTER TABLE production_order_planning ADD COLUMN remark TEXT DEFAULT NULL AFTER estimation_no",
+        'frame_lifting' => "ALTER TABLE production_order_planning ADD COLUMN frame_lifting VARCHAR(40) DEFAULT NULL AFTER remark",
+        'glass_lifting' => "ALTER TABLE production_order_planning ADD COLUMN glass_lifting VARCHAR(40) DEFAULT NULL AFTER frame_lifting",
     ];
     foreach ($cols as $col => $ddl) {
         try {
@@ -869,9 +875,10 @@ function ensureProductionPlanningExtraCols(PDO $pdo): void {
         $_SESSION['_prod_plan_extra_cols_v2'],
         $_SESSION['_prod_plan_extra_cols_v3'],
         $_SESSION['_prod_plan_extra_cols_v4'],
-        $_SESSION['_prod_plan_extra_cols_v5']
+        $_SESSION['_prod_plan_extra_cols_v5'],
+        $_SESSION['_prod_plan_extra_cols_v6']
     );
-    $_SESSION['_prod_plan_extra_cols_v6'] = 1;
+    $_SESSION['_prod_plan_extra_cols_v7'] = 1;
     $ready = true;
 }
 
@@ -1129,6 +1136,106 @@ function ensurePlanningRole(PDO $pdo, string $slug, string $name, string $descri
 }
 
 /**
+ * Merge Material Lifting + Glass Lifting into installation (Frame / Glass lifting + Completed QTY).
+ */
+function migrateLiftingIntoInstallation(PDO $pdo): void {
+    try {
+        ensureProductionPlanningExtraCols($pdo);
+        $pdo->prepare("INSERT IGNORE INTO planning_master_types (type_key, type_name, display_order, is_active) VALUES (?, ?, ?, 1)")
+            ->execute(['installation', 'Installation / Frame & Glass Lifting', 26]);
+        $pdo->prepare("INSERT IGNORE INTO planning_status_masters (type, status_name, display_order, is_active) VALUES (?, ?, ?, 1)")
+            ->execute(['installation', 'Entered', 1]);
+        $pdo->prepare("UPDATE planning_master_types SET type_name = ? WHERE type_key = 'installation'")
+            ->execute(['Installation / Frame & Glass Lifting']);
+
+        $liftRows = $pdo->query("
+            SELECT production_order_id, planning_type, status_id, measured_qty, updated_by
+            FROM production_order_planning
+            WHERE planning_type IN ('material_lifting', 'glass_lifting')
+        ")->fetchAll(PDO::FETCH_ASSOC) ?: [];
+
+        if ($liftRows) {
+            $statusNames = [];
+            $sidList = [];
+            foreach ($liftRows as $lr) {
+                $sid = (int) ($lr['status_id'] ?? 0);
+                if ($sid > 0) {
+                    $sidList[$sid] = true;
+                }
+            }
+            if ($sidList) {
+                $ph = implode(',', array_fill(0, count($sidList), '?'));
+                $st = $pdo->prepare("SELECT id, status_name FROM planning_status_masters WHERE id IN ($ph)");
+                $st->execute(array_keys($sidList));
+                foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $s) {
+                    $statusNames[(int) $s['id']] = (string) $s['status_name'];
+                }
+            }
+
+            $byOrder = [];
+            foreach ($liftRows as $lr) {
+                $oid = (int) $lr['production_order_id'];
+                $ptype = (string) $lr['planning_type'];
+                $name = $statusNames[(int) ($lr['status_id'] ?? 0)] ?? '';
+                if (!isset($byOrder[$oid])) {
+                    $byOrder[$oid] = ['frame' => null, 'glass' => null, 'uid' => null];
+                }
+                if ($ptype === 'material_lifting' && $name !== '') {
+                    $byOrder[$oid]['frame'] = $name;
+                }
+                if ($ptype === 'glass_lifting' && $name !== '') {
+                    $byOrder[$oid]['glass'] = $name;
+                }
+                if (!empty($lr['updated_by'])) {
+                    $byOrder[$oid]['uid'] = (int) $lr['updated_by'];
+                }
+            }
+
+            $getInst = $pdo->prepare("
+                SELECT id, measured_qty, frame_lifting, glass_lifting, status_id
+                FROM production_order_planning
+                WHERE production_order_id = ? AND planning_type = 'installation'
+                LIMIT 1
+            ");
+            $updInst = $pdo->prepare("
+                UPDATE production_order_planning
+                SET frame_lifting = COALESCE(NULLIF(frame_lifting, ''), ?),
+                    glass_lifting = COALESCE(NULLIF(glass_lifting, ''), ?),
+                    updated_by = COALESCE(updated_by, ?),
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE production_order_id = ? AND planning_type = 'installation'
+            ");
+            $insInst = $pdo->prepare("
+                INSERT INTO production_order_planning
+                    (production_order_id, planning_type, status_id, frame_lifting, glass_lifting, updated_by)
+                VALUES (?, 'installation', ?, ?, ?, ?)
+            ");
+            $enteredId = (int) ($pdo->query("SELECT id FROM planning_status_masters WHERE type='installation' AND status_name='Entered' LIMIT 1")->fetchColumn() ?: 0);
+
+            foreach ($byOrder as $oid => $vals) {
+                $getInst->execute([$oid]);
+                $inst = $getInst->fetch(PDO::FETCH_ASSOC);
+                $frame = $vals['frame'];
+                $glass = $vals['glass'];
+                $uid = $vals['uid'];
+                if ($inst) {
+                    $updInst->execute([$frame, $glass, $uid, $oid]);
+                } else {
+                    $insInst->execute([$oid, $enteredId ?: null, $frame, $glass, $uid]);
+                }
+            }
+        }
+
+        $pdo->exec("DELETE FROM production_planning_history WHERE planning_type IN ('material_lifting','glass_lifting')");
+        $pdo->exec("DELETE FROM production_order_planning WHERE planning_type IN ('material_lifting','glass_lifting')");
+        $pdo->exec("DELETE FROM planning_type_roles WHERE planning_type IN ('material_lifting','glass_lifting')");
+        $pdo->exec("DELETE FROM planning_status_masters WHERE type IN ('material_lifting','glass_lifting')");
+        $pdo->exec("DELETE FROM planning_master_types WHERE type_key IN ('material_lifting','glass_lifting')");
+    } catch (Throwable $eRm) {
+    }
+}
+
+/**
  * Merge legacy glass_exp_delivery into glass_type_plant_site, then drop the old stage.
  * Plant qty > 0 → status_date (plant exp); Site qty > 0 → complete_date (site exp).
  */
@@ -1214,7 +1321,7 @@ function migrateGlassExpDeliveryIntoGlassType(PDO $pdo): void {
  */
 function ensureRawMaterialPlanners(PDO $pdo): void {
     static $ready = false;
-    if ($ready || !empty($_SESSION['_planning_seeded_v28'])) {
+    if ($ready || !empty($_SESSION['_planning_seeded_v29'])) {
         $ready = true;
         return;
     }
@@ -1240,16 +1347,16 @@ function ensureRawMaterialPlanners(PDO $pdo): void {
             }
         }
 
-        // Always merge/remove legacy glass_exp_delivery (even on fast path)
+        // Always merge/remove legacy stages (even on fast path)
         migrateGlassExpDeliveryIntoGlassType($pdo);
+        migrateLiftingIntoInstallation($pdo);
 
-        // Fast path: lifting + installation shared across 3 roles
-        $hasMatLift = (int) $pdo->query("SELECT COUNT(*) FROM planning_type_roles WHERE planning_type = 'material_lifting'")->fetchColumn();
-        $hasGlassLift = (int) $pdo->query("SELECT COUNT(*) FROM planning_type_roles WHERE planning_type = 'glass_lifting'")->fetchColumn();
+        // Fast path: installation shared across 3 roles + lifting stages removed
+        $hasMatLift = (int) $pdo->query("SELECT COUNT(*) FROM planning_master_types WHERE type_key = 'material_lifting'")->fetchColumn();
         $hasInstallShared = (int) $pdo->query("SELECT COUNT(DISTINCT role_id) FROM planning_type_roles WHERE planning_type = 'installation'")->fetchColumn();
-        if ($hasMatLift > 0 && $hasGlassLift > 0 && $hasInstallShared >= 3) {
-            unset($_SESSION['_planning_seeded_v26'], $_SESSION['_planning_seeded_v27']);
-            $_SESSION['_planning_seeded_v28'] = 1;
+        if ($hasMatLift === 0 && $hasInstallShared >= 3) {
+            unset($_SESSION['_planning_seeded_v26'], $_SESSION['_planning_seeded_v27'], $_SESSION['_planning_seeded_v28']);
+            $_SESSION['_planning_seeded_v29'] = 1;
             $ready = true;
             return;
         }
@@ -1307,9 +1414,8 @@ function ensureRawMaterialPlanners(PDO $pdo): void {
         $typeIns->execute(['quality_check', 'Quality Check', 21]);
         $typeIns->execute(['packing', 'Packing', 22]);
         $typeIns->execute(['dispatch', 'Dispatch Status & Date', 23]);
-        $typeIns->execute(['material_lifting', 'Material Lifting', 24]);
-        $typeIns->execute(['glass_lifting', 'Glass Lifting', 25]);
-        $typeIns->execute(['installation', 'Installation Status', 26]);
+        $typeIns->execute(['installation', 'Installation / Frame & Glass Lifting', 26]);
+        migrateLiftingIntoInstallation($pdo);
 
         $statusIns = $pdo->prepare("INSERT IGNORE INTO planning_status_masters (type, status_name, display_order, is_active) VALUES (?, ?, ?, 1)");
         foreach (['raw_material', 'hardware'] as $ptype) {
@@ -1382,17 +1488,13 @@ function ensureRawMaterialPlanners(PDO $pdo): void {
         foreach (['Dispatch Done', 'Ready for Dispatch', 'Partial Dispatch'] as $sname) {
             $statusIns->execute(['dispatch', $sname, $dispOrder++]);
         }
-        foreach (['material_lifting', 'glass_lifting'] as $liftType) {
-            $statusIns->execute([$liftType, 'Complete', 1]);
-            $statusIns->execute([$liftType, 'Pending', 2]);
-        }
         $statusIns->execute(['installation', 'Entered', 1]);
 
         $rmRole = ensurePlanningRole($pdo, 'raw_material_planning', 'Raw Material Planning', 'Raw Material + Material Coating + Fabrication + Expected Completion + Quality Check', 'planning_staff');
         $hwRole = ensurePlanningRole($pdo, 'hardware_planning', 'Hardware Planning', 'Hardware + Hardware Status + Quality Check', 'hardware_staff');
         $bothRole = ensurePlanningRole($pdo, 'rm_hw_planning', 'RM & Hardware Planning', 'RM + Hardware + Plited + Glass Order', 'rm_hw_staff');
         $miRole = ensurePlanningRole($pdo, 'measurement_inform_planning', 'Informing to take Measurements', 'Measurements + FPA + Cross check');
-        $fmRole = ensurePlanningRole($pdo, 'final_measurement_planning', 'Final Measurement + Lifting + Installation', 'Final Measurement, Material/Glass Lifting, Installation');
+        $fmRole = ensurePlanningRole($pdo, 'final_measurement_planning', 'Final Measurement + Installation', 'Final Measurement, Installation / Frame & Glass Lifting');
         $dollyRole = ensurePlanningRole($pdo, 'final_production_size_planning', 'Final Production Size', 'Final Production Size stage');
         $dishaRole = ensurePlanningRole($pdo, 'production_report_print_planning', 'Production Report Print', 'Production Report Print stage');
         $jayRole = ensurePlanningRole($pdo, 'production_planning_report_planning', 'Production Planning as per Report', 'Planning Report + Glass + Packing + Dispatch');
@@ -1419,8 +1521,6 @@ function ensureRawMaterialPlanners(PDO $pdo): void {
         $map->execute(['final_production_approval', $miRole]);
         $map->execute(['production_report_cross_check', $miRole]);
         $map->execute(['final_measurement', $fmRole]);
-        $map->execute(['material_lifting', $fmRole]);
-        $map->execute(['glass_lifting', $fmRole]);
         $map->execute(['installation', $fmRole]); // Gautam
         $map->execute(['installation', $jayRole]); // Jay
         $map->execute(['installation', $miRole]); // Marshal (admin-side)
@@ -1494,9 +1594,10 @@ function ensureRawMaterialPlanners(PDO $pdo): void {
             $_SESSION['_planning_seeded_v24'],
             $_SESSION['_planning_seeded_v25'],
             $_SESSION['_planning_seeded_v26'],
-            $_SESSION['_planning_seeded_v27']
+            $_SESSION['_planning_seeded_v27'],
+            $_SESSION['_planning_seeded_v28']
         );
-        $_SESSION['_planning_seeded_v28'] = 1;
+        $_SESSION['_planning_seeded_v29'] = 1;
         $ready = true;
     } catch (Throwable $e) {
     }

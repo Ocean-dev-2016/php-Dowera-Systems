@@ -178,7 +178,7 @@ if ($isAjaxLive) {
             $ph = implode(',', array_fill(0, count($orderIds), '?'));
             $st = $pdo->prepare("
                 SELECT production_order_id, planning_type, status_id, measured_qty, status_date, complete_date,
-                       plant_qty, site_qty, vendor_id, estimation_no, remark, updated_by, updated_at
+                       plant_qty, site_qty, vendor_id, estimation_no, remark, frame_lifting, glass_lifting, updated_by, updated_at
                 FROM production_order_planning
                 WHERE production_order_id IN ($ph)
                 $ajaxTypeFilter
@@ -188,7 +188,7 @@ if ($isAjaxLive) {
         } else {
             $rows = $pdo->query("
                 SELECT production_order_id, planning_type, status_id, measured_qty, status_date, complete_date,
-                       plant_qty, site_qty, vendor_id, estimation_no, remark, updated_by, updated_at
+                       plant_qty, site_qty, vendor_id, estimation_no, remark, frame_lifting, glass_lifting, updated_by, updated_at
                 FROM production_order_planning
                 WHERE 1=1
                 $ajaxTypeFilter
@@ -279,10 +279,25 @@ if ($isAjaxLive) {
                 if (!empty($r['status_date'])) {
                     $statusTxt .= ' · ' . date('d M Y', strtotime($r['status_date']));
                 }
-            } elseif ($ptype === 'installation' && isset($r['measured_qty']) && $r['measured_qty'] !== null && $r['measured_qty'] !== '') {
-                $compAjax = (int) $r['measured_qty'];
-                $pendAjax = max(0, $windowQty - $compAjax);
-                $statusTxt = 'Completed ' . $compAjax . ' · Pending ' . $pendAjax;
+            } elseif ($ptype === 'installation') {
+                $frameAjax = trim((string) ($r['frame_lifting'] ?? ''));
+                $glassAjax = trim((string) ($r['glass_lifting'] ?? ''));
+                $partsAjax = [];
+                if ($frameAjax !== '') {
+                    $partsAjax[] = 'Frame ' . $frameAjax;
+                }
+                if ($glassAjax !== '') {
+                    $partsAjax[] = 'Glass ' . $glassAjax;
+                }
+                if (isset($r['measured_qty']) && $r['measured_qty'] !== null && $r['measured_qty'] !== '') {
+                    $compAjax = (int) $r['measured_qty'];
+                    $pendAjax = max(0, $windowQty - $compAjax);
+                    $partsAjax[] = 'Completed ' . $compAjax;
+                    $partsAjax[] = 'Pending ' . $pendAjax;
+                }
+                if ($partsAjax) {
+                    $statusTxt = implode(' · ', $partsAjax);
+                }
             } elseif ($ptype === 'glass_received' && trim($statusName) !== '') {
                 $statusTxt = trim($statusName);
                 if (isset($r['measured_qty']) && $r['measured_qty'] !== null && $r['measured_qty'] !== '') {
@@ -318,6 +333,8 @@ if ($isAjaxLive) {
                 'complete_date_disp' => !empty($r['complete_date']) ? date('d M Y', strtotime($r['complete_date'])) : '',
                 'plant_qty' => $plantQtyAjax,
                 'site_qty' => $siteQtyAjax,
+                'frame_lifting' => trim((string) ($r['frame_lifting'] ?? '')),
+                'glass_lifting' => trim((string) ($r['glass_lifting'] ?? '')),
                 'vendor_id' => $vid > 0 ? $vid : null,
                 'vendor_name' => $vendorName,
                 'estimation_no' => trim((string) ($r['estimation_no'] ?? '')),
@@ -326,10 +343,12 @@ if ($isAjaxLive) {
                 'by' => $by,
                 'at' => !empty($r['updated_at']) ? date('d M Y, h:i A', strtotime($r['updated_at'])) : '',
             ];
-            if ($ptype === 'installation' && isset($r['measured_qty']) && $r['measured_qty'] !== null && $r['measured_qty'] !== '') {
-                $item['completed_qty'] = (int) $r['measured_qty'];
+            if ($ptype === 'installation') {
                 $item['window_qty'] = $windowQty;
-                $item['pending_qty'] = max(0, $windowQty - $item['completed_qty']);
+                if (isset($r['measured_qty']) && $r['measured_qty'] !== null && $r['measured_qty'] !== '') {
+                    $item['completed_qty'] = (int) $r['measured_qty'];
+                    $item['pending_qty'] = max(0, $windowQty - $item['completed_qty']);
+                }
             }
             if ($ptype === 'final_measurement') {
                 $item['status_name'] = trim($statusName);
@@ -481,12 +500,10 @@ $planningColumns = [
     'quality_check' => 'Quality Check',
     'packing' => 'Packing',
     'dispatch' => 'Dispatch Status & Date',
-    'material_lifting' => 'Material Lifting',
-    'glass_lifting' => 'Glass Lifting',
-    'installation' => 'Installation Status',
+    'installation' => 'Installation / Frame & Glass Lifting',
 ];
 $dateOnlyStages = ['final_production_size', 'production_report_print', 'production_report_cross_check'];
-$dispatchGateStages = ['material_lifting', 'glass_lifting', 'installation'];
+$dispatchGateStages = ['installation'];
 $currentUserId = (int) ($_SESSION['user_id'] ?? 0);
 $canUpdatePlanning = [];
 foreach ($planningColumns as $ptype => $plabel) {
@@ -544,7 +561,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     throw new Exception('Final Production Size and Production Report Print must be completed first.');
                 }
             }
-            // Gautam Material/Glass Lifting + Installation unlock after Jay Dispatch
+            // Installation / Frame & Glass Lifting unlock after Jay Dispatch
             if (!$bypassGates && in_array($type, $dispatchGateStages, true)) {
                 $dispChk = $pdo->prepare("
                     SELECT status_id, status_date
@@ -603,6 +620,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $siteQty = null;
             $vendorId = null;
             $estimationNo = null;
+            $frameLifting = null;
+            $glassLifting = null;
             $orderStatusOut = null;
             // Stage-wise remark removed — order has one fixed remark field
             $remark = null;
@@ -675,6 +694,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
                 $statusDate = $sd;
             } elseif ($type === 'installation') {
+                $frameLifting = trim((string) ($_POST['frame_lifting'] ?? ''));
+                $glassLifting = trim((string) ($_POST['glass_lifting'] ?? ''));
+                $liftOk = ['Complete', 'Pending'];
+                if ($frameLifting === '' || !in_array($frameLifting, $liftOk, true)) {
+                    throw new Exception('Frame Lifting status is required.');
+                }
+                if ($glassLifting === '' || !in_array($glassLifting, $liftOk, true)) {
+                    throw new Exception('Glass Lifting status is required.');
+                }
                 $mq = trim((string) ($_POST['measured_qty'] ?? ''));
                 if ($mq === '' || !ctype_digit($mq)) {
                     throw new Exception('Completed quantity is required.');
@@ -686,6 +714,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($orderWindowQty > 0 && $measuredQty > $orderWindowQty) {
                     throw new Exception('Completed quantity cannot exceed total windows (' . $orderWindowQty . ').');
                 }
+            } elseif ($type === 'material_lifting' || $type === 'glass_lifting') {
+                throw new Exception('Material/Glass Lifting is merged into Installation / Frame & Glass Lifting. Please update that stage.');
             } elseif ($type === 'glass_received') {
                 $mq = trim((string) ($_POST['measured_qty'] ?? ''));
                 if ($mq === '' || !ctype_digit($mq)) {
@@ -747,7 +777,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             }
 
-            $cur = $pdo->prepare("SELECT status_id, measured_qty, status_date, complete_date, plant_qty, site_qty, vendor_id, estimation_no, remark, updated_by FROM production_order_planning WHERE production_order_id = ? AND planning_type = ?");
+            $cur = $pdo->prepare("SELECT status_id, measured_qty, status_date, complete_date, plant_qty, site_qty, vendor_id, estimation_no, remark, frame_lifting, glass_lifting, updated_by FROM production_order_planning WHERE production_order_id = ? AND planning_type = ?");
             $cur->execute([$orderId, $type]);
             $curRow = $cur->fetch(PDO::FETCH_ASSOC) ?: null;
             $oldStatusId = $curRow ? (int) ($curRow['status_id'] ?? 0) : null;
@@ -771,7 +801,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     && ((int) ($curRow['site_qty'] ?? -1) === (int) $siteQty)
                     && ((string) ($curRow['status_date'] ?? '') === (string) ($statusDate ?? ''))
                     && ((string) ($curRow['complete_date'] ?? '') === (string) ($completeDate ?? ''));
-            } elseif ($type === 'installation' || $type === 'glass_received') {
+            } elseif ($type === 'installation') {
+                $sameExtras = ((int) ($curRow['measured_qty'] ?? -1) === (int) $measuredQty)
+                    && (trim((string) ($curRow['frame_lifting'] ?? '')) === (string) $frameLifting)
+                    && (trim((string) ($curRow['glass_lifting'] ?? '')) === (string) $glassLifting);
+            } elseif ($type === 'glass_received') {
                 $sameExtras = ((int) ($curRow['measured_qty'] ?? -1) === (int) $measuredQty);
             } elseif ($type === 'expected_completion' || $type === 'dispatch') {
                 $sameExtras = ((string) ($curRow['status_date'] ?? '') === (string) $statusDate);
@@ -811,7 +845,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $histStatusName = $newStatus['status_name'] . ' | Dt ' . date('d M Y', strtotime((string) $statusDate));
             } elseif ($type === 'installation') {
                 $pendingQtyHist = max(0, $orderWindowQty - (int) $measuredQty);
-                $histStatusName = 'Completed ' . $measuredQty . ' | Pending ' . $pendingQtyHist;
+                $histStatusName = 'Frame ' . $frameLifting . ' | Glass ' . $glassLifting
+                    . ' | Completed ' . $measuredQty . ' | Pending ' . $pendingQtyHist;
             } elseif ($type === 'glass_received') {
                 $histStatusName = $newStatus['status_name'] . ' | QTY ' . $measuredQty;
             } elseif ($type === 'final_measurement') {
@@ -832,8 +867,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
             $pdo->beginTransaction();
             $pdo->prepare("
-                INSERT INTO production_order_planning (production_order_id, planning_type, status_id, measured_qty, status_date, complete_date, plant_qty, site_qty, vendor_id, estimation_no, remark, updated_by)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
+                INSERT INTO production_order_planning (production_order_id, planning_type, status_id, measured_qty, status_date, complete_date, plant_qty, site_qty, vendor_id, estimation_no, remark, frame_lifting, glass_lifting, updated_by)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)
                 ON DUPLICATE KEY UPDATE
                     status_id = VALUES(status_id),
                     measured_qty = VALUES(measured_qty),
@@ -844,9 +879,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     vendor_id = VALUES(vendor_id),
                     estimation_no = VALUES(estimation_no),
                     remark = NULL,
+                    frame_lifting = VALUES(frame_lifting),
+                    glass_lifting = VALUES(glass_lifting),
                     updated_by = VALUES(updated_by),
                     updated_at = CURRENT_TIMESTAMP
-            ")->execute([$orderId, $type, (int) $newStatus['id'], $measuredQty, $statusDate, $completeDate, $plantQty, $siteQty, $vendorId, $estimationNo, $userId]);
+            ")->execute([$orderId, $type, (int) $newStatus['id'], $measuredQty, $statusDate, $completeDate, $plantQty, $siteQty, $vendorId, $estimationNo, $frameLifting, $glassLifting, $userId]);
 
             // Installation full qty → move production order to Completed Work
             if ($type === 'installation' && $measuredQty !== null && $orderWindowQty > 0) {
@@ -1194,11 +1231,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $statusOut = $newStatus['status_name'] . ' · ' . date('d M Y', strtotime((string) $statusDate));
             } elseif ($type === 'installation') {
                 $pendingQtyOut = max(0, $orderWindowQty - (int) $measuredQty);
-                $successMsg = $label . ' saved — Completed ' . $measuredQty . ', Pending ' . $pendingQtyOut . '.';
+                $successMsg = $label . ' saved — Frame ' . $frameLifting . ', Glass ' . $glassLifting
+                    . ', Completed ' . $measuredQty . ', Pending ' . $pendingQtyOut . '.';
                 if ($orderStatusOut === 'Completed') {
                     $successMsg .= ' Order moved to Completed Work.';
                 }
-                $statusOut = 'Completed ' . $measuredQty . ' · Pending ' . $pendingQtyOut;
+                $statusOut = 'Frame ' . $frameLifting . ' · Glass ' . $glassLifting
+                    . ' · Completed ' . $measuredQty . ' · Pending ' . $pendingQtyOut;
             } elseif ($type === 'glass_received') {
                 $successMsg = $label . ' updated to "' . $newStatus['status_name'] . '" — QTY ' . $measuredQty . '.';
                 $statusOut = $newStatus['status_name'] . ' · QTY ' . $measuredQty;
@@ -1240,6 +1279,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     'complete_date_disp' => $completeDate ? date('d M Y', strtotime((string) $completeDate)) : '',
                     'plant_qty' => $plantQty,
                     'site_qty' => $siteQty,
+                    'frame_lifting' => $frameLifting,
+                    'glass_lifting' => $glassLifting,
                     'vendor_id' => $vendorId,
                     'vendor_name' => $vendorNameHist,
                     'estimation_no' => $estimationNo,
@@ -1413,7 +1454,7 @@ if ($orders) {
     $ph = implode(',', array_fill(0, count($oidList), '?'));
     $pSt = $pdo->prepare("
         SELECT production_order_id, planning_type, status_id, measured_qty, status_date, complete_date,
-               plant_qty, site_qty, vendor_id, estimation_no, remark, updated_by, updated_at
+               plant_qty, site_qty, vendor_id, estimation_no, remark, frame_lifting, glass_lifting, updated_by, updated_at
         FROM production_order_planning
         WHERE production_order_id IN ($ph)
     ");
@@ -1467,6 +1508,8 @@ if ($orders) {
             $flatByOrder[$oid]['planning_dispatch_date'] = $pr['status_date'];
         } elseif ($ptype === 'installation') {
             $flatByOrder[$oid]['installation_completed_qty'] = $pr['measured_qty'];
+            $flatByOrder[$oid]['installation_frame_lifting'] = trim((string) ($pr['frame_lifting'] ?? ''));
+            $flatByOrder[$oid]['installation_glass_lifting'] = trim((string) ($pr['glass_lifting'] ?? ''));
         } elseif ($ptype === 'glass_received') {
             $flatByOrder[$oid]['glass_received_qty'] = $pr['measured_qty'];
         }
@@ -1731,8 +1774,6 @@ $planAccent = [
     'quality_check' => ['top' => '#ffffff', 'bottom' => '#93c5fd', 'accent' => '#1d4ed8'],
     'packing' => ['top' => '#ffffff', 'bottom' => '#fde68a', 'accent' => '#b45309'],
     'dispatch' => ['top' => '#ffffff', 'bottom' => '#86efac', 'accent' => '#15803d'],
-    'material_lifting' => ['top' => '#ffffff', 'bottom' => '#fdba74', 'accent' => '#c2410c'],
-    'glass_lifting' => ['top' => '#ffffff', 'bottom' => '#a5f3fc', 'accent' => '#0891b2'],
     'installation' => ['top' => '#ffffff', 'bottom' => '#86efac', 'accent' => '#15803d'],
 ];
 $planShort = [
@@ -1757,9 +1798,7 @@ $planShort = [
     'quality_check' => 'Quality Check',
     'packing' => 'Packing',
     'dispatch' => 'Dispatch Status & Date',
-    'material_lifting' => 'Material Lifting',
-    'glass_lifting' => 'Glass Lifting',
-    'installation' => 'Installation Status',
+    'installation' => 'Installation / Frame & Glass Lifting',
 ];
 $planOwners = [
     'raw_material' => 'Tejas & Jyoti',
@@ -1783,8 +1822,6 @@ $planOwners = [
     'quality_check' => 'Tejas & Sagar',
     'packing' => 'Jay',
     'dispatch' => 'Jay',
-    'material_lifting' => 'Gautam',
-    'glass_lifting' => 'Gautam',
     'installation' => 'Gautam / Jay / Marshal',
 ];
 ?>
@@ -2078,37 +2115,28 @@ $planOwners = [
                     'status_date_disp' => $planDt ? date('d M Y', strtotime($planDt)) : '',
                 ];
             })(),
-            'material_lifting' => [
-                'status' => trim((string) ($o['material_lifting_status_name'] ?? '')) ?: 'Not set',
-                'status_id' => (int) ($o['material_lifting_status_id'] ?? 0),
-                'by' => trim((string) ($o['material_lifting_updated_by_name'] ?? '')) ?: trim((string) ($o['material_lifting_updated_by_username'] ?? '')),
-                'at' => !empty($o['material_lifting_updated_at']) ? date('d M Y, h:i A', strtotime($o['material_lifting_updated_at'])) : '',
-                'set' => trim((string) ($o['material_lifting_status_name'] ?? '')) !== '',
-                'measured_qty' => null,
-                'status_date' => '',
-                'remark' => trim((string) ($o['material_lifting_remark'] ?? '')),
-                'updated_by_id' => (int) ($o['material_lifting_updated_by'] ?? 0),
-            ],
-            'glass_lifting' => [
-                'status' => trim((string) ($o['glass_lifting_status_name'] ?? '')) ?: 'Not set',
-                'status_id' => (int) ($o['glass_lifting_status_id'] ?? 0),
-                'by' => trim((string) ($o['glass_lifting_updated_by_name'] ?? '')) ?: trim((string) ($o['glass_lifting_updated_by_username'] ?? '')),
-                'at' => !empty($o['glass_lifting_updated_at']) ? date('d M Y, h:i A', strtotime($o['glass_lifting_updated_at'])) : '',
-                'set' => trim((string) ($o['glass_lifting_status_name'] ?? '')) !== '',
-                'measured_qty' => null,
-                'status_date' => '',
-                'remark' => trim((string) ($o['glass_lifting_remark'] ?? '')),
-                'updated_by_id' => (int) ($o['glass_lifting_updated_by'] ?? 0),
-            ],
             'installation' => (static function () use ($o) {
                 $comp = isset($o['installation_completed_qty']) && $o['installation_completed_qty'] !== null && $o['installation_completed_qty'] !== ''
                     ? (int) $o['installation_completed_qty']
                     : null;
+                $frame = trim((string) ($o['installation_frame_lifting'] ?? ''));
+                $glass = trim((string) ($o['installation_glass_lifting'] ?? ''));
                 $win = (int) ($o['total_window_qty'] ?? 0);
                 $pend = $comp !== null ? max(0, $win - $comp) : null;
-                $set = $comp !== null;
+                $set = $frame !== '' && $glass !== '' && $comp !== null;
+                $parts = [];
+                if ($frame !== '') {
+                    $parts[] = 'Frame ' . $frame;
+                }
+                if ($glass !== '') {
+                    $parts[] = 'Glass ' . $glass;
+                }
+                if ($comp !== null) {
+                    $parts[] = 'Completed ' . $comp;
+                    $parts[] = 'Pending ' . (int) $pend;
+                }
                 return [
-                    'status' => $set ? ('Completed ' . $comp . ' · Pending ' . (int) $pend) : 'Not set',
+                    'status' => $parts ? implode(' · ', $parts) : 'Not set',
                     'status_id' => (int) ($o['installation_status_id'] ?? 0),
                     'by' => trim((string) ($o['installation_updated_by_name'] ?? '')) ?: trim((string) ($o['installation_updated_by_username'] ?? '')),
                     'at' => !empty($o['installation_updated_at']) ? date('d M Y, h:i A', strtotime($o['installation_updated_at'])) : '',
@@ -2116,6 +2144,8 @@ $planOwners = [
                     'measured_qty' => $comp,
                     'completed_qty' => $comp,
                     'pending_qty' => $pend,
+                    'frame_lifting' => $frame,
+                    'glass_lifting' => $glass,
                     'status_date' => '',
                     'remark' => trim((string) ($o['installation_remark'] ?? '')),
                     'updated_by_id' => (int) ($o['installation_updated_by'] ?? 0),
@@ -2259,7 +2289,7 @@ $planOwners = [
                     }
                 }
             ?>
-            <div class="prod-stage-card<?= !empty($pc['set']) ? ' is-entered' : ' is-pending' ?><?= $isAdminView ? ' is-admin-view' : '' ?><?= $isMyStage ? ' is-my-stage' : '' ?><?= $dispatchTone ?>" data-order-id="<?= (int) $o['id'] ?>" data-planning-type="<?= htmlspecialchars($ptype) ?>" data-show-meta="<?= $showMeta ? '1' : '0' ?>" data-my-stage="<?= $isMyStage ? '1' : '0' ?>" data-needs-fpa="<?= $needsFpa ? '1' : '0' ?>" data-needs-dolly-disha="<?= $needsDollyDisha ? '1' : '0' ?>" data-needs-dispatch="<?= $needsDispatch ? '1' : '0' ?>" style="--stage-top:<?= htmlspecialchars($acc['top']) ?>;--stage-bottom:<?= htmlspecialchars($acc['bottom']) ?>;--stage-accent:<?= htmlspecialchars($acc['accent']) ?>;">
+            <div class="prod-stage-card<?= !empty($pc['set']) ? ' is-entered' : ' is-pending' ?><?= $isAdminView ? ' is-admin-view' : '' ?><?= $isMyStage ? ' is-my-stage' : '' ?><?= $dispatchTone ?>" data-order-id="<?= (int) $o['id'] ?>" data-planning-type="<?= htmlspecialchars($ptype) ?>" data-show-meta="<?= $showMeta ? '1' : '0' ?>" data-my-stage="<?= $isMyStage ? '1' : '0' ?>" data-needs-fpa="<?= $needsFpa ? '1' : '0' ?>" data-needs-dolly-disha="<?= $needsDollyDisha ? '1' : '0' ?>" data-needs-dispatch="<?= $needsDispatch ? '1' : '0' ?>"<?php if ($ptype === 'installation'): ?> data-frame-lifting="<?= htmlspecialchars((string) ($pc['frame_lifting'] ?? ''), ENT_QUOTES) ?>" data-glass-lifting="<?= htmlspecialchars((string) ($pc['glass_lifting'] ?? ''), ENT_QUOTES) ?>"<?php endif; ?> style="--stage-top:<?= htmlspecialchars($acc['top']) ?>;--stage-bottom:<?= htmlspecialchars($acc['bottom']) ?>;--stage-accent:<?= htmlspecialchars($acc['accent']) ?>;">
                 <div class="prod-stage-top">
                     <div class="prod-stage-owners">
                         <?= htmlspecialchars($owners !== '' ? $owners : $short) ?>
@@ -2290,7 +2320,7 @@ $planOwners = [
                         ($ptype === 'final_measurement' && ($pc['measured_qty'] !== null || ($pc['status_date_disp'] ?? '') !== ''))
                         || (in_array($ptype, $dateOnlyStages, true) && (($pc['status_date_disp'] ?? '') !== '' || ($pc['complete_date_disp'] ?? '') !== ''))
                         || ($ptype === 'glass_type_plant_site' && (($pc['plant_qty'] ?? null) !== null || ($pc['site_qty'] ?? null) !== null || ($pc['status_date_disp'] ?? '') !== '' || ($pc['complete_date_disp'] ?? '') !== ''))
-                        || ($ptype === 'installation' && ($pc['measured_qty'] ?? null) !== null)
+                        || ($ptype === 'installation' && (!empty($pc['frame_lifting']) || !empty($pc['glass_lifting']) || ($pc['measured_qty'] ?? null) !== null))
                         || ($ptype === 'glass_received' && ($pc['measured_qty'] ?? null) !== null)
                         || ($ptype === 'expected_completion' && ($pc['status_date_disp'] ?? '') !== '')
                         || ($ptype === 'dispatch' && ($pc['status_date_disp'] ?? '') !== '')
@@ -2314,8 +2344,12 @@ $planOwners = [
                                 · Site Exp: <strong data-role="site-exp-date"><?= htmlspecialchars((string) $pc['complete_date_disp']) ?></strong>
                             <?php endif; ?>
                         <?php elseif ($ptype === 'installation'): ?>
-                            Completed: <strong data-role="qty"><?= (int) ($pc['completed_qty'] ?? $pc['measured_qty'] ?? 0) ?></strong>
-                            · Pending: <strong data-role="pending-qty"><?= (int) ($pc['pending_qty'] ?? 0) ?></strong>
+                            <?php if (!empty($pc['frame_lifting'])): ?>Frame: <strong data-role="frame-lifting"><?= htmlspecialchars((string) $pc['frame_lifting']) ?></strong><?php endif; ?>
+                            <?php if (!empty($pc['glass_lifting'])): ?><?= !empty($pc['frame_lifting']) ? ' · ' : '' ?>Glass: <strong data-role="glass-lifting"><?= htmlspecialchars((string) $pc['glass_lifting']) ?></strong><?php endif; ?>
+                            <?php if (($pc['measured_qty'] ?? null) !== null): ?>
+                                <?= (!empty($pc['frame_lifting']) || !empty($pc['glass_lifting'])) ? ' · ' : '' ?>Completed: <strong data-role="qty"><?= (int) ($pc['completed_qty'] ?? $pc['measured_qty'] ?? 0) ?></strong>
+                                · Pending: <strong data-role="pending-qty"><?= (int) ($pc['pending_qty'] ?? 0) ?></strong>
+                            <?php endif; ?>
                         <?php elseif ($ptype === 'glass_received'): ?>
                             QTY: <strong data-role="qty"><?= (int) ($pc['measured_qty'] ?? 0) ?></strong>
                         <?php elseif ($ptype === 'expected_completion'): ?>
@@ -3139,6 +3173,26 @@ html:not([data-theme="light"]) #planningUpdateModal .alert-warning .text-danger 
                         <option value="">Select status</option>
                     </select>
                 </div>
+                <div id="pu_install_lift_fields" style="display:none;">
+                    <div class="row g-3 mb-3">
+                        <div class="col-6">
+                            <label class="form-label fw-bold small" for="pu_frame_lifting">Frame Lifting <span class="text-danger">*</span></label>
+                            <select name="frame_lifting" id="pu_frame_lifting" class="form-select">
+                                <option value="">Select</option>
+                                <option value="Complete">Complete</option>
+                                <option value="Pending">Pending</option>
+                            </select>
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label fw-bold small" for="pu_glass_lifting">Glass Lifting <span class="text-danger">*</span></label>
+                            <select name="glass_lifting" id="pu_glass_lifting" class="form-select">
+                                <option value="">Select</option>
+                                <option value="Complete">Complete</option>
+                                <option value="Pending">Pending</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
                 <div id="pu_date_fields" style="display:none;">
                     <div class="mb-3" id="pu_date_wrap">
                         <label class="form-label fw-bold small" id="pu_date_label">Date <span class="text-danger">*</span></label>
@@ -3735,7 +3789,7 @@ function openPlanningUpdate(orderId, projectNo, planningType, currentStatusId, m
             return;
         }
     }
-    if (type === 'material_lifting' || type === 'glass_lifting' || type === 'installation') {
+    if (type === 'installation') {
         const orderCard = document.querySelector('.prod-order-card[data-order-id="' + orderId + '"]');
         if (orderCard && orderCard.getAttribute('data-dispatch-set') !== '1') {
             alert('Dispatch Status & Date must be set before this entry.');
@@ -3785,6 +3839,7 @@ function openPlanningUpdate(orderId, projectNo, planningType, currentStatusId, m
     const qtyWrap = document.getElementById('pu_qty_wrap');
     const plantSiteWrap = document.getElementById('pu_plant_site_fields');
     const glassOrderWrap = document.getElementById('pu_glass_order_fields');
+    const installLiftWrap = document.getElementById('pu_install_lift_fields');
     toggleQuickGlassVendor(false);
     const dateEl = document.getElementById('pu_status_date');
     const dateLabel = document.getElementById('pu_date_label');
@@ -3794,6 +3849,8 @@ function openPlanningUpdate(orderId, projectNo, planningType, currentStatusId, m
     const siteEl = document.getElementById('pu_site_qty');
     const vendorEl = document.getElementById('pu_vendor_id');
     const estEl = document.getElementById('pu_estimation_no');
+    const frameLiftEl = document.getElementById('pu_frame_lifting');
+    const glassLiftEl = document.getElementById('pu_glass_lifting');
     const isPlantSite = (type === 'glass_type_plant_site');
     const isInstallation = (type === 'installation');
     const isGlassReceived = (type === 'glass_received');
@@ -3832,6 +3889,23 @@ function openPlanningUpdate(orderId, projectNo, planningType, currentStatusId, m
     if (qtyWrap) qtyWrap.style.display = needsQty ? '' : 'none';
     if (plantSiteWrap) plantSiteWrap.style.display = needsPlantSiteQty ? '' : 'none';
     if (glassOrderWrap) glassOrderWrap.style.display = isGlassOrder ? '' : 'none';
+    if (installLiftWrap) installLiftWrap.style.display = isInstallation ? '' : 'none';
+    if (isInstallation) {
+        const stageCard = document.querySelector('.prod-stage-card[data-order-id="' + orderId + '"][data-planning-type="installation"]');
+        const frameVal = stageCard ? (stageCard.getAttribute('data-frame-lifting') || '') : '';
+        const glassVal = stageCard ? (stageCard.getAttribute('data-glass-lifting') || '') : '';
+        if (frameLiftEl) {
+            frameLiftEl.required = true;
+            frameLiftEl.value = frameVal;
+        }
+        if (glassLiftEl) {
+            glassLiftEl.required = true;
+            glassLiftEl.value = glassVal;
+        }
+    } else {
+        if (frameLiftEl) { frameLiftEl.required = false; frameLiftEl.value = ''; }
+        if (glassLiftEl) { glassLiftEl.required = false; glassLiftEl.value = ''; }
+    }
     if (qtyEl) qtyEl.required = needsQty;
     if (vendorEl) vendorEl.required = isGlassOrder;
     if (estEl) {
@@ -4160,12 +4234,22 @@ function applyPlanningLiveRow(row) {
             }
             if (dt) parts.push('Plant Exp: <strong data-role="plant-exp-date">' + escHtml(fmt(dt)) + '</strong>');
             if (cdt) parts.push('Site Exp: <strong data-role="site-exp-date">' + escHtml(fmt(cdt)) + '</strong>');
-        } else if (row.planning_type === 'installation' && qty !== null && qty !== undefined && qty !== '') {
-            const orderCard = card.closest('.prod-order-card');
-            const wq = Number(row.window_qty != null ? row.window_qty : (orderCard ? orderCard.getAttribute('data-window-qty') : 0) || 0);
-            const pending = row.pending_qty != null ? Number(row.pending_qty) : Math.max(0, wq - Number(qty));
-            parts.push('Completed: <strong data-role="qty">' + escHtml(qty) + '</strong>');
-            parts.push('Pending: <strong data-role="pending-qty">' + escHtml(pending) + '</strong>');
+        } else if (row.planning_type === 'installation') {
+            if (row.frame_lifting) {
+                card.setAttribute('data-frame-lifting', String(row.frame_lifting));
+                parts.push('Frame: <strong data-role="frame-lifting">' + escHtml(row.frame_lifting) + '</strong>');
+            }
+            if (row.glass_lifting) {
+                card.setAttribute('data-glass-lifting', String(row.glass_lifting));
+                parts.push('Glass: <strong data-role="glass-lifting">' + escHtml(row.glass_lifting) + '</strong>');
+            }
+            if (qty !== null && qty !== undefined && qty !== '') {
+                const orderCard = card.closest('.prod-order-card');
+                const wq = Number(row.window_qty != null ? row.window_qty : (orderCard ? orderCard.getAttribute('data-window-qty') : 0) || 0);
+                const pending = row.pending_qty != null ? Number(row.pending_qty) : Math.max(0, wq - Number(qty));
+                parts.push('Completed: <strong data-role="qty">' + escHtml(qty) + '</strong>');
+                parts.push('Pending: <strong data-role="pending-qty">' + escHtml(pending) + '</strong>');
+            }
         } else if (row.planning_type === 'glass_received' && qty !== null && qty !== undefined && qty !== '') {
             parts.push('QTY: <strong data-role="qty">' + escHtml(qty) + '</strong>');
         } else if (row.planning_type === 'expected_completion' && dt) {
