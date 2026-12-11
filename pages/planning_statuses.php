@@ -123,6 +123,9 @@ CREATE TABLE IF NOT EXISTS `planning_status_masters` (
     `type` varchar(50) NOT NULL,
     `status_name` varchar(120) NOT NULL,
     `display_order` int(11) NOT NULL DEFAULT 1,
+    `color1` varchar(20) DEFAULT '#3b82f6',
+    `color2` varchar(20) DEFAULT '#1d4ed8',
+    `text_color` varchar(20) DEFAULT '#ffffff',
     `is_active` tinyint(1) DEFAULT 1,
     `created_by` int(11) DEFAULT NULL,
     `created_at` timestamp DEFAULT CURRENT_TIMESTAMP,
@@ -132,6 +135,29 @@ CREATE TABLE IF NOT EXISTS `planning_status_masters` (
     KEY `idx_type_active` (`type`,`is_active`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 ");
+foreach ([
+    'color1'     => "ALTER TABLE `planning_status_masters` ADD COLUMN `color1` varchar(20) DEFAULT '#3b82f6' AFTER `display_order`",
+    'color2'     => "ALTER TABLE `planning_status_masters` ADD COLUMN `color2` varchar(20) DEFAULT '#1d4ed8' AFTER `color1`",
+    'text_color' => "ALTER TABLE `planning_status_masters` ADD COLUMN `text_color` varchar(20) DEFAULT '#ffffff' AFTER `color2`",
+] as $col => $ddl) {
+    try { $pdo->query("SELECT `$col` FROM `planning_status_masters` LIMIT 1"); }
+    catch (Throwable $e) { try { $pdo->exec($ddl); } catch (Throwable $e2) {} }
+}
+
+$planningColorPalette = [
+    ['#1d4ed8', '#1e3a8a'],
+    ['#059669', '#064e3b'],
+    ['#d97706', '#92400e'],
+    ['#dc2626', '#7f1d1d'],
+    ['#7c3aed', '#5b21b6'],
+    ['#0891b2', '#155e75'],
+    ['#db2777', '#831843'],
+    ['#ea580c', '#9a3412'],
+    ['#4f46e5', '#312e81'],
+    ['#0d9488', '#134e4a'],
+    ['#e11d48', '#881337'],
+    ['#65a30d', '#365314'],
+];
 
 // Seed default master types (INSERT IGNORE keeps new stages like Jay's in sync)
 $typeIns = $pdo->prepare("INSERT IGNORE INTO planning_master_types (type_key, type_name, display_order, is_active) VALUES (?, ?, ?, 1)");
@@ -222,6 +248,35 @@ foreach ($defaultStatuses as $type => $names) {
     } elseif ($type === 'installation') {
         $seedIns->execute([$type, 'Entered', 1]);
     }
+}
+
+// Assign distinct palette colors to any master whose statuses still all have default/empty colors
+try {
+    $allPsm = $pdo->query("SELECT id, type, color1, color2 FROM planning_status_masters ORDER BY type, display_order ASC, id ASC")->fetchAll(PDO::FETCH_ASSOC);
+    $byTypePsm = [];
+    foreach ($allPsm as $psmRow) {
+        $byTypePsm[$psmRow['type']][] = $psmRow;
+    }
+    $updColor = $pdo->prepare("UPDATE planning_status_masters SET color1 = ?, color2 = ?, text_color = '#ffffff' WHERE id = ?");
+    foreach ($byTypePsm as $tKey => $tRows) {
+        $allDefault = true;
+        foreach ($tRows as $tr) {
+            $c1 = strtolower((string) ($tr['color1'] ?? ''));
+            $c2 = strtolower((string) ($tr['color2'] ?? ''));
+            if ($c1 !== '' && $c2 !== '' && !($c1 === '#3b82f6' && $c2 === '#1d4ed8')) {
+                $allDefault = false;
+                break;
+            }
+        }
+        if ($allDefault) {
+            $offset = abs(crc32($tKey)) % count($planningColorPalette);
+            foreach ($tRows as $idx => $tr) {
+                $pair = $planningColorPalette[($offset + $idx) % count($planningColorPalette)];
+                $updColor->execute([$pair[0], $pair[1], (int) $tr['id']]);
+            }
+        }
+    }
+} catch (Throwable $e) {
 }
 
 function slugifyPlanningType(string $name): string {
@@ -328,6 +383,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($order < 1) {
             $order = 1;
         }
+        $c1 = trim((string) ($_POST['color1'] ?? '#3b82f6'));
+        $c2 = trim((string) ($_POST['color2'] ?? '#1d4ed8'));
+        $tc = trim((string) ($_POST['text_color'] ?? '#ffffff'));
+        if (!preg_match('/^#[0-9a-fA-F]{6}$/', $c1)) $c1 = '#3b82f6';
+        if (!preg_match('/^#[0-9a-fA-F]{6}$/', $c2)) $c2 = '#1d4ed8';
+        if (!preg_match('/^#[0-9a-fA-F]{6}$/', $tc)) $tc = '#ffffff';
 
         if ($name === '') {
             setFlash('danger', 'Status name is required');
@@ -343,13 +404,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         if ($id > 0) {
             requirePermission('planning_statuses', 'edit');
-            $stmt = $pdo->prepare("UPDATE planning_status_masters SET status_name=?, display_order=?, is_active=? WHERE id=? AND type=?");
-            $stmt->execute([sanitize($name), $order, !empty($_POST['is_active']) ? 1 : 0, $id, $type]);
+            $stmt = $pdo->prepare("UPDATE planning_status_masters SET status_name=?, display_order=?, color1=?, color2=?, text_color=?, is_active=? WHERE id=? AND type=?");
+            $stmt->execute([sanitize($name), $order, $c1, $c2, $tc, !empty($_POST['is_active']) ? 1 : 0, $id, $type]);
             setFlash('success', 'Status updated');
         } else {
             requirePermission('planning_statuses', 'add');
-            $stmt = $pdo->prepare("INSERT INTO planning_status_masters (type, status_name, display_order, is_active, created_by) VALUES (?, ?, ?, 1, ?)");
-            $stmt->execute([$type, sanitize($name), $order, (int) ($_SESSION['user_id'] ?? 0) ?: null]);
+            $stmt = $pdo->prepare("INSERT INTO planning_status_masters (type, status_name, display_order, color1, color2, text_color, is_active, created_by) VALUES (?, ?, ?, ?, ?, ?, 1, ?)");
+            $stmt->execute([$type, sanitize($name), $order, $c1, $c2, $tc, (int) ($_SESSION['user_id'] ?? 0) ?: null]);
             setFlash('success', 'Status added');
         }
         redirect('pages/planning_statuses.php?type=' . urlencode($type));
@@ -598,15 +659,47 @@ require_once __DIR__ . '/../includes/header.php';
 
                     <div class="mb-2">
                         <label class="lms-label">Status Name</label>
-                        <input class="lms-control" type="text" name="status_name"
+                        <input class="lms-control" type="text" name="status_name" id="ps_status_name"
                                value="<?= htmlspecialchars($editRow['status_name'] ?? '') ?>"
-                               required maxlength="120">
+                               required maxlength="120" oninput="updatePsPreview()">
                     </div>
 
                     <div class="mb-2">
                         <label class="lms-label">Display Order</label>
                         <input class="lms-control" type="number" name="display_order" min="1"
                                value="<?= (int) ($editRow['display_order'] ?? (count($rows) + 1)) ?>">
+                    </div>
+
+                    <?php
+                        $randPair = $planningColorPalette[array_rand($planningColorPalette)];
+                        $c1Val = htmlspecialchars($editRow['color1'] ?? $randPair[0]);
+                        $c2Val = htmlspecialchars($editRow['color2'] ?? $randPair[1]);
+                        $tcVal = htmlspecialchars($editRow['text_color'] ?? '#ffffff');
+                    ?>
+                    <div class="row g-2 mb-2">
+                        <div class="col-4">
+                            <label class="lms-label">Color 1</label>
+                            <input type="color" name="color1" id="ps_color1" class="form-control form-control-color w-100"
+                                   value="<?= $c1Val ?>" oninput="updatePsPreview()">
+                        </div>
+                        <div class="col-4">
+                            <label class="lms-label">Color 2</label>
+                            <input type="color" name="color2" id="ps_color2" class="form-control form-control-color w-100"
+                                   value="<?= $c2Val ?>" oninput="updatePsPreview()">
+                        </div>
+                        <div class="col-4">
+                            <label class="lms-label">Text Color</label>
+                            <input type="color" name="text_color" id="ps_text_color" class="form-control form-control-color w-100"
+                                   value="<?= $tcVal ?>" oninput="updatePsPreview()">
+                        </div>
+                    </div>
+
+                    <div class="mb-3 p-2 border rounded d-flex align-items-center justify-content-between">
+                        <span class="small text-muted fw-semibold">Preview:</span>
+                        <span id="ps_preview_badge" class="badge rounded-pill px-3 py-1"
+                              style="background:linear-gradient(135deg,<?= $c1Val ?>,<?= $c2Val ?>);color:<?= $tcVal ?>;font-size:0.78rem;">
+                            <?= htmlspecialchars(($editRow['status_name'] ?? '') !== '' ? $editRow['status_name'] : 'Status Preview') ?>
+                        </span>
                     </div>
 
                     <?php if ($editRow): ?>
@@ -647,10 +740,19 @@ require_once __DIR__ . '/../includes/header.php';
                                 <td colspan="5" class="text-center text-muted py-4">No statuses yet. Add first status on the left.</td>
                             </tr>
                         <?php else: ?>
-                            <?php foreach ($rows as $i => $r): ?>
+                            <?php foreach ($rows as $i => $r):
+                                $rc1 = htmlspecialchars($r['color1'] ?? '#3b82f6');
+                                $rc2 = htmlspecialchars($r['color2'] ?? '#1d4ed8');
+                                $rtc = htmlspecialchars($r['text_color'] ?? '#ffffff');
+                            ?>
                                 <tr>
                                     <td><?= $i + 1 ?></td>
-                                    <td class="fw-medium"><?= htmlspecialchars($r['status_name']) ?></td>
+                                    <td class="fw-medium">
+                                        <span class="badge rounded-pill px-3 py-1"
+                                              style="background:linear-gradient(135deg,<?= $rc1 ?>,<?= $rc2 ?>);color:<?= $rtc ?>;font-size:0.78rem;">
+                                            <?= htmlspecialchars($r['status_name']) ?>
+                                        </span>
+                                    </td>
                                     <td><?= (int) $r['display_order'] ?></td>
                                     <td>
                                         <span class="badge <?= !empty($r['is_active']) ? 'bg-success' : 'bg-secondary' ?>">
@@ -713,5 +815,23 @@ require_once __DIR__ . '/../includes/header.php';
     <?php endif; ?>
     <?php endif; ?>
 </div>
+
+<script>
+function updatePsPreview() {
+    const nameEl = document.getElementById('ps_status_name');
+    const c1El = document.getElementById('ps_color1');
+    const c2El = document.getElementById('ps_color2');
+    const tcEl = document.getElementById('ps_text_color');
+    const badge = document.getElementById('ps_preview_badge');
+    if (!badge) return;
+    const c1 = c1El ? c1El.value : '#3b82f6';
+    const c2 = c2El ? c2El.value : '#1d4ed8';
+    const tc = tcEl ? tcEl.value : '#ffffff';
+    const txt = (nameEl && nameEl.value.trim()) ? nameEl.value.trim() : 'Status Preview';
+    badge.style.background = `linear-gradient(135deg, ${c1}, ${c2})`;
+    badge.style.color = tc;
+    badge.textContent = txt;
+}
+</script>
 
 <?php require_once __DIR__ . '/../includes/footer.php'; ?>

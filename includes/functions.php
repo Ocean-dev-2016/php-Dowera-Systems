@@ -1381,6 +1381,9 @@ function ensureRawMaterialPlanners(PDO $pdo): void {
                 `type` varchar(50) NOT NULL,
                 `status_name` varchar(120) NOT NULL,
                 `display_order` int(11) NOT NULL DEFAULT 1,
+                `color1` varchar(20) DEFAULT '#3b82f6',
+                `color2` varchar(20) DEFAULT '#1d4ed8',
+                `text_color` varchar(20) DEFAULT '#ffffff',
                 `is_active` tinyint(1) DEFAULT 1,
                 `created_by` int(11) DEFAULT NULL,
                 `created_at` timestamp DEFAULT CURRENT_TIMESTAMP,
@@ -1390,6 +1393,14 @@ function ensureRawMaterialPlanners(PDO $pdo): void {
                 KEY `idx_psm_type` (`type`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
         ");
+        foreach ([
+            'color1'     => "ALTER TABLE `planning_status_masters` ADD COLUMN `color1` varchar(20) DEFAULT '#3b82f6' AFTER `display_order`",
+            'color2'     => "ALTER TABLE `planning_status_masters` ADD COLUMN `color2` varchar(20) DEFAULT '#1d4ed8' AFTER `color1`",
+            'text_color' => "ALTER TABLE `planning_status_masters` ADD COLUMN `text_color` varchar(20) DEFAULT '#ffffff' AFTER `color2`",
+        ] as $col => $ddl) {
+            try { $pdo->query("SELECT `$col` FROM `planning_status_masters` LIMIT 1"); }
+            catch (Throwable $e) { try { $pdo->exec($ddl); } catch (Throwable $e2) {} }
+        }
 
         $typeIns = $pdo->prepare("INSERT IGNORE INTO planning_master_types (type_key, type_name, display_order, is_active) VALUES (?, ?, ?, 1)");
         $typeIns->execute(['raw_material', 'Raw Material Planning', 1]);
