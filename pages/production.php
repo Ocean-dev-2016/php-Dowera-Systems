@@ -2136,7 +2136,7 @@ $planOwners = [
                     $parts[] = 'Pending ' . (int) $pend;
                 }
                 return [
-                    'status' => $parts ? implode(' · ', $parts) : 'Not set',
+                    'status' => $set ? 'Entered' : 'Not set',
                     'status_id' => (int) ($o['installation_status_id'] ?? 0),
                     'by' => trim((string) ($o['installation_updated_by_name'] ?? '')) ?: trim((string) ($o['installation_updated_by_username'] ?? '')),
                     'at' => !empty($o['installation_updated_at']) ? date('d M Y, h:i A', strtotime($o['installation_updated_at'])) : '',
@@ -2344,12 +2344,28 @@ $planOwners = [
                                 · Site Exp: <strong data-role="site-exp-date"><?= htmlspecialchars((string) $pc['complete_date_disp']) ?></strong>
                             <?php endif; ?>
                         <?php elseif ($ptype === 'installation'): ?>
-                            <?php if (!empty($pc['frame_lifting'])): ?>Frame: <strong data-role="frame-lifting"><?= htmlspecialchars((string) $pc['frame_lifting']) ?></strong><?php endif; ?>
-                            <?php if (!empty($pc['glass_lifting'])): ?><?= !empty($pc['frame_lifting']) ? ' · ' : '' ?>Glass: <strong data-role="glass-lifting"><?= htmlspecialchars((string) $pc['glass_lifting']) ?></strong><?php endif; ?>
-                            <?php if (($pc['measured_qty'] ?? null) !== null): ?>
-                                <?= (!empty($pc['frame_lifting']) || !empty($pc['glass_lifting'])) ? ' · ' : '' ?>Completed: <strong data-role="qty"><?= (int) ($pc['completed_qty'] ?? $pc['measured_qty'] ?? 0) ?></strong>
-                                · Pending: <strong data-role="pending-qty"><?= (int) ($pc['pending_qty'] ?? 0) ?></strong>
-                            <?php endif; ?>
+                            <table class="prod-install-grid" data-role="install-grid">
+                                <thead>
+                                    <tr>
+                                        <th colspan="2">Material Lifting</th>
+                                        <th colspan="2">Installation Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr>
+                                        <td>Frame Lifting</td>
+                                        <td data-role="frame-lifting"><?= htmlspecialchars((string) ($pc['frame_lifting'] ?? '—')) ?></td>
+                                        <td>Completed QTY</td>
+                                        <td data-role="qty"><?= ($pc['measured_qty'] ?? null) !== null ? (int) ($pc['completed_qty'] ?? $pc['measured_qty']) : '—' ?></td>
+                                    </tr>
+                                    <tr>
+                                        <td>Glass Lifting</td>
+                                        <td data-role="glass-lifting"><?= htmlspecialchars((string) ($pc['glass_lifting'] ?? '—')) ?></td>
+                                        <td>Pending QTY</td>
+                                        <td data-role="pending-qty"><?= ($pc['pending_qty'] ?? null) !== null ? (int) $pc['pending_qty'] : '—' ?></td>
+                                    </tr>
+                                </tbody>
+                            </table>
                         <?php elseif ($ptype === 'glass_received'): ?>
                             QTY: <strong data-role="qty"><?= (int) ($pc['measured_qty'] ?? 0) ?></strong>
                         <?php elseif ($ptype === 'expected_completion'): ?>
@@ -2559,6 +2575,84 @@ $planOwners = [
 .prod-order-title.text-priority,
 .prod-order-card.is-priority .prod-order-title {
     color: #dc2626 !important;
+}
+.prod-install-grid {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 11px;
+    margin-top: 4px;
+    table-layout: fixed;
+}
+.prod-install-grid th {
+    background: #fed7aa;
+    color: #9a3412;
+    font-weight: 800;
+    text-align: center;
+    padding: 4px 6px;
+    border: 1px solid #fdba74;
+}
+.prod-install-grid td {
+    border: 1px solid #e2e8f0;
+    padding: 4px 6px;
+    color: #334155;
+    background: #fff;
+    word-break: break-word;
+}
+.prod-install-grid td:nth-child(even) {
+    font-weight: 700;
+    text-align: center;
+    color: #0f172a;
+}
+.prod-install-form-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+}
+.prod-install-form-col {
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    padding: 10px;
+    background: #fff;
+}
+.prod-install-form-head {
+    background: #fed7aa;
+    color: #9a3412;
+    font-weight: 800;
+    font-size: 12px;
+    text-align: center;
+    border-radius: 6px;
+    padding: 6px 8px;
+    margin-bottom: 10px;
+}
+#pu_install_pending_box {
+    font-size: 13px;
+    min-height: 38px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: wrap;
+}
+html:not([data-theme="light"]) .prod-install-grid th,
+html:not([data-theme="light"]) .prod-install-form-head {
+    background: rgba(251, 146, 60, .28);
+    color: #fdba74;
+    border-color: rgba(251, 146, 60, .35);
+}
+html:not([data-theme="light"]) .prod-install-grid td {
+    background: #1a1a1a;
+    border-color: rgba(255,255,255,.08);
+    color: #e2e8f0;
+}
+html:not([data-theme="light"]) .prod-install-form-col {
+    background: #1a1a1a;
+    border-color: rgba(255,255,255,.08);
+}
+html:not([data-theme="light"]) #pu_install_pending_box {
+    background: #222 !important;
+    color: #e2e8f0;
+}
+@media (max-width: 576px) {
+    .prod-install-form-grid { grid-template-columns: 1fr; }
 }
 .prod-order-title.text-dispatch-done {
     color: #047857 !important;
@@ -3174,22 +3268,39 @@ html:not([data-theme="light"]) #planningUpdateModal .alert-warning .text-danger 
                     </select>
                 </div>
                 <div id="pu_install_lift_fields" style="display:none;">
-                    <div class="row g-3 mb-3">
-                        <div class="col-6">
-                            <label class="form-label fw-bold small" for="pu_frame_lifting">Frame Lifting <span class="text-danger">*</span></label>
-                            <select name="frame_lifting" id="pu_frame_lifting" class="form-select js-select2" data-placeholder="Select frame lifting">
-                                <option value="">Select</option>
-                                <option value="Complete">Complete</option>
-                                <option value="Pending">Pending</option>
-                            </select>
+                    <div class="prod-install-form-grid mb-2">
+                        <div class="prod-install-form-col">
+                            <div class="prod-install-form-head">Material Lifting</div>
+                            <div class="mb-2">
+                                <label class="form-label fw-bold small" for="pu_frame_lifting">Frame Lifting <span class="text-danger">*</span></label>
+                                <select name="frame_lifting" id="pu_frame_lifting" class="form-select js-select2" data-placeholder="Select frame lifting">
+                                    <option value="">Select</option>
+                                    <option value="Complete">Complete</option>
+                                    <option value="Pending">Pending</option>
+                                </select>
+                            </div>
+                            <div class="mb-0">
+                                <label class="form-label fw-bold small" for="pu_glass_lifting">Glass Lifting <span class="text-danger">*</span></label>
+                                <select name="glass_lifting" id="pu_glass_lifting" class="form-select js-select2" data-placeholder="Select glass lifting">
+                                    <option value="">Select</option>
+                                    <option value="Complete">Complete</option>
+                                    <option value="Pending">Pending</option>
+                                </select>
+                            </div>
                         </div>
-                        <div class="col-6">
-                            <label class="form-label fw-bold small" for="pu_glass_lifting">Glass Lifting <span class="text-danger">*</span></label>
-                            <select name="glass_lifting" id="pu_glass_lifting" class="form-select js-select2" data-placeholder="Select glass lifting">
-                                <option value="">Select</option>
-                                <option value="Complete">Complete</option>
-                                <option value="Pending">Pending</option>
-                            </select>
+                        <div class="prod-install-form-col">
+                            <div class="prod-install-form-head">Installation Status</div>
+                            <div class="mb-2">
+                                <label class="form-label fw-bold small" for="pu_install_completed_qty">Completed QTY <span class="text-danger">*</span></label>
+                                <input type="number" min="0" step="1" name="measured_qty" id="pu_install_completed_qty" class="form-control" placeholder="Enter completed quantity" oninput="syncInstallationPending()">
+                            </div>
+                            <div class="mb-0">
+                                <label class="form-label fw-bold small">Pending QTY</label>
+                                <div class="form-control bg-light" id="pu_install_pending_box">
+                                    Window: <strong id="pu_install_window_qty">0</strong>
+                                    · Pending: <strong id="pu_install_pending_qty">0</strong>
+                                </div>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -3265,12 +3376,6 @@ html:not([data-theme="light"]) #planningUpdateModal .alert-warning .text-danger 
                     <div class="mb-0">
                         <label class="form-label fw-bold small">Glass Estimation No. <span class="text-danger">*</span></label>
                         <input type="text" name="estimation_no" id="pu_estimation_no" class="form-control" maxlength="120" placeholder="Enter estimation number">
-                    </div>
-                </div>
-                <div class="mb-0 mt-3" id="pu_install_pending_wrap" style="display:none;">
-                    <div class="alert alert-light border py-2 mb-0 small">
-                        Window QTY: <strong id="pu_install_window_qty">0</strong>
-                        · Pending QTY: <strong id="pu_install_pending_qty">0</strong>
                     </div>
                 </div>
             </div>
@@ -3462,24 +3567,19 @@ function syncGlassPlantSiteExpFields(opts) {
 
 function syncInstallationPending() {
     const type = document.getElementById('pu_planning_type')?.value || '';
-    const wrap = document.getElementById('pu_install_pending_wrap');
     const fmWrap = document.getElementById('pu_fm_pending_wrap');
-    const qtyEl = document.getElementById('pu_measured_qty');
     const winEl = document.getElementById('pu_window_qty');
     const winShow = document.getElementById('pu_install_window_qty');
     const pendShow = document.getElementById('pu_install_pending_qty');
+    const installQtyEl = document.getElementById('pu_install_completed_qty');
+    const fmQtyEl = document.getElementById('pu_measured_qty');
     const wq = Number(winEl?.value || 0);
-    const cq = Number(qtyEl?.value || 0);
+    const cq = Number((type === 'installation' ? installQtyEl : fmQtyEl)?.value || 0);
     const pending = Math.max(0, wq - cq);
 
-    if (wrap) {
-        if (type === 'installation') {
-            wrap.style.display = '';
-            if (winShow) winShow.textContent = String(wq);
-            if (pendShow) pendShow.textContent = String(pending);
-        } else {
-            wrap.style.display = 'none';
-        }
+    if (type === 'installation') {
+        if (winShow) winShow.textContent = String(wq);
+        if (pendShow) pendShow.textContent = String(pending);
     }
 
     // Final Measurement + Partial → live pending under qty
@@ -3809,18 +3909,21 @@ function openPlanningUpdate(orderId, projectNo, planningType, currentStatusId, m
     document.getElementById('pu_window_qty').value = String(wq > 0 ? wq : 0);
 
     const qtyPlaceholderEl = document.getElementById('pu_measured_qty');
+    const installQtyPlaceholderEl = document.getElementById('pu_install_completed_qty');
     if (qtyPlaceholderEl) {
         if (type === 'final_measurement') {
             qtyPlaceholderEl.placeholder = 'Enter measured quantity';
-        } else if (type === 'installation') {
-            qtyPlaceholderEl.placeholder = 'Enter completed quantity';
         } else if (type === 'glass_received') {
             qtyPlaceholderEl.placeholder = 'Enter received quantity';
         } else {
             qtyPlaceholderEl.placeholder = 'Enter quantity';
         }
-        if (wq > 0 && (type === 'final_measurement' || type === 'installation')) qtyPlaceholderEl.max = String(wq);
+        if (wq > 0 && type === 'final_measurement') qtyPlaceholderEl.max = String(wq);
         else qtyPlaceholderEl.removeAttribute('max');
+    }
+    if (installQtyPlaceholderEl) {
+        if (wq > 0 && type === 'installation') installQtyPlaceholderEl.max = String(wq);
+        else installQtyPlaceholderEl.removeAttribute('max');
     }
 
     const sel = document.getElementById('pu_status_id');
@@ -3844,6 +3947,7 @@ function openPlanningUpdate(orderId, projectNo, planningType, currentStatusId, m
     const dateEl = document.getElementById('pu_status_date');
     const dateLabel = document.getElementById('pu_date_label');
     const qtyEl = document.getElementById('pu_measured_qty');
+    const installQtyEl = document.getElementById('pu_install_completed_qty');
     const qtyLabel = document.getElementById('pu_qty_label');
     const plantEl = document.getElementById('pu_plant_qty');
     const siteEl = document.getElementById('pu_site_qty');
@@ -3860,7 +3964,7 @@ function openPlanningUpdate(orderId, projectNo, planningType, currentStatusId, m
     const hideStatus = isPlantSite || isExpCompletion || isInstallation;
     const isDualDate = (type === 'final_production_size' || type === 'production_report_print' || type === 'production_report_cross_check');
     const needsDate = (type === 'final_measurement' || isDualDate || isGlassOrder || isExpCompletion || isDispatch);
-    const needsQty = (type === 'final_measurement' || isInstallation || isGlassReceived);
+    const needsQty = (type === 'final_measurement' || isGlassReceived);
     const needsPlantSiteQty = isPlantSite;
     const plantLabelEl = document.getElementById('pu_plant_qty_label');
     const siteLabelEl = document.getElementById('pu_site_qty_label');
@@ -3890,6 +3994,31 @@ function openPlanningUpdate(orderId, projectNo, planningType, currentStatusId, m
     if (plantSiteWrap) plantSiteWrap.style.display = needsPlantSiteQty ? '' : 'none';
     if (glassOrderWrap) glassOrderWrap.style.display = isGlassOrder ? '' : 'none';
     if (installLiftWrap) installLiftWrap.style.display = isInstallation ? '' : 'none';
+    // Only one measured_qty field should submit
+    if (qtyEl) {
+        if (isInstallation) {
+            qtyEl.removeAttribute('name');
+            qtyEl.required = false;
+            qtyEl.value = '';
+        } else {
+            qtyEl.setAttribute('name', 'measured_qty');
+            qtyEl.required = needsQty;
+        }
+    }
+    if (installQtyEl) {
+        if (isInstallation) {
+            installQtyEl.setAttribute('name', 'measured_qty');
+            installQtyEl.required = true;
+            const stageCardPre = document.querySelector('.prod-stage-card[data-order-id="' + orderId + '"][data-planning-type="installation"]');
+            const hasSaved = currentStatusId > 0
+                || !!(stageCardPre && (stageCardPre.getAttribute('data-frame-lifting') || stageCardPre.getAttribute('data-glass-lifting')));
+            installQtyEl.value = hasSaved ? String(Number(measuredQty || 0)) : '';
+        } else {
+            installQtyEl.removeAttribute('name');
+            installQtyEl.required = false;
+            installQtyEl.value = '';
+        }
+    }
     if (isInstallation) {
         const stageCard = document.querySelector('.prod-stage-card[data-order-id="' + orderId + '"][data-planning-type="installation"]');
         const frameVal = stageCard ? (stageCard.getAttribute('data-frame-lifting') || '') : '';
@@ -3906,7 +4035,6 @@ function openPlanningUpdate(orderId, projectNo, planningType, currentStatusId, m
         if (frameLiftEl) { frameLiftEl.required = false; frameLiftEl.value = ''; }
         if (glassLiftEl) { glassLiftEl.required = false; glassLiftEl.value = ''; }
     }
-    if (qtyEl) qtyEl.required = needsQty;
     if (vendorEl) vendorEl.required = isGlassOrder;
     if (estEl) {
         estEl.required = isGlassOrder;
@@ -3957,27 +4085,21 @@ function openPlanningUpdate(orderId, projectNo, planningType, currentStatusId, m
         if (siteExpEl) { siteExpEl.required = false; siteExpEl.value = ''; }
     }
     if (qtyLabel) {
-        qtyLabel.innerHTML = isInstallation
-            ? 'Completed QTY <span class="text-danger">*</span>'
-            : (isGlassReceived
-                ? 'Received QTY <span class="text-danger">*</span>'
-                : 'Measured Window Qty <span class="text-danger">*</span>');
+        qtyLabel.innerHTML = isGlassReceived
+            ? 'Received QTY <span class="text-danger">*</span>'
+            : 'Measured Window Qty <span class="text-danger">*</span>';
     }
-    if (qtyEl) {
+    if (qtyEl && !isInstallation) {
         qtyEl.readOnly = false;
         qtyEl.classList.remove('bg-light');
-        qtyEl.value = needsQty && (measuredQty > 0 || ((isInstallation || isGlassReceived) && currentStatusId > 0) || (isInstallation && measuredQty === 0 && currentStatusId > 0))
+        qtyEl.value = needsQty && (measuredQty > 0 || (isGlassReceived && currentStatusId > 0))
             ? String(Number(measuredQty || 0))
             : '';
-        if ((isInstallation || isGlassReceived) && !(currentStatusId > 0 || measuredQty > 0 || (isInstallation && measuredQty === 0 && currentStatusId > 0))) qtyEl.value = '';
-        if (isInstallation && currentStatusId > 0 && (measuredQty === 0 || measuredQty > 0)) {
-            qtyEl.value = String(Number(measuredQty || 0));
-        }
         if (isGlassReceived && (measuredQty > 0 || currentStatusId > 0)) {
             qtyEl.value = String(Number(measuredQty || 0));
         }
     }
-    if (needsQty && !isInstallation && !isGlassReceived) syncFinalMeasurementFields();
+    if (needsQty && !isGlassReceived) syncFinalMeasurementFields();
     if (isDualDate) syncStatusWiseDateFields();
     syncInstallationPending();
     if (window.jQuery && jQuery.fn.select2) {
@@ -4250,20 +4372,30 @@ function applyPlanningLiveRow(row) {
             if (dt) parts.push('Plant Exp: <strong data-role="plant-exp-date">' + escHtml(fmt(dt)) + '</strong>');
             if (cdt) parts.push('Site Exp: <strong data-role="site-exp-date">' + escHtml(fmt(cdt)) + '</strong>');
         } else if (row.planning_type === 'installation') {
-            if (row.frame_lifting) {
-                card.setAttribute('data-frame-lifting', String(row.frame_lifting));
-                parts.push('Frame: <strong data-role="frame-lifting">' + escHtml(row.frame_lifting) + '</strong>');
-            }
-            if (row.glass_lifting) {
-                card.setAttribute('data-glass-lifting', String(row.glass_lifting));
-                parts.push('Glass: <strong data-role="glass-lifting">' + escHtml(row.glass_lifting) + '</strong>');
-            }
-            if (qty !== null && qty !== undefined && qty !== '') {
-                const orderCard = card.closest('.prod-order-card');
-                const wq = Number(row.window_qty != null ? row.window_qty : (orderCard ? orderCard.getAttribute('data-window-qty') : 0) || 0);
-                const pending = row.pending_qty != null ? Number(row.pending_qty) : Math.max(0, wq - Number(qty));
-                parts.push('Completed: <strong data-role="qty">' + escHtml(qty) + '</strong>');
-                parts.push('Pending: <strong data-role="pending-qty">' + escHtml(pending) + '</strong>');
+            if (row.frame_lifting) card.setAttribute('data-frame-lifting', String(row.frame_lifting));
+            if (row.glass_lifting) card.setAttribute('data-glass-lifting', String(row.glass_lifting));
+            const orderCard = card.closest('.prod-order-card');
+            const wq = Number(row.window_qty != null ? row.window_qty : (orderCard ? orderCard.getAttribute('data-window-qty') : 0) || 0);
+            const pending = (qty !== null && qty !== undefined && qty !== '')
+                ? (row.pending_qty != null ? Number(row.pending_qty) : Math.max(0, wq - Number(qty)))
+                : '—';
+            const frameTxt = row.frame_lifting ? escHtml(row.frame_lifting) : '—';
+            const glassTxt = row.glass_lifting ? escHtml(row.glass_lifting) : '—';
+            const qtyTxt = (qty !== null && qty !== undefined && qty !== '') ? escHtml(qty) : '—';
+            const pendTxt = pending === '—' ? '—' : escHtml(pending);
+            extraEl.style.display = '';
+            extraEl.innerHTML = '<table class="prod-install-grid" data-role="install-grid">'
+                + '<thead><tr><th colspan="2">Material Lifting</th><th colspan="2">Installation Status</th></tr></thead>'
+                + '<tbody>'
+                + '<tr><td>Frame Lifting</td><td data-role="frame-lifting">' + frameTxt + '</td>'
+                + '<td>Completed QTY</td><td data-role="qty">' + qtyTxt + '</td></tr>'
+                + '<tr><td>Glass Lifting</td><td data-role="glass-lifting">' + glassTxt + '</td>'
+                + '<td>Pending QTY</td><td data-role="pending-qty">' + pendTxt + '</td></tr>'
+                + '</tbody></table>';
+            parts = null;
+            if (statusEl && (row.frame_lifting || row.glass_lifting || (qty !== null && qty !== undefined && qty !== ''))) {
+                statusEl.textContent = 'Entered';
+                statusEl.classList.add('is-set');
             }
         } else if (row.planning_type === 'glass_received' && qty !== null && qty !== undefined && qty !== '') {
             parts.push('QTY: <strong data-role="qty">' + escHtml(qty) + '</strong>');
@@ -4291,7 +4423,7 @@ function applyPlanningLiveRow(row) {
             if (dt) parts.push('Received: <strong data-role="date">' + escHtml(fmt(dt)) + '</strong>');
             if (cdt) parts.push('Complete: <strong data-role="complete-date">' + escHtml(fmt(cdt)) + '</strong>');
         }
-        if (parts.length) {
+        if (parts && parts.length) {
             extraEl.style.display = '';
             extraEl.innerHTML = parts.join(' · ');
         }
