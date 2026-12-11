@@ -264,14 +264,8 @@ if ($isAjaxLive) {
             $siteQtyAjax = isset($r['site_qty']) && $r['site_qty'] !== null && $r['site_qty'] !== '' ? (int) $r['site_qty'] : null;
             $statusTxt = trim($statusName) !== '' ? trim($statusName) : 'Not set';
             if ($ptype === 'glass_type_plant_site' && ($plantQtyAjax !== null || $siteQtyAjax !== null)) {
-                $statusPartsAjax = ['Plant ' . (int) ($plantQtyAjax ?? 0), 'Site ' . (int) ($siteQtyAjax ?? 0)];
-                if (!empty($r['status_date'])) {
-                    $statusPartsAjax[] = 'Plant Exp ' . date('d M Y', strtotime($r['status_date']));
-                }
-                if (!empty($r['complete_date'])) {
-                    $statusPartsAjax[] = 'Site Exp ' . date('d M Y', strtotime($r['complete_date']));
-                }
-                $statusTxt = implode(' · ', $statusPartsAjax);
+                // Status = qty only; dates render in extra block
+                $statusTxt = 'Plant ' . (int) ($plantQtyAjax ?? 0) . ' · Site ' . (int) ($siteQtyAjax ?? 0);
             } elseif ($ptype === 'expected_completion' && !empty($r['status_date'])) {
                 $statusTxt = date('d M Y', strtotime($r['status_date']));
             } elseif ($ptype === 'dispatch' && trim($statusName) !== '') {
@@ -767,10 +761,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     && ((int) ($curRow['vendor_id'] ?? 0) === (int) $vendorId)
                     && (trim((string) ($curRow['estimation_no'] ?? '')) === (string) $estimationNo);
             } elseif ($type === 'glass_type_plant_site') {
+                $normDt = static function ($v): string {
+                    $v = trim((string) ($v ?? ''));
+                    if ($v === '') {
+                        return '';
+                    }
+                    $ts = strtotime($v);
+                    return $ts ? date('Y-m-d', $ts) : $v;
+                };
                 $sameExtras = ((int) ($curRow['plant_qty'] ?? -1) === (int) $plantQty)
                     && ((int) ($curRow['site_qty'] ?? -1) === (int) $siteQty)
-                    && ((string) ($curRow['status_date'] ?? '') === (string) ($statusDate ?? ''))
-                    && ((string) ($curRow['complete_date'] ?? '') === (string) ($completeDate ?? ''));
+                    && ($normDt($curRow['status_date'] ?? '') === $normDt($statusDate ?? ''))
+                    && ($normDt($curRow['complete_date'] ?? '') === $normDt($completeDate ?? ''));
             } elseif ($type === 'installation' || $type === 'glass_received') {
                 $sameExtras = ((int) ($curRow['measured_qty'] ?? -1) === (int) $measuredQty);
             } elseif ($type === 'expected_completion' || $type === 'dispatch') {
@@ -996,13 +998,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $statusOut = implode(' · ', $statusParts);
             } elseif ($type === 'glass_type_plant_site') {
                 $outParts = ['Plant ' . $plantQty, 'Site ' . $siteQty];
+                $msgParts = $outParts;
                 if ($statusDate) {
-                    $outParts[] = 'Plant Exp ' . date('d M Y', strtotime((string) $statusDate));
+                    $msgParts[] = 'Plant Exp ' . date('d M Y', strtotime((string) $statusDate));
                 }
                 if ($completeDate) {
-                    $outParts[] = 'Site Exp ' . date('d M Y', strtotime((string) $completeDate));
+                    $msgParts[] = 'Site Exp ' . date('d M Y', strtotime((string) $completeDate));
                 }
-                $successMsg = $label . ' saved — ' . implode(', ', $outParts) . '.';
+                $successMsg = $label . ' saved — ' . implode(', ', $msgParts) . '.';
                 $statusOut = implode(' · ', $outParts);
             } elseif ($type === 'expected_completion') {
                 $successMsg = $label . ' saved — ' . date('d M Y', strtotime((string) $statusDate)) . '.';
@@ -1775,18 +1778,10 @@ $planOwners = [
                 $plantExp = !empty($o['glass_type_plant_exp_date']) ? (string) $o['glass_type_plant_exp_date'] : '';
                 $siteExp = !empty($o['glass_type_site_exp_date']) ? (string) $o['glass_type_site_exp_date'] : '';
                 $hasPlantSite = ($plant !== null || $site !== null);
-                $parts = [];
-                if ($hasPlantSite) {
-                    $parts[] = 'Plant ' . (int) ($plant ?? 0) . ' · Site ' . (int) ($site ?? 0);
-                    if ($plantExp !== '') {
-                        $parts[] = 'Plant Exp ' . date('d M Y', strtotime($plantExp));
-                    }
-                    if ($siteExp !== '') {
-                        $parts[] = 'Site Exp ' . date('d M Y', strtotime($siteExp));
-                    }
-                }
                 return [
-                    'status' => $parts ? implode(' · ', $parts) : 'Not set',
+                    'status' => $hasPlantSite
+                        ? ('Plant ' . (int) ($plant ?? 0) . ' · Site ' . (int) ($site ?? 0))
+                        : 'Not set',
                     'status_id' => (int) ($o['glass_type_plant_site_status_id'] ?? 0),
                     'by' => trim((string) ($o['glass_type_plant_site_updated_by_name'] ?? '')) ?: trim((string) ($o['glass_type_plant_site_updated_by_username'] ?? '')),
                     'at' => !empty($o['glass_type_plant_site_updated_at']) ? date('d M Y, h:i A', strtotime($o['glass_type_plant_site_updated_at'])) : '',
