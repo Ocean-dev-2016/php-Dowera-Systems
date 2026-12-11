@@ -2344,6 +2344,11 @@ $planOwners = [
                                 · Site Exp: <strong data-role="site-exp-date"><?= htmlspecialchars((string) $pc['complete_date_disp']) ?></strong>
                             <?php endif; ?>
                         <?php elseif ($ptype === 'installation'): ?>
+                            <?php
+                                $instComp = ($pc['measured_qty'] ?? null) !== null ? (int) ($pc['completed_qty'] ?? $pc['measured_qty']) : null;
+                                $instPend = isset($pc['pending_qty']) && $pc['pending_qty'] !== null ? (int) $pc['pending_qty'] : null;
+                                $showInstPend = $instPend !== null && $instPend > 0;
+                            ?>
                             <table class="prod-install-grid no-datatable" data-role="install-grid" data-no-datatable="1">
                                 <thead>
                                     <tr>
@@ -2355,12 +2360,21 @@ $planOwners = [
                                     <tr>
                                         <td>Frame Lifting</td>
                                         <td data-role="frame-lifting"><?= htmlspecialchars((string) ($pc['frame_lifting'] ?? '—')) ?></td>
-                                        <td rowspan="2" class="prod-install-qty-lbl">Completed</td>
-                                        <td rowspan="2" class="prod-install-qty-val" data-role="qty"><?= ($pc['measured_qty'] ?? null) !== null ? (int) ($pc['completed_qty'] ?? $pc['measured_qty']) : '—' ?></td>
+                                        <?php if ($showInstPend): ?>
+                                            <td class="prod-install-qty-lbl">Completed</td>
+                                            <td class="prod-install-qty-val" data-role="qty"><?= $instComp !== null ? $instComp : '—' ?></td>
+                                        <?php else: ?>
+                                            <td rowspan="2" class="prod-install-qty-lbl">Completed</td>
+                                            <td rowspan="2" class="prod-install-qty-val" data-role="qty"><?= $instComp !== null ? $instComp : '—' ?></td>
+                                        <?php endif; ?>
                                     </tr>
                                     <tr>
                                         <td>Glass Lifting</td>
                                         <td data-role="glass-lifting"><?= htmlspecialchars((string) ($pc['glass_lifting'] ?? '—')) ?></td>
+                                        <?php if ($showInstPend): ?>
+                                            <td class="prod-install-qty-lbl" data-role="pending-lbl">Pending</td>
+                                            <td class="prod-install-qty-val" data-role="pending-qty"><?= (int) $instPend ?></td>
+                                        <?php endif; ?>
                                     </tr>
                                 </tbody>
                             </table>
@@ -4379,14 +4393,25 @@ function applyPlanningLiveRow(row) {
             const frameTxt = row.frame_lifting ? escHtml(row.frame_lifting) : '—';
             const glassTxt = row.glass_lifting ? escHtml(row.glass_lifting) : '—';
             const qtyTxt = (qty !== null && qty !== undefined && qty !== '') ? escHtml(qty) : '—';
+            const pendNum = (qty !== null && qty !== undefined && qty !== '')
+                ? (row.pending_qty != null ? Number(row.pending_qty) : Math.max(0, wq - Number(qty)))
+                : null;
+            const showPend = pendNum !== null && pendNum > 0;
             extraEl.style.display = '';
+            let installBody = '';
+            if (showPend) {
+                installBody = '<tr><td>Frame Lifting</td><td data-role="frame-lifting">' + frameTxt + '</td>'
+                    + '<td class="prod-install-qty-lbl">Completed</td><td class="prod-install-qty-val" data-role="qty">' + qtyTxt + '</td></tr>'
+                    + '<tr><td>Glass Lifting</td><td data-role="glass-lifting">' + glassTxt + '</td>'
+                    + '<td class="prod-install-qty-lbl" data-role="pending-lbl">Pending</td><td class="prod-install-qty-val" data-role="pending-qty">' + escHtml(pendNum) + '</td></tr>';
+            } else {
+                installBody = '<tr><td>Frame Lifting</td><td data-role="frame-lifting">' + frameTxt + '</td>'
+                    + '<td rowspan="2" class="prod-install-qty-lbl">Completed</td><td rowspan="2" class="prod-install-qty-val" data-role="qty">' + qtyTxt + '</td></tr>'
+                    + '<tr><td>Glass Lifting</td><td data-role="glass-lifting">' + glassTxt + '</td></tr>';
+            }
             extraEl.innerHTML = '<table class="prod-install-grid no-datatable" data-role="install-grid" data-no-datatable="1">'
                 + '<thead><tr><th colspan="2">Material Lifting</th><th colspan="2">Installation Status</th></tr></thead>'
-                + '<tbody>'
-                + '<tr><td>Frame Lifting</td><td data-role="frame-lifting">' + frameTxt + '</td>'
-                + '<td rowspan="2" class="prod-install-qty-lbl">Completed</td><td rowspan="2" class="prod-install-qty-val" data-role="qty">' + qtyTxt + '</td></tr>'
-                + '<tr><td>Glass Lifting</td><td data-role="glass-lifting">' + glassTxt + '</td></tr>'
-                + '</tbody></table>';
+                + '<tbody>' + installBody + '</tbody></table>';
             parts = null;
             if (statusEl && (row.frame_lifting || row.glass_lifting || (qty !== null && qty !== undefined && qty !== ''))) {
                 statusEl.textContent = 'Entered';
