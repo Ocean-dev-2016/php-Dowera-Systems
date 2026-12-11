@@ -2355,8 +2355,8 @@ $planOwners = [
                                     <tr>
                                         <td>Frame Lifting</td>
                                         <td data-role="frame-lifting"><?= htmlspecialchars((string) ($pc['frame_lifting'] ?? '—')) ?></td>
-                                        <td rowspan="2">Completed QTY</td>
-                                        <td rowspan="2" data-role="qty"><?= ($pc['measured_qty'] ?? null) !== null ? (int) ($pc['completed_qty'] ?? $pc['measured_qty']) : '—' ?></td>
+                                        <td rowspan="2" class="prod-install-qty-lbl">Completed</td>
+                                        <td rowspan="2" class="prod-install-qty-val" data-role="qty"><?= ($pc['measured_qty'] ?? null) !== null ? (int) ($pc['completed_qty'] ?? $pc['measured_qty']) : '—' ?></td>
                                     </tr>
                                     <tr>
                                         <td>Glass Lifting</td>
@@ -2579,7 +2579,7 @@ $planOwners = [
     border-collapse: collapse;
     font-size: 11px;
     margin-top: 4px;
-    table-layout: fixed;
+    table-layout: auto;
 }
 .prod-install-grid th {
     background: transparent;
@@ -2588,23 +2588,27 @@ $planOwners = [
     text-align: center;
     padding: 4px 6px;
     border: 1px solid #e2e8f0;
+    white-space: nowrap;
 }
 .prod-install-grid td {
     border: 1px solid #e2e8f0;
     padding: 4px 6px;
     color: #334155;
     background: #fff;
-    word-break: break-word;
 }
 .prod-install-grid td:nth-child(even) {
     font-weight: 700;
     text-align: center;
     color: #0f172a;
+    white-space: nowrap;
 }
-.prod-install-grid td[rowspan] {
+.prod-install-grid td[rowspan],
+.prod-install-grid .prod-install-qty-lbl,
+.prod-install-grid .prod-install-qty-val {
     vertical-align: middle;
     font-weight: 700;
     text-align: center;
+    white-space: nowrap;
 }
 .prod-install-form-grid {
     display: grid;
@@ -4380,7 +4384,7 @@ function applyPlanningLiveRow(row) {
                 + '<thead><tr><th colspan="2">Material Lifting</th><th colspan="2">Installation Status</th></tr></thead>'
                 + '<tbody>'
                 + '<tr><td>Frame Lifting</td><td data-role="frame-lifting">' + frameTxt + '</td>'
-                + '<td rowspan="2">Completed QTY</td><td rowspan="2" data-role="qty">' + qtyTxt + '</td></tr>'
+                + '<td rowspan="2" class="prod-install-qty-lbl">Completed</td><td rowspan="2" class="prod-install-qty-val" data-role="qty">' + qtyTxt + '</td></tr>'
                 + '<tr><td>Glass Lifting</td><td data-role="glass-lifting">' + glassTxt + '</td></tr>'
                 + '</tbody></table>';
             parts = null;
