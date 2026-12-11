@@ -467,7 +467,7 @@ function ensurePendingProductionEntryNotifications(PDO $pdo, int $userId): int {
         'material_coating' => 'Material Coating',
         'hardware_status' => 'Hardware Status',
         'glass_order_intimation' => 'Glass Order Intimation status',
-        'glass_type_plant_site' => 'Glass Type With qty',
+        'glass_type_plant_site' => 'Glass Type / Ordered Qty / Exp. Delivery',
         'glass_order' => 'Glass Order Status',
         'glass_received' => 'Glass received Status',
         'fabrication' => 'Fabrication',
@@ -1135,7 +1135,7 @@ function ensurePlanningRole(PDO $pdo, string $slug, string $name, string $descri
 function migrateGlassExpDeliveryIntoGlassType(PDO $pdo): void {
     try {
         $pdo->prepare("INSERT IGNORE INTO planning_master_types (type_key, type_name, display_order, is_active) VALUES (?, ?, ?, 1)")
-            ->execute(['glass_type_plant_site', 'Glass Type With qty', 14]);
+            ->execute(['glass_type_plant_site', 'Glass Type / Ordered Qty / Exp. Delivery', 14]);
         $pdo->prepare("INSERT IGNORE INTO planning_status_masters (type, status_name, display_order, is_active) VALUES (?, ?, ?, 1)")
             ->execute(['glass_type_plant_site', 'Entered', 1]);
 
@@ -1202,6 +1202,8 @@ function migrateGlassExpDeliveryIntoGlassType(PDO $pdo): void {
         $pdo->exec("DELETE FROM planning_type_roles WHERE planning_type IN ('glass_ordered_qty','glass_exp_delivery')");
         $pdo->exec("DELETE FROM planning_status_masters WHERE type IN ('glass_ordered_qty','glass_exp_delivery')");
         $pdo->exec("DELETE FROM planning_master_types WHERE type_key IN ('glass_ordered_qty','glass_exp_delivery')");
+        $pdo->prepare("UPDATE planning_master_types SET type_name = ? WHERE type_key = 'glass_type_plant_site'")
+            ->execute(['Glass Type / Ordered Qty / Exp. Delivery']);
     } catch (Throwable $eRm) {
     }
 }
@@ -1212,7 +1214,7 @@ function migrateGlassExpDeliveryIntoGlassType(PDO $pdo): void {
  */
 function ensureRawMaterialPlanners(PDO $pdo): void {
     static $ready = false;
-    if ($ready || !empty($_SESSION['_planning_seeded_v27'])) {
+    if ($ready || !empty($_SESSION['_planning_seeded_v28'])) {
         $ready = true;
         return;
     }
@@ -1246,8 +1248,8 @@ function ensureRawMaterialPlanners(PDO $pdo): void {
         $hasGlassLift = (int) $pdo->query("SELECT COUNT(*) FROM planning_type_roles WHERE planning_type = 'glass_lifting'")->fetchColumn();
         $hasInstallShared = (int) $pdo->query("SELECT COUNT(DISTINCT role_id) FROM planning_type_roles WHERE planning_type = 'installation'")->fetchColumn();
         if ($hasMatLift > 0 && $hasGlassLift > 0 && $hasInstallShared >= 3) {
-            unset($_SESSION['_planning_seeded_v26']);
-            $_SESSION['_planning_seeded_v27'] = 1;
+            unset($_SESSION['_planning_seeded_v26'], $_SESSION['_planning_seeded_v27']);
+            $_SESSION['_planning_seeded_v28'] = 1;
             $ready = true;
             return;
         }
@@ -1296,7 +1298,7 @@ function ensureRawMaterialPlanners(PDO $pdo): void {
         $typeIns->execute(['material_coating', 'Material Coating', 11]);
         $typeIns->execute(['hardware_status', 'Hardware Status', 12]);
         $typeIns->execute(['glass_order_intimation', 'Glass Order Intimation status', 13]);
-        $typeIns->execute(['glass_type_plant_site', 'Glass Type With qty', 14]);
+        $typeIns->execute(['glass_type_plant_site', 'Glass Type / Ordered Qty / Exp. Delivery', 14]);
         migrateGlassExpDeliveryIntoGlassType($pdo);
         $typeIns->execute(['glass_order', 'Glass Order Status', 17]);
         $typeIns->execute(['glass_received', 'Glass received Status', 18]);
@@ -1491,9 +1493,10 @@ function ensureRawMaterialPlanners(PDO $pdo): void {
             $_SESSION['_planning_seeded_v23'],
             $_SESSION['_planning_seeded_v24'],
             $_SESSION['_planning_seeded_v25'],
-            $_SESSION['_planning_seeded_v26']
+            $_SESSION['_planning_seeded_v26'],
+            $_SESSION['_planning_seeded_v27']
         );
-        $_SESSION['_planning_seeded_v27'] = 1;
+        $_SESSION['_planning_seeded_v28'] = 1;
         $ready = true;
     } catch (Throwable $e) {
     }

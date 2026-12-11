@@ -23,7 +23,7 @@ $defaultTypes = [
     ['material_coating', 'Material Coating', 11],
     ['hardware_status', 'Hardware Status', 12],
     ['glass_order_intimation', 'Glass Order Intimation status', 13],
-    ['glass_type_plant_site', 'Glass Type With qty', 14],
+    ['glass_type_plant_site', 'Glass Type / Ordered Qty / Exp. Delivery', 14],
     ['glass_order', 'Glass Order Status', 17],
     ['glass_received', 'Glass received Status', 18],
     ['fabrication', 'Fabrication', 19],
@@ -139,8 +139,10 @@ CREATE TABLE IF NOT EXISTS `planning_status_masters` (
 
 // Seed default master types (INSERT IGNORE keeps new stages like Jay's in sync)
 $typeIns = $pdo->prepare("INSERT IGNORE INTO planning_master_types (type_key, type_name, display_order, is_active) VALUES (?, ?, ?, 1)");
+$typeUpd = $pdo->prepare("UPDATE planning_master_types SET type_name = ?, display_order = ? WHERE type_key = ?");
 foreach ($defaultTypes as $t) {
     $typeIns->execute($t);
+    $typeUpd->execute([$t[1], $t[2], $t[0]]);
 }
 
 // Seed default statuses for known types if empty (also ensure Received/Complete split)
