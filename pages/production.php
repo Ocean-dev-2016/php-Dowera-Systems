@@ -2584,12 +2584,12 @@ $planOwners = [
     table-layout: fixed;
 }
 .prod-install-grid th {
-    background: #fed7aa;
-    color: #9a3412;
+    background: transparent;
+    color: inherit;
     font-weight: 800;
     text-align: center;
     padding: 4px 6px;
-    border: 1px solid #fdba74;
+    border: 1px solid #e2e8f0;
 }
 .prod-install-grid td {
     border: 1px solid #e2e8f0;
@@ -2615,28 +2615,24 @@ $planOwners = [
     background: #fff;
 }
 .prod-install-form-head {
-    background: #fed7aa;
-    color: #9a3412;
+    background: transparent;
+    color: inherit;
     font-weight: 800;
     font-size: 12px;
     text-align: center;
+    border: 1px solid #e2e8f0;
     border-radius: 6px;
     padding: 6px 8px;
     margin-bottom: 10px;
 }
-#pu_install_pending_box {
-    font-size: 13px;
-    min-height: 38px;
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    flex-wrap: wrap;
+#pu_install_pending_qty {
+    cursor: default;
 }
 html:not([data-theme="light"]) .prod-install-grid th,
 html:not([data-theme="light"]) .prod-install-form-head {
-    background: rgba(251, 146, 60, .28);
-    color: #fdba74;
-    border-color: rgba(251, 146, 60, .35);
+    background: transparent;
+    color: inherit;
+    border-color: rgba(255,255,255,.08);
 }
 html:not([data-theme="light"]) .prod-install-grid td {
     background: #1a1a1a;
@@ -2647,7 +2643,7 @@ html:not([data-theme="light"]) .prod-install-form-col {
     background: #1a1a1a;
     border-color: rgba(255,255,255,.08);
 }
-html:not([data-theme="light"]) #pu_install_pending_box {
+html:not([data-theme="light"]) #pu_install_pending_qty {
     background: #222 !important;
     color: #e2e8f0;
 }
@@ -3290,16 +3286,16 @@ html:not([data-theme="light"]) #planningUpdateModal .alert-warning .text-danger 
                         </div>
                         <div class="prod-install-form-col">
                             <div class="prod-install-form-head">Installation Status</div>
+                            <div class="small text-muted mb-2" id="pu_install_windows_line">
+                                Windows: <strong id="pu_install_window_qty">0</strong>
+                            </div>
                             <div class="mb-2">
                                 <label class="form-label fw-bold small" for="pu_install_completed_qty">Completed QTY <span class="text-danger">*</span></label>
                                 <input type="number" min="0" step="1" name="measured_qty" id="pu_install_completed_qty" class="form-control" placeholder="Enter completed quantity" oninput="syncInstallationPending()">
                             </div>
                             <div class="mb-0">
-                                <label class="form-label fw-bold small">Pending QTY</label>
-                                <div class="form-control bg-light" id="pu_install_pending_box">
-                                    Window: <strong id="pu_install_window_qty">0</strong>
-                                    · Pending: <strong id="pu_install_pending_qty">0</strong>
-                                </div>
+                                <label class="form-label fw-bold small" for="pu_install_pending_qty">Pending QTY</label>
+                                <input type="number" id="pu_install_pending_qty" class="form-control bg-light" value="0" readonly tabindex="-1">
                             </div>
                         </div>
                     </div>
@@ -3579,7 +3575,7 @@ function syncInstallationPending() {
 
     if (type === 'installation') {
         if (winShow) winShow.textContent = String(wq);
-        if (pendShow) pendShow.textContent = String(pending);
+        if (pendShow) pendShow.value = String(pending);
     }
 
     // Final Measurement + Partial → live pending under qty
