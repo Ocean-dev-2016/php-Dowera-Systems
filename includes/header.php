@@ -24,8 +24,30 @@ $activeNav = $activeNav ?? '';
     <link rel="stylesheet" href="<?= BASE_URL ?>assets/css/style.css">
     <style>
     .select2-container--bootstrap-5 .select2-selection { min-height: 38px; }
-    .select2-container--bootstrap-5 .select2-selection--single .select2-selection__rendered { line-height: 36px; }
-    .select2-container--bootstrap-5 .select2-dropdown { z-index: 2000; }
+    .select2-container--bootstrap-5 .select2-selection--single .select2-selection__rendered { line-height: 36px; color: var(--text-primary) !important; }
+    .select2-container--bootstrap-5 .select2-selection,
+    .select2-container--bootstrap-5 .select2-selection--single {
+        background-color: var(--bg-input) !important;
+        border-color: var(--border) !important;
+        color: var(--text-primary) !important;
+    }
+    .select2-container--bootstrap-5 .select2-dropdown {
+        z-index: 2100 !important;
+        background-color: var(--bg-card) !important;
+        border-color: var(--border) !important;
+        color: var(--text-primary) !important;
+    }
+    .select2-container--bootstrap-5 .select2-results__option { color: var(--text-primary) !important; }
+    .select2-container--bootstrap-5 .select2-results__option--highlighted,
+    .select2-container--bootstrap-5 .select2-results__option--selected {
+        background-color: var(--red-primary) !important;
+        color: #fff !important;
+    }
+    .select2-container--bootstrap-5 .select2-search--dropdown .select2-search__field {
+        background-color: var(--bg-input) !important;
+        color: var(--text-primary) !important;
+        border-color: var(--border) !important;
+    }
     .modal .select2-container { width: 100% !important; }
     </style>
     <style>
