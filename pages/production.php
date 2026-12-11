@@ -3177,7 +3177,7 @@ html:not([data-theme="light"]) #planningUpdateModal .alert-warning .text-danger 
                     <div class="row g-3 mb-3">
                         <div class="col-6">
                             <label class="form-label fw-bold small" for="pu_frame_lifting">Frame Lifting <span class="text-danger">*</span></label>
-                            <select name="frame_lifting" id="pu_frame_lifting" class="form-select">
+                            <select name="frame_lifting" id="pu_frame_lifting" class="form-select js-select2" data-placeholder="Select frame lifting">
                                 <option value="">Select</option>
                                 <option value="Complete">Complete</option>
                                 <option value="Pending">Pending</option>
@@ -3185,7 +3185,7 @@ html:not([data-theme="light"]) #planningUpdateModal .alert-warning .text-danger 
                         </div>
                         <div class="col-6">
                             <label class="form-label fw-bold small" for="pu_glass_lifting">Glass Lifting <span class="text-danger">*</span></label>
-                            <select name="glass_lifting" id="pu_glass_lifting" class="form-select">
+                            <select name="glass_lifting" id="pu_glass_lifting" class="form-select js-select2" data-placeholder="Select glass lifting">
                                 <option value="">Select</option>
                                 <option value="Complete">Complete</option>
                                 <option value="Pending">Pending</option>
@@ -4017,6 +4017,21 @@ function openPlanningUpdate(orderId, projectNo, planningType, currentStatusId, m
                 $vendor.val(vendorEl.value || null).trigger('change');
             }
         }
+        ['#pu_frame_lifting', '#pu_glass_lifting'].forEach(function (liftSel) {
+            const $lift = jQuery(liftSel);
+            if (!$lift.length) return;
+            if ($lift.hasClass('select2-hidden-accessible')) $lift.select2('destroy');
+            if (isInstallation) {
+                $lift.select2({
+                    theme: 'bootstrap-5',
+                    width: '100%',
+                    placeholder: $lift.attr('data-placeholder') || 'Select',
+                    allowClear: true,
+                    dropdownParent: jQuery('#planningUpdateModal')
+                });
+                $lift.val($lift.val() || null).trigger('change');
+            }
+        });
     }
     new bootstrap.Modal(document.getElementById('planningUpdateModal')).show();
 }
