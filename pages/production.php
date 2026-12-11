@@ -880,6 +880,40 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $label = $planningColumns[$type] ?? 'Planning';
             $changer = trim((string) ($_SESSION['name'] ?? '')) ?: trim((string) ($_SESSION['username'] ?? '')) ?: 'User';
 
+            // Any user entry → Admin notification
+            try {
+                $adminNotifTitle = 'Production Entry';
+                $adminNotifMsg = $orderProjectNo . ' — ' . $label . ': ' . $histStatusName
+                    . ' (by ' . $changer . ').';
+                $linkProd = BASE_URL . 'pages/production.php';
+                $stAdmin = $pdo->prepare("
+                    SELECT DISTINCT u.id
+                    FROM users u
+                    INNER JOIN roles r ON r.id = u.role_id
+                    WHERE u.is_active = 1
+                      AND r.role_slug IN ('super_admin', 'admin')
+                ");
+                $stAdmin->execute();
+                foreach ($stAdmin->fetchAll(PDO::FETCH_COLUMN) ?: [] as $nid) {
+                    $nid = (int) $nid;
+                    if ($nid <= 0 || $nid === $userId) {
+                        continue;
+                    }
+                    pushNotification(
+                        $pdo,
+                        $nid,
+                        $adminNotifTitle,
+                        $adminNotifMsg,
+                        'System',
+                        'production',
+                        $orderId,
+                        $linkProd,
+                        $userId
+                    );
+                }
+            } catch (Throwable $eNotif) {
+            }
+
             // Marshal: Informing to take Measurements → notify everyone
             if ($type === 'measurement_inform') {
                 try {
@@ -1076,6 +1110,46 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     ");
                     $stJay->execute();
                     foreach ($stJay->fetchAll(PDO::FETCH_COLUMN) ?: [] as $nid) {
+                        $nid = (int) $nid;
+                        if ($nid <= 0 || $nid === $userId) {
+                            continue;
+                        }
+                        pushNotification(
+                            $pdo,
+                            $nid,
+                            $notifTitle,
+                            $notifMsg,
+                            'System',
+                            'production',
+                            $orderId,
+                            $linkProd,
+                            $userId
+                        );
+                    }
+                } catch (Throwable $eNotif) {
+                }
+            }
+
+            // Jay: Dispatch Status & Date → Marshal + Gautam (admin already notified above)
+            if ($type === 'dispatch') {
+                try {
+                    $notifTitle = 'Dispatch Status & Date';
+                    $notifMsg = $orderProjectNo . ' — Dispatch: ' . $newStatus['status_name']
+                        . ($statusDate ? (' · ' . date('d M Y', strtotime((string) $statusDate))) : '')
+                        . ' (by ' . $changer . ').';
+                    $linkProd = BASE_URL . 'pages/production.php';
+                    $stMg = $pdo->prepare("
+                        SELECT DISTINCT u.id
+                        FROM users u
+                        INNER JOIN roles r ON r.id = u.role_id
+                        WHERE u.is_active = 1
+                          AND (
+                            r.role_slug IN ('measurement_inform_planning', 'final_measurement_planning')
+                            OR UPPER(u.username) IN ('MARSHAL', 'GAUTAM')
+                          )
+                    ");
+                    $stMg->execute();
+                    foreach ($stMg->fetchAll(PDO::FETCH_COLUMN) ?: [] as $nid) {
                         $nid = (int) $nid;
                         if ($nid <= 0 || $nid === $userId) {
                             continue;
@@ -2066,12 +2140,16 @@ $planOwners = [
         $isPriorityProject = strcasecmp(trim((string) ($o['final_production_approval_status_name'] ?? '')), 'Priority') === 0;
         $dispatchStatusName = strtolower(trim((string) ($o['dispatch_status_name'] ?? '')));
         $titleDispatchClass = '';
+        $dispatchProjectClass = '';
         if ($dispatchStatusName === 'dispatch done') {
             $titleDispatchClass = ' text-dispatch-done';
+            $dispatchProjectClass = ' is-dispatch-done';
         } elseif ($dispatchStatusName === 'ready for dispatch') {
             $titleDispatchClass = ' text-dispatch-ready';
+            $dispatchProjectClass = ' is-dispatch-ready';
         } elseif ($dispatchStatusName === 'partial dispatch') {
             $titleDispatchClass = ' text-dispatch-partial';
+            $dispatchProjectClass = ' is-dispatch-partial';
         }
         // Priority (red) wins over dispatch title color
         if ($isPriorityProject) {
@@ -2083,7 +2161,7 @@ $planOwners = [
             ? productionDispatchTiming($plannedDispatchYmd, $actualDispatchYmd !== '' ? $actualDispatchYmd : null)
             : null;
     ?>
-    <article class="prod-order-card<?= $isPriorityProject ? ' is-priority' : '' ?>" data-order-id="<?= (int) $o['id'] ?>" data-window-qty="<?= (int) $o['total_window_qty'] ?>" data-fpa-set="<?= $fpaUnlocked ? '1' : '0' ?>" data-dolly-disha-set="<?= $dollyDishaDone ? '1' : '0' ?>" data-dispatch-set="<?= $dispatchUnlocked ? '1' : '0' ?>" data-planned-dispatch="<?= htmlspecialchars($plannedDispatchYmd) ?>" data-actual-dispatch="<?= htmlspecialchars($actualDispatchYmd) ?>">
+    <article class="prod-order-card<?= $isPriorityProject ? ' is-priority' : '' ?><?= $dispatchProjectClass ?>" data-order-id="<?= (int) $o['id'] ?>" data-window-qty="<?= (int) $o['total_window_qty'] ?>" data-fpa-set="<?= $fpaUnlocked ? '1' : '0' ?>" data-dolly-disha-set="<?= $dollyDishaDone ? '1' : '0' ?>" data-dispatch-set="<?= $dispatchUnlocked ? '1' : '0' ?>" data-planned-dispatch="<?= htmlspecialchars($plannedDispatchYmd) ?>" data-actual-dispatch="<?= htmlspecialchars($actualDispatchYmd) ?>">
         <div class="prod-order-head">
             <div class="prod-order-sr" title="Sr No."><?= (int) $srNo ?></div>
             <div class="prod-order-head-main">
@@ -2347,6 +2425,41 @@ $planOwners = [
 .prod-order-card.is-priority .prod-order-head {
     background: linear-gradient(90deg, #fee2e2 0%, #fff5f5 55%, #fff 100%);
     border-bottom-color: #fecaca;
+}
+/* Whole project highlight by Dispatch status */
+.prod-order-card.is-dispatch-done {
+    border: 2px solid #059669;
+    box-shadow: 0 0 0 3px rgba(5, 150, 105, .18), 0 10px 28px rgba(5, 150, 105, .12);
+    background: linear-gradient(180deg, #ecfdf5 0%, #fff 48%);
+}
+.prod-order-card.is-dispatch-done .prod-order-head {
+    background: linear-gradient(90deg, #d1fae5 0%, #ecfdf5 55%, #fff 100%);
+    border-bottom-color: #a7f3d0;
+}
+.prod-order-card.is-dispatch-ready {
+    border: 2px solid #ca8a04;
+    box-shadow: 0 0 0 3px rgba(202, 138, 4, .2), 0 10px 28px rgba(202, 138, 4, .12);
+    background: linear-gradient(180deg, #fefce8 0%, #fff 48%);
+}
+.prod-order-card.is-dispatch-ready .prod-order-head {
+    background: linear-gradient(90deg, #fef08a 0%, #fefce8 55%, #fff 100%);
+    border-bottom-color: #fde047;
+}
+.prod-order-card.is-dispatch-partial {
+    border: 2px solid #ea580c;
+    box-shadow: 0 0 0 3px rgba(234, 88, 12, .2), 0 10px 28px rgba(234, 88, 12, .12);
+    background: linear-gradient(180deg, #fff7ed 0%, #fff 48%);
+}
+.prod-order-card.is-dispatch-partial .prod-order-head {
+    background: linear-gradient(90deg, #fed7aa 0%, #fff7ed 55%, #fff 100%);
+    border-bottom-color: #fdba74;
+}
+/* Priority border wins when both apply */
+.prod-order-card.is-priority.is-dispatch-done,
+.prod-order-card.is-priority.is-dispatch-ready,
+.prod-order-card.is-priority.is-dispatch-partial {
+    border-color: #dc2626;
+    box-shadow: 0 0 0 3px rgba(220, 38, 38, .16), 0 10px 28px rgba(220, 38, 38, .14);
 }
 .prod-order-head {
     display: flex;
@@ -2781,6 +2894,33 @@ html:not([data-theme="light"]) .prod-order-card.is-priority {
 html:not([data-theme="light"]) .prod-order-card.is-priority .prod-order-head {
     background: linear-gradient(90deg, rgba(220, 38, 38, .22) 0%, rgba(220, 38, 38, .06) 55%, #181818 100%);
     border-bottom-color: rgba(220, 38, 38, .35);
+}
+html:not([data-theme="light"]) .prod-order-card.is-dispatch-done {
+    border-color: #10b981;
+    background: linear-gradient(180deg, rgba(16, 185, 129, .2) 0%, #181818 48%);
+    box-shadow: 0 0 0 3px rgba(16, 185, 129, .18), 0 10px 28px rgba(0, 0, 0, .35);
+}
+html:not([data-theme="light"]) .prod-order-card.is-dispatch-done .prod-order-head {
+    background: linear-gradient(90deg, rgba(16, 185, 129, .24) 0%, rgba(16, 185, 129, .06) 55%, #181818 100%);
+    border-bottom-color: rgba(16, 185, 129, .35);
+}
+html:not([data-theme="light"]) .prod-order-card.is-dispatch-ready {
+    border-color: #eab308;
+    background: linear-gradient(180deg, rgba(234, 179, 8, .2) 0%, #181818 48%);
+    box-shadow: 0 0 0 3px rgba(234, 179, 8, .18), 0 10px 28px rgba(0, 0, 0, .35);
+}
+html:not([data-theme="light"]) .prod-order-card.is-dispatch-ready .prod-order-head {
+    background: linear-gradient(90deg, rgba(234, 179, 8, .24) 0%, rgba(234, 179, 8, .06) 55%, #181818 100%);
+    border-bottom-color: rgba(234, 179, 8, .35);
+}
+html:not([data-theme="light"]) .prod-order-card.is-dispatch-partial {
+    border-color: #f97316;
+    background: linear-gradient(180deg, rgba(249, 115, 22, .2) 0%, #181818 48%);
+    box-shadow: 0 0 0 3px rgba(249, 115, 22, .18), 0 10px 28px rgba(0, 0, 0, .35);
+}
+html:not([data-theme="light"]) .prod-order-card.is-dispatch-partial .prod-order-head {
+    background: linear-gradient(90deg, rgba(249, 115, 22, .24) 0%, rgba(249, 115, 22, .06) 55%, #181818 100%);
+    border-bottom-color: rgba(249, 115, 22, .35);
 }
 html:not([data-theme="light"]) .prod-order-head {
     border-bottom-color: rgba(255, 255, 255, .07);
@@ -3927,11 +4067,15 @@ function applyPlanningLiveRow(row) {
                     btn.title = 'Unlocks after Dispatch is set';
                 }
             });
-            // Project name color follows Dispatch status (Priority keeps red)
+            // Whole project + title color follow Dispatch status (Priority keeps red title)
             const titleEl = orderCard.querySelector('.prod-order-title, [data-role="order-title"]');
+            const raw = String(row.status_name || row.status || '').split('·')[0].trim().toLowerCase();
+            orderCard.classList.remove('is-dispatch-done', 'is-dispatch-ready', 'is-dispatch-partial');
+            if (raw === 'dispatch done') orderCard.classList.add('is-dispatch-done');
+            else if (raw === 'ready for dispatch') orderCard.classList.add('is-dispatch-ready');
+            else if (raw === 'partial dispatch') orderCard.classList.add('is-dispatch-partial');
             if (titleEl && !orderCard.classList.contains('is-priority')) {
                 titleEl.classList.remove('text-dispatch-done', 'text-dispatch-ready', 'text-dispatch-partial', 'text-priority');
-                const raw = String(row.status_name || row.status || '').split('·')[0].trim().toLowerCase();
                 if (raw === 'dispatch done') titleEl.classList.add('text-dispatch-done');
                 else if (raw === 'ready for dispatch') titleEl.classList.add('text-dispatch-ready');
                 else if (raw === 'partial dispatch') titleEl.classList.add('text-dispatch-partial');
