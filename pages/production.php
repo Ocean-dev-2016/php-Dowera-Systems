@@ -2355,14 +2355,12 @@ $planOwners = [
                                     <tr>
                                         <td>Frame Lifting</td>
                                         <td data-role="frame-lifting"><?= htmlspecialchars((string) ($pc['frame_lifting'] ?? '—')) ?></td>
-                                        <td>Completed QTY</td>
-                                        <td data-role="qty"><?= ($pc['measured_qty'] ?? null) !== null ? (int) ($pc['completed_qty'] ?? $pc['measured_qty']) : '—' ?></td>
+                                        <td rowspan="2">Completed QTY</td>
+                                        <td rowspan="2" data-role="qty"><?= ($pc['measured_qty'] ?? null) !== null ? (int) ($pc['completed_qty'] ?? $pc['measured_qty']) : '—' ?></td>
                                     </tr>
                                     <tr>
                                         <td>Glass Lifting</td>
                                         <td data-role="glass-lifting"><?= htmlspecialchars((string) ($pc['glass_lifting'] ?? '—')) ?></td>
-                                        <td>Pending QTY</td>
-                                        <td data-role="pending-qty"><?= ($pc['pending_qty'] ?? null) !== null ? (int) $pc['pending_qty'] : '—' ?></td>
                                     </tr>
                                 </tbody>
                             </table>
@@ -2602,6 +2600,11 @@ $planOwners = [
     font-weight: 700;
     text-align: center;
     color: #0f172a;
+}
+.prod-install-grid td[rowspan] {
+    vertical-align: middle;
+    font-weight: 700;
+    text-align: center;
 }
 .prod-install-form-grid {
     display: grid;
@@ -4369,21 +4372,16 @@ function applyPlanningLiveRow(row) {
             if (row.glass_lifting) card.setAttribute('data-glass-lifting', String(row.glass_lifting));
             const orderCard = card.closest('.prod-order-card');
             const wq = Number(row.window_qty != null ? row.window_qty : (orderCard ? orderCard.getAttribute('data-window-qty') : 0) || 0);
-            const pending = (qty !== null && qty !== undefined && qty !== '')
-                ? (row.pending_qty != null ? Number(row.pending_qty) : Math.max(0, wq - Number(qty)))
-                : '—';
             const frameTxt = row.frame_lifting ? escHtml(row.frame_lifting) : '—';
             const glassTxt = row.glass_lifting ? escHtml(row.glass_lifting) : '—';
             const qtyTxt = (qty !== null && qty !== undefined && qty !== '') ? escHtml(qty) : '—';
-            const pendTxt = pending === '—' ? '—' : escHtml(pending);
             extraEl.style.display = '';
             extraEl.innerHTML = '<table class="prod-install-grid no-datatable" data-role="install-grid" data-no-datatable="1">'
                 + '<thead><tr><th colspan="2">Material Lifting</th><th colspan="2">Installation Status</th></tr></thead>'
                 + '<tbody>'
                 + '<tr><td>Frame Lifting</td><td data-role="frame-lifting">' + frameTxt + '</td>'
-                + '<td>Completed QTY</td><td data-role="qty">' + qtyTxt + '</td></tr>'
-                + '<tr><td>Glass Lifting</td><td data-role="glass-lifting">' + glassTxt + '</td>'
-                + '<td>Pending QTY</td><td data-role="pending-qty">' + pendTxt + '</td></tr>'
+                + '<td rowspan="2">Completed QTY</td><td rowspan="2" data-role="qty">' + qtyTxt + '</td></tr>'
+                + '<tr><td>Glass Lifting</td><td data-role="glass-lifting">' + glassTxt + '</td></tr>'
                 + '</tbody></table>';
             parts = null;
             if (statusEl && (row.frame_lifting || row.glass_lifting || (qty !== null && qty !== undefined && qty !== ''))) {
