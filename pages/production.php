@@ -2344,7 +2344,7 @@ $planOwners = [
                                 · Site Exp: <strong data-role="site-exp-date"><?= htmlspecialchars((string) $pc['complete_date_disp']) ?></strong>
                             <?php endif; ?>
                         <?php elseif ($ptype === 'installation'): ?>
-                            <table class="prod-install-grid" data-role="install-grid">
+                            <table class="prod-install-grid no-datatable" data-role="install-grid" data-no-datatable="1">
                                 <thead>
                                     <tr>
                                         <th colspan="2">Material Lifting</th>
@@ -4384,7 +4384,7 @@ function applyPlanningLiveRow(row) {
             const qtyTxt = (qty !== null && qty !== undefined && qty !== '') ? escHtml(qty) : '—';
             const pendTxt = pending === '—' ? '—' : escHtml(pending);
             extraEl.style.display = '';
-            extraEl.innerHTML = '<table class="prod-install-grid" data-role="install-grid">'
+            extraEl.innerHTML = '<table class="prod-install-grid no-datatable" data-role="install-grid" data-no-datatable="1">'
                 + '<thead><tr><th colspan="2">Material Lifting</th><th colspan="2">Installation Status</th></tr></thead>'
                 + '<tbody>'
                 + '<tr><td>Frame Lifting</td><td data-role="frame-lifting">' + frameTxt + '</td>'
