@@ -3256,7 +3256,7 @@ html:not([data-theme="light"]) #planningUpdateModal .alert-warning .text-danger 
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
 </div>
             <div class="modal-body">
-                <p class="text-muted small mb-3">Project: <strong id="pu_project_no"></strong></p>
+                <p class="text-muted small mb-3">Project: <strong id="pu_project_no"></strong> · Windows: <strong id="pu_modal_window_qty">0</strong></p>
                 <div class="mb-3" id="pu_status_wrap">
                     <label class="form-label fw-bold small">Status <span class="text-danger">*</span></label>
                     <select name="status_id" id="pu_status_id" class="form-select js-select2" data-placeholder="Select status" required>
@@ -3286,9 +3286,6 @@ html:not([data-theme="light"]) #planningUpdateModal .alert-warning .text-danger 
                         </div>
                         <div class="prod-install-form-col">
                             <div class="prod-install-form-head">Installation Status</div>
-                            <div class="small text-muted mb-2" id="pu_install_windows_line">
-                                Windows: <strong id="pu_install_window_qty">0</strong>
-                            </div>
                             <div class="mb-2">
                                 <label class="form-label fw-bold small" for="pu_install_completed_qty">Completed QTY <span class="text-danger">*</span></label>
                                 <input type="number" min="0" step="1" name="measured_qty" id="pu_install_completed_qty" class="form-control" placeholder="Enter completed quantity" oninput="syncInstallationPending()">
@@ -3565,7 +3562,6 @@ function syncInstallationPending() {
     const type = document.getElementById('pu_planning_type')?.value || '';
     const fmWrap = document.getElementById('pu_fm_pending_wrap');
     const winEl = document.getElementById('pu_window_qty');
-    const winShow = document.getElementById('pu_install_window_qty');
     const pendShow = document.getElementById('pu_install_pending_qty');
     const installQtyEl = document.getElementById('pu_install_completed_qty');
     const fmQtyEl = document.getElementById('pu_measured_qty');
@@ -3573,9 +3569,8 @@ function syncInstallationPending() {
     const cq = Number((type === 'installation' ? installQtyEl : fmQtyEl)?.value || 0);
     const pending = Math.max(0, wq - cq);
 
-    if (type === 'installation') {
-        if (winShow) winShow.textContent = String(wq);
-        if (pendShow) pendShow.value = String(pending);
+    if (type === 'installation' && pendShow) {
+        pendShow.value = String(pending);
     }
 
     // Final Measurement + Partial → live pending under qty
@@ -3903,6 +3898,8 @@ function openPlanningUpdate(orderId, projectNo, planningType, currentStatusId, m
         if (card) wq = Number(card.getAttribute('data-window-qty') || 0);
     }
     document.getElementById('pu_window_qty').value = String(wq > 0 ? wq : 0);
+    const modalWinEl = document.getElementById('pu_modal_window_qty');
+    if (modalWinEl) modalWinEl.textContent = String(wq > 0 ? wq : 0);
 
     const qtyPlaceholderEl = document.getElementById('pu_measured_qty');
     const installQtyPlaceholderEl = document.getElementById('pu_install_completed_qty');
