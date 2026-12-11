@@ -250,6 +250,81 @@ if (sidebar && sidebarToggle) {
         }
     }
 
+    function removeProdToast(id) {
+        const container = document.getElementById('toastContainer');
+        if (!container) return;
+        const el = container.querySelector('[data-prod-notif-id="' + String(id) + '"]');
+        if (el) el.remove();
+    }
+
+    function clearAllProdToasts() {
+        const container = document.getElementById('toastContainer');
+        if (!container) return;
+        container.querySelectorAll('[data-prod-notif-id]').forEach((el) => el.remove());
+    }
+
+    function syncPersistentProductionNotifs(items) {
+        const container = document.getElementById('toastContainer');
+        if (!container || !Array.isArray(items)) return;
+
+        const activeUnreadProdIds = new Set();
+        items.forEach((n) => {
+            if (!n || n.is_read || n.reference_type !== 'production') return;
+            const id = Number(n.id || 0);
+            if (id <= 0) return;
+            activeUnreadProdIds.add(String(id));
+
+            if (container.querySelector('[data-prod-notif-id="' + String(id) + '"]')) return;
+
+            const t = esc(n.title || 'Production Notification');
+            const m = esc(n.message || '');
+            const url = esc(n.url || '<?= BASE_URL ?>pages/production.php');
+
+            const toast = document.createElement('div');
+            toast.className = 'lms-toast info';
+            toast.setAttribute('data-prod-notif-id', String(id));
+            toast.style.flexDirection = 'column';
+            toast.style.alignItems = 'stretch';
+            toast.style.gap = '8px';
+            toast.innerHTML = `
+                <div style="display:flex;align-items:flex-start;gap:10px;">
+                    <i class="bi bi-info-circle-fill" style="color:#60a5fa;font-size:1.1rem;flex-shrink:0;margin-top:2px;"></i>
+                    <div style="flex:1;min-width:0;">
+                        <div style="font-weight:700;font-size:13px;line-height:1.3;">${t}</div>
+                        ${m ? `<div style="font-size:12px;opacity:.9;margin-top:2px;line-height:1.35;">${m}</div>` : ''}
+                    </div>
+                </div>
+                <div style="display:flex;justify-content:flex-end;align-items:center;gap:8px;padding-top:4px;border-top:1px solid rgba(148,163,184,0.22);">
+                    <a href="${url}" class="btn btn-sm btn-outline-secondary py-0 px-2" style="font-size:11px;">View</a>
+                    <button type="button" class="btn btn-sm btn-primary py-0 px-2" data-role="prod-mark-read" style="font-size:11px;">Mark as read</button>
+                </div>
+            `;
+            const markBtn = toast.querySelector('[data-role="prod-mark-read"]');
+            if (markBtn) {
+                markBtn.addEventListener('click', function () {
+                    markBtn.disabled = true;
+                    markBtn.textContent = 'Marking...';
+                    callApi('mark_read', { id: id }, 'POST')
+                        .then(() => {
+                            toast.remove();
+                            refresh(false, true);
+                        })
+                        .catch(() => {
+                            markBtn.disabled = false;
+                            markBtn.textContent = 'Mark as read';
+                            showToast('Failed to mark notification as read', 'error', 2500);
+                        });
+                });
+            }
+            container.appendChild(toast);
+        });
+
+        container.querySelectorAll('[data-prod-notif-id]').forEach((el) => {
+            const id = el.getAttribute('data-prod-notif-id');
+            if (!activeUnreadProdIds.has(id)) el.remove();
+        });
+    }
+
     function renderList(items) {
         if (!Array.isArray(items) || items.length === 0) {
             listEl.innerHTML = '<div class="notif-dd-empty">No notifications yet.</div>';
@@ -300,6 +375,7 @@ if (sidebar && sidebarToggle) {
             const data = await callApi('list', { limit: 30 }, 'GET');
             const items = Array.isArray(data.notifications) ? data.notifications : [];
             setUnreadBadge(data.unread || 0);
+            syncPersistentProductionNotifs(items);
 
             if (forceRender || dd.classList.contains('open') || !initialLoaded) {
                 renderList(items);
@@ -325,7 +401,9 @@ if (sidebar && sidebarToggle) {
                     const t = String(n.title || 'Notification');
                     const m = String(n.message || '');
                     const url = String(n.url || '<?= BASE_URL ?>pages/dashboard.php');
-                    showToast(t + (m ? (': ' + m) : ''), 'info', 5000);
+                    if (n.reference_type !== 'production') {
+                        showToast(t + (m ? (': ' + m) : ''), 'info', 5000);
+                    }
                     showBrowserNotification(t, m, url);
                     try {
                         window.dispatchEvent(new CustomEvent('dowera:new-notification', { detail: n }));
@@ -362,8 +440,7 @@ if (sidebar && sidebarToggle) {
         e.stopPropagation();
         callApi('mark_all_read', {}, 'POST')
             .then(() => {
-                prodShownAt = {};
-                saveProdShownAt();
+                clearAllProdToasts();
                 showToast('All notifications marked as read', 'success', 2200);
                 refresh(false, true);
             })
@@ -378,7 +455,7 @@ if (sidebar && sidebarToggle) {
         const url = item.getAttribute('data-url') || '<?= BASE_URL ?>pages/dashboard.php';
         const go = () => { window.location.href = url; };
         if (id > 0) {
-            try { delete prodShownAt[id]; saveProdShownAt(); } catch (err) {}
+            removeProdToast(id);
             callApi('mark_read', { id: id }, 'POST').finally(go);
         } else {
             go();

@@ -1431,9 +1431,9 @@ include dirname(__DIR__) . '/includes/header.php';
 
 <div class="d-flex justify-content-between align-items-center mb-4 fade-in flex-wrap gap-2">
     <div>
-        <h4 class="fw-bold text-dark mb-1">Production Orders</h4>
-        <p class="text-muted mb-0">Won inquiries and manual projects for production.</p>
-</div>
+        <h4 class="fw-bold mb-1" style="color: var(--text-primary);">Production Orders</h4>
+        <p class="mb-0" style="color: var(--text-muted);">Won inquiries and manual projects for production.</p>
+    </div>
     <?php if ($canAdd): ?>
     <div class="d-flex gap-2 flex-wrap">
         <?php if ($wonAvailable): ?>
@@ -1479,7 +1479,7 @@ include dirname(__DIR__) . '/includes/header.php';
                 </select>
             </div>
             <div class="col-md-4 d-flex gap-2">
-                <button type="submit" class="btn btn-dark">Filter</button>
+                <button type="submit" class="btn btn-primary">Filter</button>
                 <a href="<?= BASE_URL ?>pages/production.php" class="btn btn-outline-secondary">Reset</a>
             </div>
         </form>
@@ -2187,7 +2187,7 @@ $planOwners = [
                 <textarea class="form-control form-control-sm" rows="2" maxlength="2000"
                           data-role="order-remark"
                           placeholder="Add remark..."></textarea>
-                <button type="button" class="btn btn-sm btn-outline-dark" onclick="saveOrderRemark(<?= (int) $o['id'] ?>, this)">Add</button>
+                <button type="button" class="btn btn-sm btn-outline-primary" onclick="saveOrderRemark(<?= (int) $o['id'] ?>, this)">Add</button>
             </div>
         </div>
     </article>
@@ -2534,7 +2534,6 @@ $planOwners = [
 }
 .prod-my-badge {
     display: inline-block;
-    margin-left: 6px;
     vertical-align: middle;
     color: #fff;
     font-size: 9px;
@@ -2568,6 +2567,10 @@ $planOwners = [
     background: #fff;
 }
 .prod-stage-owners {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 6px;
     font-size: 13px;
     font-weight: 700;
     color: #0f172a;
@@ -2640,6 +2643,83 @@ $planOwners = [
 .prod-stage-card[data-planning-type="dispatch"].dispatch-tone-partial .prod-stage-status.is-set {
     color: #c2410c;
     font-weight: 800;
+}
+html:not([data-theme="light"]) .prod-order-card {
+    background: var(--bg-card, #181818);
+    border-color: var(--border, rgba(255, 255, 255, .08));
+    box-shadow: 0 8px 24px rgba(0, 0, 0, .35);
+}
+html:not([data-theme="light"]) .prod-order-card.is-priority {
+    background: linear-gradient(180deg, rgba(220, 38, 38, .18) 0%, #181818 42%);
+}
+html:not([data-theme="light"]) .prod-order-card.is-priority .prod-order-head {
+    background: linear-gradient(90deg, rgba(220, 38, 38, .22) 0%, rgba(220, 38, 38, .06) 55%, #181818 100%);
+    border-bottom-color: rgba(220, 38, 38, .35);
+}
+html:not([data-theme="light"]) .prod-order-head {
+    border-bottom-color: rgba(255, 255, 255, .07);
+}
+html:not([data-theme="light"]) .prod-order-sr {
+    background: #272d38;
+    color: #f8fafc;
+}
+html:not([data-theme="light"]) .prod-order-no {
+    color: #60a5fa;
+}
+html:not([data-theme="light"]) .prod-order-title {
+    color: #f1f5f9;
+}
+html:not([data-theme="light"]) .prod-order-lead {
+    color: #94a3b8;
+}
+html:not([data-theme="light"]) .prod-order-meta {
+    background: #131313;
+    border-top: 1px solid rgba(255, 255, 255, .06);
+    border-bottom: 1px solid rgba(255, 255, 255, .06);
+}
+html:not([data-theme="light"]) .prod-order-meta span {
+    color: #94a3b8;
+}
+html:not([data-theme="light"]) .prod-order-meta strong {
+    color: #e2e8f0;
+}
+html:not([data-theme="light"]) .prod-order-remark {
+    background: #131313;
+    border-color: rgba(255, 255, 255, .08);
+}
+html:not([data-theme="light"]) .prod-order-remark-label {
+    color: #94a3b8;
+}
+html:not([data-theme="light"]) .prod-order-remark-item {
+    background: #1e1e1e;
+    border-color: rgba(255, 255, 255, .08);
+}
+html:not([data-theme="light"]) .prod-order-remark-meta {
+    color: #94a3b8;
+}
+html:not([data-theme="light"]) .prod-order-remark-meta strong {
+    color: #f1f5f9;
+}
+html:not([data-theme="light"]) .prod-order-remark-text {
+    color: #cbd5e1;
+}
+html:not([data-theme="light"]) .prod-stage-card {
+    border-color: rgba(255, 255, 255, .1);
+}
+html:not([data-theme="light"]) .prod-stage-top {
+    background: #1f242d;
+}
+html:not([data-theme="light"]) .prod-stage-owners {
+    color: #f1f5f9;
+}
+html:not([data-theme="light"]) .prod-stage-icon {
+    color: #94a3b8;
+}
+html:not([data-theme="light"]) .prod-stage-card.is-my-stage:not(.is-admin-view) .prod-stage-top {
+    background: #fff;
+}
+html:not([data-theme="light"]) .prod-stage-card.is-my-stage:not(.is-admin-view) .prod-stage-owners {
+    color: #0f172a;
 }
 .prod-stage-extra {
     margin-top: 4px;
