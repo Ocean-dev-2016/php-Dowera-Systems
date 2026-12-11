@@ -948,6 +948,38 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             }
 
+            // Production Report Cross check → Jay + Jyoti notification
+            if ($type === 'production_report_cross_check') {
+                try {
+                    $notifTitle = 'Production Report Cross check';
+                    $notifMsg = $orderProjectNo . ' — Production Report Cross check: ' . $histStatusName . ' (by ' . $changer . ').';
+                    $linkProd = BASE_URL . 'pages/production.php';
+                    $stJj = $pdo->prepare("
+                        SELECT id FROM users
+                        WHERE is_active = 1 AND UPPER(username) IN ('JAY', 'JYOTI')
+                    ");
+                    $stJj->execute();
+                    foreach ($stJj->fetchAll(PDO::FETCH_COLUMN) ?: [] as $nid) {
+                        $nid = (int) $nid;
+                        if ($nid <= 0 || $nid === $userId) {
+                            continue;
+                        }
+                        pushNotification(
+                            $pdo,
+                            $nid,
+                            $notifTitle,
+                            $notifMsg,
+                            'System',
+                            'production',
+                            $orderId,
+                            $linkProd,
+                            $userId
+                        );
+                    }
+                } catch (Throwable $eNotif) {
+                }
+            }
+
             if ($type === 'glass_order') {
                 $successMsg = $label . ' updated to "' . $newStatus['status_name'] . '".';
                 $statusParts = [(string) $newStatus['status_name'], date('d M Y', strtotime((string) $statusDate))];
