@@ -2588,10 +2588,15 @@ $planOwners = [
 .prod-order-card.is-priority .prod-order-title {
     color: #dc2626 !important;
 }
+@media (min-width: 768px) {
+    .prod-stage-grid:not(.is-single) .prod-stage-card[data-planning-type="installation"] {
+        grid-column: span 2;
+    }
+}
 .prod-install-grid {
     width: 100%;
     border-collapse: collapse;
-    font-size: 11px;
+    font-size: 10.5px;
     margin-top: 4px;
     table-layout: auto;
 }
@@ -2600,21 +2605,22 @@ $planOwners = [
     color: inherit;
     font-weight: 800;
     text-align: center;
-    padding: 4px 6px;
+    padding: 3px 4px;
     border: 1px solid #e2e8f0;
-    white-space: nowrap;
+    white-space: normal;
+    line-height: 1.2;
 }
 .prod-install-grid td {
     border: 1px solid #e2e8f0;
-    padding: 4px 6px;
+    padding: 3px 4px;
     color: #334155;
     background: #fff;
+    line-height: 1.25;
 }
 .prod-install-grid td:nth-child(even) {
     font-weight: 700;
     text-align: center;
     color: #0f172a;
-    white-space: nowrap;
 }
 .prod-install-grid td[rowspan],
 .prod-install-grid .prod-install-qty-lbl,
@@ -2622,7 +2628,6 @@ $planOwners = [
     vertical-align: middle;
     font-weight: 700;
     text-align: center;
-    white-space: nowrap;
 }
 .prod-install-form-grid {
     display: grid;
