@@ -88,6 +88,7 @@ try {
     foreach ($rows as $r) {
         $url = trim((string)($r['link_url'] ?? ''));
         if ($url === '') $url = fallbackNotificationUrl($r);
+        $ts = strtotime((string)$r['created_at']);
         $items[] = [
             'id' => (int)$r['id'],
             'title' => (string)$r['title'],
@@ -98,6 +99,7 @@ try {
             'url' => $url,
             'is_read' => (int)$r['is_read'] === 1,
             'created_at' => (string)$r['created_at'],
+            'created_at_formatted' => $ts ? date('d M Y, h:i A', $ts) : (string)$r['created_at'],
             'time_ago' => timeAgo((string)$r['created_at']),
         ];
     }

@@ -278,6 +278,7 @@ if (sidebar && sidebarToggle) {
 
             const t = esc(n.title || 'Production Notification');
             const m = esc(n.message || '');
+            const dt = esc(n.created_at_formatted || n.created_at || '');
             const url = esc(n.url || '<?= BASE_URL ?>pages/production.php');
 
             const toast = document.createElement('div');
@@ -294,9 +295,12 @@ if (sidebar && sidebarToggle) {
                         ${m ? `<div style="font-size:12px;opacity:.9;margin-top:2px;line-height:1.35;">${m}</div>` : ''}
                     </div>
                 </div>
-                <div style="display:flex;justify-content:flex-end;align-items:center;gap:8px;padding-top:4px;border-top:1px solid rgba(148,163,184,0.22);">
-                    <a href="${url}" class="btn btn-sm btn-outline-secondary py-0 px-2" style="font-size:11px;">View</a>
-                    <button type="button" class="btn btn-sm btn-primary py-0 px-2" data-role="prod-mark-read" style="font-size:11px;">Mark as read</button>
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding-top:6px;border-top:1px solid rgba(148,163,184,0.22);">
+                    <span style="font-size:11px;opacity:.7;white-space:nowrap;"><i class="bi bi-clock me-1"></i>${dt}</span>
+                    <div style="display:flex;align-items:center;gap:6px;">
+                        <a href="${url}" class="btn btn-sm btn-outline-secondary py-0 px-2" style="font-size:11px;">View</a>
+                        <button type="button" class="btn btn-sm btn-primary py-0 px-2" data-role="prod-mark-read" style="font-size:11px;">Mark as read</button>
+                    </div>
                 </div>
             `;
             const markBtn = toast.querySelector('[data-role="prod-mark-read"]');
@@ -335,13 +339,15 @@ if (sidebar && sidebarToggle) {
             const title = esc(n && n.title ? n.title : 'Notification');
             const msg = esc(n && n.message ? n.message : '');
             const ago = esc(n && n.time_ago ? n.time_ago : '');
+            const dt = esc(n && n.created_at_formatted ? n.created_at_formatted : '');
+            const metaText = dt && ago ? `${dt} · ${ago}` : (dt || ago);
             const url = esc(n && n.url ? n.url : '<?= BASE_URL ?>pages/dashboard.php');
             const id = Number(n && n.id ? n.id : 0);
             return `
                 <a href="${url}" class="notif-item${unread}" data-id="${id}" data-url="${url}">
                     <div class="notif-item-title">${title}</div>
                     <div class="notif-item-msg">${msg}</div>
-                    <div class="notif-item-meta">${ago}</div>
+                    <div class="notif-item-meta">${metaText}</div>
                 </a>
             `;
         }).join('');
