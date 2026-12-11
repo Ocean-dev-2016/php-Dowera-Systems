@@ -925,7 +925,7 @@ function productionPlanningLookupMaps(PDO $pdo, array $planRows): array {
 /** Glass vendor master used by Jyoti Glass Order stage. */
 function ensureGlassVendorsSchema(PDO $pdo): void {
     static $ready = false;
-    if ($ready || !empty($_SESSION['_glass_vendors_schema'])) {
+    if ($ready || !empty($_SESSION['_glass_vendors_schema_v3'])) {
         $ready = true;
         return;
     }
@@ -933,6 +933,9 @@ function ensureGlassVendorsSchema(PDO $pdo): void {
         CREATE TABLE IF NOT EXISTS `glass_vendors` (
             `id` int(11) NOT NULL AUTO_INCREMENT,
             `vendor_name` varchar(150) NOT NULL,
+            `contact_person` varchar(150) DEFAULT NULL,
+            `phone` varchar(30) DEFAULT NULL,
+            `address` text DEFAULT NULL,
             `is_active` tinyint(1) DEFAULT 1,
             `created_by` int(11) DEFAULT NULL,
             `created_at` timestamp DEFAULT CURRENT_TIMESTAMP,
@@ -941,7 +944,23 @@ function ensureGlassVendorsSchema(PDO $pdo): void {
             UNIQUE KEY `vendor_name` (`vendor_name`)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     ");
-    $_SESSION['_glass_vendors_schema'] = 1;
+    foreach ([
+        'contact_person' => "ALTER TABLE `glass_vendors` ADD COLUMN `contact_person` varchar(150) DEFAULT NULL AFTER `vendor_name`",
+        'phone'          => "ALTER TABLE `glass_vendors` ADD COLUMN `phone` varchar(30) DEFAULT NULL AFTER `contact_person`",
+        'address'        => "ALTER TABLE `glass_vendors` ADD COLUMN `address` text DEFAULT NULL AFTER `phone`",
+    ] as $col => $ddl) {
+        try {
+            $pdo->query("SELECT `$col` FROM `glass_vendors` LIMIT 1");
+        } catch (Throwable $e) {
+            try { $pdo->exec($ddl); } catch (Throwable $e2) {}
+        }
+    }
+    try {
+        $pdo->query("SELECT `gst_number` FROM `glass_vendors` LIMIT 1");
+        $pdo->exec("ALTER TABLE `glass_vendors` DROP COLUMN `gst_number`");
+    } catch (Throwable $e) {
+    }
+    $_SESSION['_glass_vendors_schema_v3'] = 1;
     $ready = true;
 }
 

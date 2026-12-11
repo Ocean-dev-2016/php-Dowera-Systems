@@ -59,6 +59,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($action === 'save' && ($canAdd || $canEdit)) {
         $id = (int) ($_POST['id'] ?? 0);
         $name = trim((string) ($_POST['vendor_name'] ?? ''));
+        $contactPerson = trim((string) ($_POST['contact_person'] ?? ''));
+        $phone = trim((string) ($_POST['phone'] ?? ''));
+        $address = trim((string) ($_POST['address'] ?? ''));
+
         if ($name === '') {
             setFlash('danger', 'Vendor Name is required');
             redirect('pages/glass_vendors.php' . ($id > 0 ? '?edit=' . $id : ''));
@@ -69,15 +73,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             setFlash('danger', 'Vendor Name already exists');
             redirect('pages/glass_vendors.php' . ($id > 0 ? '?edit=' . $id : ''));
         }
+        $contactPersonVal = $contactPerson !== '' ? sanitize($contactPerson) : null;
+        $phoneVal = $phone !== '' ? sanitize($phone) : null;
+        $addressVal = $address !== '' ? sanitize($address) : null;
+
         if ($id > 0) {
             requirePermission('glass_vendors', 'edit');
-            $pdo->prepare("UPDATE glass_vendors SET vendor_name=?, is_active=? WHERE id=?")
-                ->execute([sanitize($name), !empty($_POST['is_active']) ? 1 : 0, $id]);
+            $pdo->prepare("UPDATE glass_vendors SET vendor_name=?, contact_person=?, phone=?, address=?, is_active=? WHERE id=?")
+                ->execute([sanitize($name), $contactPersonVal, $phoneVal, $addressVal, !empty($_POST['is_active']) ? 1 : 0, $id]);
             setFlash('success', 'Glass Vendor updated');
         } else {
             requirePermission('glass_vendors', 'add');
-            $pdo->prepare("INSERT INTO glass_vendors (vendor_name, is_active, created_by) VALUES (?, 1, ?)")
-                ->execute([sanitize($name), (int) ($_SESSION['user_id'] ?? 0) ?: null]);
+            $pdo->prepare("INSERT INTO glass_vendors (vendor_name, contact_person, phone, address, is_active, created_by) VALUES (?, ?, ?, ?, 1, ?)")
+                ->execute([sanitize($name), $contactPersonVal, $phoneVal, $addressVal, (int) ($_SESSION['user_id'] ?? 0) ?: null]);
             setFlash('success', 'Glass Vendor added');
         }
         redirect('pages/glass_vendors.php');
@@ -127,10 +135,27 @@ require_once __DIR__ . '/../includes/header.php';
                     <input type="hidden" name="action" value="save">
                     <input type="hidden" name="id" value="<?= (int) ($editRow['id'] ?? 0) ?>">
                     <div class="mb-2">
-                        <label class="lms-label">Vendor Name</label>
+                        <label class="lms-label">Vendor Name <span class="text-danger">*</span></label>
                         <input class="lms-control" type="text" name="vendor_name"
                                value="<?= htmlspecialchars($editRow['vendor_name'] ?? '') ?>"
                                required maxlength="150" placeholder="e.g. ABC Glass">
+                    </div>
+                    <div class="mb-2">
+                        <label class="lms-label">Contact Person</label>
+                        <input class="lms-control" type="text" name="contact_person"
+                               value="<?= htmlspecialchars($editRow['contact_person'] ?? '') ?>"
+                               maxlength="150" placeholder="e.g. Rajeshbhai">
+                    </div>
+                    <div class="mb-2">
+                        <label class="lms-label">Phone / Mobile</label>
+                        <input class="lms-control" type="text" name="phone"
+                               value="<?= htmlspecialchars($editRow['phone'] ?? '') ?>"
+                               maxlength="30" placeholder="e.g. 9876543210">
+                    </div>
+                    <div class="mb-3">
+                        <label class="lms-label">Address</label>
+                        <textarea class="lms-control" name="address" rows="2"
+                                  placeholder="Enter vendor address"><?= htmlspecialchars($editRow['address'] ?? '') ?></textarea>
                     </div>
                     <?php if ($editRow): ?>
                     <div class="form-check mb-3">
@@ -156,20 +181,26 @@ require_once __DIR__ . '/../includes/header.php';
                     <table class="table table-sm align-middle mb-0" data-no-datatable="1">
                         <thead>
                             <tr>
-                                <th style="width:70px;">#</th>
+                                <th style="width:55px;">#</th>
                                 <th>Vendor Name</th>
-                                <th style="width:120px;">Status</th>
-                                <th style="width:180px;">Action</th>
+                                <th>Contact Person</th>
+                                <th>Phone</th>
+                                <th>Address</th>
+                                <th style="width:100px;">Status</th>
+                                <th style="width:160px;">Action</th>
                             </tr>
                         </thead>
                         <tbody>
                         <?php if (!$rows): ?>
-                            <tr><td colspan="4" class="text-center text-muted py-4">No glass vendors yet.</td></tr>
+                            <tr><td colspan="7" class="text-center text-muted py-4">No glass vendors yet.</td></tr>
                         <?php else: ?>
                             <?php foreach ($rows as $i => $r): ?>
                                 <tr>
                                     <td><?= $i + 1 ?></td>
                                     <td class="fw-medium"><?= htmlspecialchars($r['vendor_name']) ?></td>
+                                    <td><?= htmlspecialchars($r['contact_person'] ?? '-') ?></td>
+                                    <td><?= htmlspecialchars($r['phone'] ?? '-') ?></td>
+                                    <td class="text-muted small"><?= htmlspecialchars($r['address'] ?? '-') ?></td>
                                     <td>
                                         <span class="badge <?= !empty($r['is_active']) ? 'bg-success' : 'bg-secondary' ?>">
                                             <?= !empty($r['is_active']) ? 'Active' : 'Inactive' ?>

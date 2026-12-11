@@ -112,6 +112,9 @@ if ($isAjaxQuickVendor) {
             exit;
         }
         $name = trim((string) ($_POST['vendor_name'] ?? ''));
+        $contactPerson = trim((string) ($_POST['contact_person'] ?? ''));
+        $phone = trim((string) ($_POST['phone'] ?? ''));
+        $address = trim((string) ($_POST['address'] ?? ''));
         if ($name === '') {
             echo json_encode(['ok' => false, 'msg' => 'Vendor name is required.']);
             exit;
@@ -126,8 +129,14 @@ if ($isAjaxQuickVendor) {
             echo json_encode(['ok' => true, 'id' => (int) $existing['id'], 'vendor_name' => (string) $existing['vendor_name'], 'msg' => 'Vendor already exists.']);
             exit;
         }
-        $pdo->prepare("INSERT INTO glass_vendors (vendor_name, is_active, created_by) VALUES (?, 1, ?)")
-            ->execute([sanitize($name), (int) ($_SESSION['user_id'] ?? 0) ?: null]);
+        $pdo->prepare("INSERT INTO glass_vendors (vendor_name, contact_person, phone, address, is_active, created_by) VALUES (?, ?, ?, ?, 1, ?)")
+            ->execute([
+                sanitize($name),
+                $contactPerson !== '' ? sanitize($contactPerson) : null,
+                $phone !== '' ? sanitize($phone) : null,
+                $address !== '' ? sanitize($address) : null,
+                (int) ($_SESSION['user_id'] ?? 0) ?: null
+            ]);
         $newId = (int) $pdo->lastInsertId();
         echo json_encode(['ok' => true, 'id' => $newId, 'vendor_name' => $name, 'msg' => 'Vendor added.']);
     } catch (Throwable $e) {
@@ -2777,6 +2786,30 @@ $planOwners = [
                         <select name="vendor_id" id="pu_vendor_id" class="form-select js-select2-vendor" data-placeholder="Select glass vendor">
                             <option value="">Select glass vendor</option>
                         </select>
+                        <div id="pu_quick_vendor_box" class="border rounded bg-light p-2 mt-2" style="display:none;">
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <span class="fw-bold small text-primary">New Glass Vendor</span>
+                                <button type="button" class="btn-close btn-sm" aria-label="Close" onclick="toggleQuickGlassVendor(false)"></button>
+                            </div>
+                            <div class="row g-2">
+                                <div class="col-12">
+                                    <input type="text" id="qv_vendor_name" class="form-control form-control-sm" maxlength="150" placeholder="Vendor Name *">
+                                </div>
+                                <div class="col-6">
+                                    <input type="text" id="qv_contact_person" class="form-control form-control-sm" maxlength="150" placeholder="Contact Person">
+                                </div>
+                                <div class="col-6">
+                                    <input type="text" id="qv_phone" class="form-control form-control-sm" maxlength="30" placeholder="Phone / Mobile">
+                                </div>
+                                <div class="col-12">
+                                    <textarea id="qv_address" class="form-control form-control-sm" rows="2" placeholder="Address"></textarea>
+                                </div>
+                                <div class="col-12 d-flex justify-content-end gap-2">
+                                    <button type="button" class="btn btn-sm btn-outline-secondary" onclick="toggleQuickGlassVendor(false)">Cancel</button>
+                                    <button type="button" class="btn btn-sm btn-primary" id="qv_save_btn" onclick="saveQuickGlassVendor()">Save Vendor</button>
+                                </div>
+                            </div>
+                        </div>
                     </div>
                     <div class="mb-0">
                         <label class="form-label fw-bold small">Glass Estimation No. <span class="text-danger">*</span></label>
@@ -3007,18 +3040,50 @@ function fillGlassVendorSelect(selectedId) {
     if (selectedId > 0) sel.value = String(selectedId);
 }
 
-async function quickAddGlassVendor() {
-    const name = prompt('New Glass Vendor Name:');
-    if (name === null) return;
-    const trimmed = String(name).trim();
+function toggleQuickGlassVendor(show) {
+    const box = document.getElementById('pu_quick_vendor_box');
+    if (!box) return;
+    if (show) {
+        box.style.display = '';
+        const nameEl = document.getElementById('qv_vendor_name');
+        if (nameEl) nameEl.focus();
+    } else {
+        box.style.display = 'none';
+        ['qv_vendor_name', 'qv_contact_person', 'qv_phone', 'qv_address'].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.value = '';
+        });
+    }
+}
+
+function quickAddGlassVendor() {
+    const box = document.getElementById('pu_quick_vendor_box');
+    const isVisible = box && box.style.display !== 'none';
+    toggleQuickGlassVendor(!isVisible);
+}
+
+async function saveQuickGlassVendor() {
+    const nameEl = document.getElementById('qv_vendor_name');
+    const cpEl = document.getElementById('qv_contact_person');
+    const phoneEl = document.getElementById('qv_phone');
+    const addrEl = document.getElementById('qv_address');
+    const saveBtn = document.getElementById('qv_save_btn');
+
+    const trimmed = String(nameEl ? nameEl.value : '').trim();
     if (!trimmed) {
         alert('Vendor name is required.');
+        if (nameEl) nameEl.focus();
         return;
     }
+
+    if (saveBtn) saveBtn.disabled = true;
     try {
         const body = new URLSearchParams();
         body.set('action', 'quick_glass_vendor');
         body.set('vendor_name', trimmed);
+        body.set('contact_person', String(cpEl ? cpEl.value : '').trim());
+        body.set('phone', String(phoneEl ? phoneEl.value : '').trim());
+        body.set('address', String(addrEl ? addrEl.value : '').trim());
         body.set('ajax', '1');
         const res = await fetch('<?= BASE_URL ?>pages/production.php', {
             method: 'POST',
@@ -3041,8 +3106,11 @@ async function quickAddGlassVendor() {
             const $v = jQuery('#pu_vendor_id');
             if ($v.hasClass('select2-hidden-accessible')) $v.trigger('change');
         }
+        toggleQuickGlassVendor(false);
     } catch (e) {
         alert('Could not add vendor.');
+    } finally {
+        if (saveBtn) saveBtn.disabled = false;
     }
 }
 
@@ -3296,6 +3364,7 @@ function openPlanningUpdate(orderId, projectNo, planningType, currentStatusId, m
     const qtyWrap = document.getElementById('pu_qty_wrap');
     const plantSiteWrap = document.getElementById('pu_plant_site_fields');
     const glassOrderWrap = document.getElementById('pu_glass_order_fields');
+    toggleQuickGlassVendor(false);
     const dateEl = document.getElementById('pu_status_date');
     const dateLabel = document.getElementById('pu_date_label');
     const qtyEl = document.getElementById('pu_measured_qty');
