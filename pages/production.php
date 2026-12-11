@@ -4141,7 +4141,7 @@ function openPlanningUpdate(orderId, projectNo, planningType, currentStatusId, m
                     theme: 'bootstrap-5',
                     width: '100%',
                     placeholder: $lift.attr('data-placeholder') || 'Select',
-                    allowClear: true,
+                    allowClear: false,
                     dropdownParent: jQuery('#planningUpdateModal')
                 });
                 $lift.val($lift.val() || null).trigger('change');
