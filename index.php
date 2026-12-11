@@ -5,6 +5,11 @@ $isMaintenance = false; // Set to false to go live
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
+// TEMP debug — remove after checking live
+echo __DIR__;
+echo '<br>';
+var_dump(file_exists(__DIR__ . '/config/db.php'));
+exit;
 require_once __DIR__ . '/config/db.php';
 require_once 'includes/functions.php';
 
