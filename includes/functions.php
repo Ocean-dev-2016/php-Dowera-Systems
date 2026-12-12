@@ -1321,6 +1321,16 @@ function migrateGlassExpDeliveryIntoGlassType(PDO $pdo): void {
  */
 function ensureRawMaterialPlanners(PDO $pdo): void {
     static $ready = false;
+    if (empty($_SESSION['_marshal_removed_v1'])) {
+        try {
+            $pdo->exec("DELETE FROM users WHERE UPPER(username) = 'MARSHAL'");
+        } catch (Throwable $eDelMarshal) {
+            try {
+                $pdo->exec("UPDATE users SET is_active = 0 WHERE UPPER(username) = 'MARSHAL'");
+            } catch (Throwable $e2) {}
+        }
+        $_SESSION['_marshal_removed_v1'] = 1;
+    }
     if ($ready || !empty($_SESSION['_planning_seeded_v29'])) {
         $ready = true;
         return;
@@ -1555,19 +1565,18 @@ function ensureRawMaterialPlanners(PDO $pdo): void {
         $assignIfNeeded->execute([$rmRole, 'TEJAS', $rmRole]);
         $assignIfNeeded->execute([$hwRole, 'SAGAR', $hwRole]);
         $assignIfNeeded->execute([$bothRole, 'JYOTI', $bothRole]);
-        $assignIfNeeded->execute([$miRole, 'MARSHAL', $miRole]);
         $assignIfNeeded->execute([$fmRole, 'GAUTAM', $fmRole]);
         $assignIfNeeded->execute([$dollyRole, 'DOLLY', $dollyRole]);
         $assignIfNeeded->execute([$dishaRole, 'DISHA', $dishaRole]);
         $assignIfNeeded->execute([$jayRole, 'JAY', $jayRole]);
 
-        $chkMarshal = $pdo->prepare("SELECT id FROM users WHERE UPPER(username) = 'MARSHAL' LIMIT 1");
-        $chkMarshal->execute();
-        if (!(int) $chkMarshal->fetchColumn()) {
-            $pdo->prepare("
-                INSERT INTO users (username, name, password, raw_password, role_id, is_active)
-                VALUES ('MARSHAL', 'Marshal', ?, 'MARSHAL', ?, 1)
-            ")->execute([password_hash('MARSHAL', PASSWORD_DEFAULT), $miRole]);
+        // Remove legacy auto-created MARSHAL user (admin handles Marshal stages)
+        try {
+            $pdo->exec("DELETE FROM users WHERE UPPER(username) = 'MARSHAL'");
+        } catch (Throwable $eDelMarshal) {
+            try {
+                $pdo->exec("UPDATE users SET is_active = 0 WHERE UPPER(username) = 'MARSHAL'");
+            } catch (Throwable $e2) {}
         }
 
         // Grant glass vendor master to Jyoti role
