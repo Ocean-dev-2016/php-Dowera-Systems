@@ -396,14 +396,19 @@ if (!$isAjaxPost) {
 
     // Refresh role/permissions once per session (or when missing)
     if (!empty($_SESSION['user_id']) && empty($_SESSION['_prod_perm_loaded'])) {
-        $ru = $pdo->prepare("SELECT u.role_id, r.role_slug, r.role_name FROM users u JOIN roles r ON r.id = u.role_id WHERE u.id = ? LIMIT 1");
+        $ru = $pdo->prepare("SELECT role_id FROM users WHERE id = ? LIMIT 1");
         $ru->execute([(int) $_SESSION['user_id']]);
-        $roleRow = $ru->fetch(PDO::FETCH_ASSOC);
-        if ($roleRow) {
-            $_SESSION['role_id'] = (int) $roleRow['role_id'];
-            $_SESSION['role_slug'] = $roleRow['role_slug'];
-            $_SESSION['role'] = $roleRow['role_slug'];
-            $_SESSION['role_name'] = $roleRow['role_name'];
+        $uRoleId = (int) ($ru->fetchColumn() ?: 0);
+        if ($uRoleId > 0) {
+            $rStmt = $pdo->prepare("SELECT role_slug, role_name FROM roles WHERE id = ? LIMIT 1");
+            $rStmt->execute([$uRoleId]);
+            $roleRow = $rStmt->fetch(PDO::FETCH_ASSOC);
+            if ($roleRow) {
+                $_SESSION['role_id'] = $uRoleId;
+                $_SESSION['role_slug'] = $roleRow['role_slug'];
+                $_SESSION['role'] = $roleRow['role_slug'];
+                $_SESSION['role_name'] = $roleRow['role_name'];
+            }
         }
         loadUserPermissions($pdo, (int) $_SESSION['user_id']);
         $_SESSION['_prod_perm_loaded'] = 1;
@@ -923,15 +928,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $adminNotifMsg = $orderProjectNo . ' — ' . $label . ': ' . $histStatusName
                     . ' (by ' . $changer . ').';
                 $linkProd = BASE_URL . 'pages/production.php';
-                $stAdmin = $pdo->prepare("
-                    SELECT DISTINCT u.id
-                    FROM users u
-                    INNER JOIN roles r ON r.id = u.role_id
-                    WHERE u.is_active = 1
-                      AND r.role_slug IN ('super_admin', 'admin')
-                ");
-                $stAdmin->execute();
-                foreach ($stAdmin->fetchAll(PDO::FETCH_COLUMN) ?: [] as $nid) {
+                $adminRoleIds = $pdo->query("SELECT id FROM roles WHERE role_slug IN ('super_admin', 'admin')")->fetchAll(PDO::FETCH_COLUMN) ?: [];
+                $adminIds = [];
+                if ($adminRoleIds) {
+                    $phAdmin = implode(',', array_fill(0, count($adminRoleIds), '?'));
+                    $stAdmin = $pdo->prepare("SELECT id FROM users WHERE is_active = 1 AND role_id IN ($phAdmin)");
+                    $stAdmin->execute(array_map('intval', $adminRoleIds));
+                    $adminIds = $stAdmin->fetchAll(PDO::FETCH_COLUMN) ?: [];
+                }
+                foreach ($adminIds as $nid) {
                     $nid = (int) $nid;
                     if ($nid <= 0 || $nid === $userId) {
                         continue;
@@ -971,58 +976,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             }
 
-            // Final Production Approval → Dolly & Disha unlock + targeted notifications
+            // Final Production Approval → notify everyone (all active users)
             if ($type === 'final_production_approval') {
                 try {
                     $fpaStatusName = trim((string) ($newStatus['status_name'] ?? ''));
                     $notifTitle = 'Final Production Approval';
-                    $notifMsg = $orderProjectNo . ' — Final Production Approval: ' . $fpaStatusName
-                        . ' (by ' . $changer . '). Final Production Size and Production Report Print can be entered now.';
-                    $linkProd = BASE_URL . 'pages/production.php';
-
-                    // Dolly + Disha (stage roles)
-                    $stDd = $pdo->prepare("
-                        SELECT DISTINCT u.id
-                        FROM users u
-                        INNER JOIN planning_type_roles ptr ON ptr.role_id = u.role_id
-                        WHERE u.is_active = 1
-                          AND ptr.planning_type IN ('final_production_size', 'production_report_print')
-                    ");
-                    $stDd->execute();
-                    foreach ($stDd->fetchAll(PDO::FETCH_COLUMN) ?: [] as $nid) {
-                        $nid = (int) $nid;
-                        if ($nid <= 0 || $nid === $userId) {
-                            continue;
-                        }
-                        pushNotification($pdo, $nid, $notifTitle, $notifMsg, 'System', 'production', $orderId, $linkProd, $userId);
-                    }
-
-                    // Go ahead → Jay + Jyoti notification
-                    if (strcasecmp($fpaStatusName, 'Go ahead') === 0) {
-                        $jayJyotiMsg = $orderProjectNo . ' — Final Production Approval: Go ahead (by ' . $changer . ').';
-                        $stJj = $pdo->prepare("
-                            SELECT id FROM users
-                            WHERE is_active = 1 AND UPPER(username) IN ('JAY', 'JYOTI')
-                        ");
-                        $stJj->execute();
-                        foreach ($stJj->fetchAll(PDO::FETCH_COLUMN) ?: [] as $nid) {
-                            $nid = (int) $nid;
-                            if ($nid <= 0 || $nid === $userId) {
-                                continue;
-                            }
-                            pushNotification(
-                                $pdo,
-                                $nid,
-                                $notifTitle,
-                                $jayJyotiMsg,
-                                'System',
-                                'production',
-                                $orderId,
-                                $linkProd,
-                                $userId
-                            );
-                        }
-                    }
+                    $notifMsg = $orderProjectNo . ' — Final Production Approval: ' . $fpaStatusName . ' (by ' . $changer . ').';
+                    pushNotificationToActiveUsers(
+                        $pdo,
+                        $notifTitle,
+                        $notifMsg,
+                        'System',
+                        'production',
+                        $orderId,
+                        BASE_URL . 'pages/production.php',
+                        $userId,
+                        $userId
+                    );
                 } catch (Throwable $eNotif) {
                 }
             }
@@ -1066,15 +1036,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $notifMsg = $orderProjectNo . ' — Glass Order Status updated to "' . $newStatus['status_name']
                         . '" (by ' . $changer . '). Please update Glass received Status.';
                     $linkProd = BASE_URL . 'pages/production.php';
-                    $stJay = $pdo->prepare("
-                        SELECT DISTINCT u.id
-                        FROM users u
-                        INNER JOIN planning_type_roles ptr ON ptr.role_id = u.role_id
-                        WHERE u.is_active = 1
-                          AND ptr.planning_type = 'glass_received'
-                    ");
-                    $stJay->execute();
-                    foreach ($stJay->fetchAll(PDO::FETCH_COLUMN) ?: [] as $nid) {
+                    $stPtr = $pdo->prepare("SELECT role_id FROM planning_type_roles WHERE planning_type = 'glass_received'");
+                    $stPtr->execute();
+                    $ptrRoleIds = array_values(array_unique(array_map('intval', $stPtr->fetchAll(PDO::FETCH_COLUMN) ?: [])));
+                    $jayIds = [];
+                    if ($ptrRoleIds) {
+                        $phPtr = implode(',', array_fill(0, count($ptrRoleIds), '?'));
+                        $stJay = $pdo->prepare("SELECT id FROM users WHERE is_active = 1 AND role_id IN ($phPtr)");
+                        $stJay->execute($ptrRoleIds);
+                        $jayIds = $stJay->fetchAll(PDO::FETCH_COLUMN) ?: [];
+                    }
+                    foreach ($jayIds as $nid) {
                         $nid = (int) $nid;
                         if ($nid <= 0 || $nid === $userId) {
                             continue;
@@ -1102,15 +1074,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $notifMsg = $orderProjectNo . ' — Fabrication: Done (by ' . $changer
                         . '). Please enter Expected Completion Date.';
                     $linkProd = BASE_URL . 'pages/production.php';
-                    $stJay = $pdo->prepare("
-                        SELECT DISTINCT u.id
-                        FROM users u
-                        INNER JOIN planning_type_roles ptr ON ptr.role_id = u.role_id
-                        WHERE u.is_active = 1
-                          AND ptr.planning_type = 'expected_completion'
-                    ");
-                    $stJay->execute();
-                    foreach ($stJay->fetchAll(PDO::FETCH_COLUMN) ?: [] as $nid) {
+                    $stPtr = $pdo->prepare("SELECT role_id FROM planning_type_roles WHERE planning_type = 'expected_completion'");
+                    $stPtr->execute();
+                    $ptrRoleIds = array_values(array_unique(array_map('intval', $stPtr->fetchAll(PDO::FETCH_COLUMN) ?: [])));
+                    $jayIds = [];
+                    if ($ptrRoleIds) {
+                        $phPtr = implode(',', array_fill(0, count($ptrRoleIds), '?'));
+                        $stJay = $pdo->prepare("SELECT id FROM users WHERE is_active = 1 AND role_id IN ($phPtr)");
+                        $stJay->execute($ptrRoleIds);
+                        $jayIds = $stJay->fetchAll(PDO::FETCH_COLUMN) ?: [];
+                    }
+                    foreach ($jayIds as $nid) {
                         $nid = (int) $nid;
                         if ($nid <= 0 || $nid === $userId) {
                             continue;
@@ -1138,15 +1112,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $notifMsg = $orderProjectNo . ' — Quality Check: Done (by ' . $changer
                         . '). Please update Packing.';
                     $linkProd = BASE_URL . 'pages/production.php';
-                    $stJay = $pdo->prepare("
-                        SELECT DISTINCT u.id
-                        FROM users u
-                        INNER JOIN planning_type_roles ptr ON ptr.role_id = u.role_id
-                        WHERE u.is_active = 1
-                          AND ptr.planning_type = 'packing'
-                    ");
-                    $stJay->execute();
-                    foreach ($stJay->fetchAll(PDO::FETCH_COLUMN) ?: [] as $nid) {
+                    $stPtr = $pdo->prepare("SELECT role_id FROM planning_type_roles WHERE planning_type = 'packing'");
+                    $stPtr->execute();
+                    $ptrRoleIds = array_values(array_unique(array_map('intval', $stPtr->fetchAll(PDO::FETCH_COLUMN) ?: [])));
+                    $jayIds = [];
+                    if ($ptrRoleIds) {
+                        $phPtr = implode(',', array_fill(0, count($ptrRoleIds), '?'));
+                        $stJay = $pdo->prepare("SELECT id FROM users WHERE is_active = 1 AND role_id IN ($phPtr)");
+                        $stJay->execute($ptrRoleIds);
+                        $jayIds = $stJay->fetchAll(PDO::FETCH_COLUMN) ?: [];
+                    }
+                    foreach ($jayIds as $nid) {
                         $nid = (int) $nid;
                         if ($nid <= 0 || $nid === $userId) {
                             continue;
@@ -1175,17 +1151,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         . ($statusDate ? (' · ' . date('d M Y', strtotime((string) $statusDate))) : '')
                         . ' (by ' . $changer . ').';
                     $linkProd = BASE_URL . 'pages/production.php';
-                    $stMg = $pdo->prepare("
-                        SELECT DISTINCT u.id
-                        FROM users u
-                        INNER JOIN roles r ON r.id = u.role_id
-                        WHERE u.is_active = 1
-                          AND (
-                            r.role_slug IN ('measurement_inform_planning', 'final_measurement_planning')
-                            OR UPPER(u.username) IN ('MARSHAL', 'GAUTAM')
-                          )
-                    ");
-                    $stMg->execute();
+                    $mgRoleIds = $pdo->query("SELECT id FROM roles WHERE role_slug IN ('measurement_inform_planning', 'final_measurement_planning')")->fetchAll(PDO::FETCH_COLUMN) ?: [];
+                    $mgRoleIds = array_values(array_unique(array_map('intval', $mgRoleIds)));
+                    if ($mgRoleIds) {
+                        $phMg = implode(',', array_fill(0, count($mgRoleIds), '?'));
+                        $stMg = $pdo->prepare("
+                            SELECT id FROM users
+                            WHERE is_active = 1
+                              AND (role_id IN ($phMg) OR UPPER(username) IN ('MARSHAL', 'GAUTAM'))
+                        ");
+                        $stMg->execute($mgRoleIds);
+                    } else {
+                        $stMg = $pdo->prepare("SELECT id FROM users WHERE is_active = 1 AND UPPER(username) IN ('MARSHAL', 'GAUTAM')");
+                        $stMg->execute();
+                    }
                     foreach ($stMg->fetchAll(PDO::FETCH_COLUMN) ?: [] as $nid) {
                         $nid = (int) $nid;
                         if ($nid <= 0 || $nid === $userId) {
@@ -1545,14 +1524,28 @@ if ($orders) {
 
 $wonAvailable = [];
 if ($canAdd) {
-    $wonAvailable = $pdo->query("
-        SELECT i.id, i.inquiry_no
-        FROM inquiries i
-        LEFT JOIN production_orders po ON po.inquiry_id = i.id
-        WHERE i.status = 'Won' AND i.is_active = 1 AND po.id IS NULL
-        ORDER BY i.id DESC
-        LIMIT 100
-    ")->fetchAll(PDO::FETCH_ASSOC);
+    $usedInqIds = $pdo->query("SELECT DISTINCT inquiry_id FROM production_orders WHERE inquiry_id IS NOT NULL")->fetchAll(PDO::FETCH_COLUMN) ?: [];
+    $usedInqIds = array_values(array_filter(array_map('intval', $usedInqIds), fn($v) => $v > 0));
+    if ($usedInqIds) {
+        $phInq = implode(',', array_fill(0, count($usedInqIds), '?'));
+        $stWon = $pdo->prepare("
+            SELECT id, inquiry_no
+            FROM inquiries
+            WHERE status = 'Won' AND is_active = 1 AND id NOT IN ($phInq)
+            ORDER BY id DESC
+            LIMIT 100
+        ");
+        $stWon->execute($usedInqIds);
+        $wonAvailable = $stWon->fetchAll(PDO::FETCH_ASSOC);
+    } else {
+        $wonAvailable = $pdo->query("
+            SELECT id, inquiry_no
+            FROM inquiries
+            WHERE status = 'Won' AND is_active = 1
+            ORDER BY id DESC
+            LIMIT 100
+        ")->fetchAll(PDO::FETCH_ASSOC);
+    }
 }
 
 $planningStatusesByType = [];
