@@ -640,27 +640,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $remark = null;
             if ($type === 'glass_order') {
                 $sd = trim((string) ($_POST['status_date'] ?? ''));
-                if ($sd === '' || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $sd)) {
-                    throw new Exception('Glass order date is required.');
+                if ($sd !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $sd)) {
+                    throw new Exception('Glass order date is invalid.');
                 }
-                $statusDate = $sd;
-                $vendorId = (int) ($_POST['vendor_id'] ?? 0);
-                if ($vendorId <= 0) {
-                    throw new Exception('Glass vendor is required.');
+                $statusDate = $sd !== '' ? $sd : null;
+                $vendorIdRaw = (int) ($_POST['vendor_id'] ?? 0);
+                if ($vendorIdRaw > 0) {
+                    ensureGlassVendorsSchema($pdo);
+                    $vChk = $pdo->prepare("SELECT id FROM glass_vendors WHERE id = ? AND is_active = 1 LIMIT 1");
+                    $vChk->execute([$vendorIdRaw]);
+                    if (!(int) $vChk->fetchColumn()) {
+                        throw new Exception('Selected glass vendor is invalid.');
+                    }
+                    $vendorId = $vendorIdRaw;
+                } else {
+                    $vendorId = null;
                 }
-                ensureGlassVendorsSchema($pdo);
-                $vChk = $pdo->prepare("SELECT id FROM glass_vendors WHERE id = ? AND is_active = 1 LIMIT 1");
-                $vChk->execute([$vendorId]);
-                if (!(int) $vChk->fetchColumn()) {
-                    throw new Exception('Selected glass vendor is invalid.');
-                }
-                $estimationNo = trim((string) ($_POST['estimation_no'] ?? ''));
-                if ($estimationNo === '') {
-                    throw new Exception('Glass estimation number is required.');
-                }
-                if (strlen($estimationNo) > 120) {
+                $estRaw = trim((string) ($_POST['estimation_no'] ?? ''));
+                if (strlen($estRaw) > 120) {
                     throw new Exception('Estimation number is too long.');
                 }
+                $estimationNo = $estRaw !== '' ? $estRaw : null;
             } elseif ($type === 'glass_type_plant_site') {
                 $pq = trim((string) ($_POST['plant_qty'] ?? ''));
                 $sq = trim((string) ($_POST['site_qty'] ?? ''));
@@ -836,13 +836,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $histStatusName = (string) $newStatus['status_name'];
             $vendorNameHist = '';
             if ($type === 'glass_order') {
-                $vn = $pdo->prepare("SELECT vendor_name FROM glass_vendors WHERE id = ? LIMIT 1");
-                $vn->execute([$vendorId]);
-                $vendorNameHist = (string) ($vn->fetchColumn() ?: '');
-                $histStatusName = $newStatus['status_name']
-                    . ' | Dt ' . date('d M Y', strtotime((string) $statusDate))
-                    . ($vendorNameHist !== '' ? (' | ' . $vendorNameHist) : '')
-                    . ' | Est ' . $estimationNo;
+                if (!empty($vendorId)) {
+                    $vn = $pdo->prepare("SELECT vendor_name FROM glass_vendors WHERE id = ? LIMIT 1");
+                    $vn->execute([(int) $vendorId]);
+                    $vendorNameHist = (string) ($vn->fetchColumn() ?: '');
+                }
+                $histParts = [$newStatus['status_name']];
+                if ($statusDate) {
+                    $histParts[] = 'Dt ' . date('d M Y', strtotime((string) $statusDate));
+                }
+                if ($vendorNameHist !== '') {
+                    $histParts[] = $vendorNameHist;
+                }
+                if ($estimationNo !== null && $estimationNo !== '') {
+                    $histParts[] = 'Est ' . $estimationNo;
+                }
+                $histStatusName = implode(' | ', $histParts);
             } elseif ($type === 'glass_type_plant_site') {
                 $histParts = ['Plant ' . $plantQty, 'Site ' . $siteQty];
                 if ($statusDate) {
@@ -1196,9 +1205,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             if ($type === 'glass_order') {
                 $successMsg = $label . ' updated to "' . $newStatus['status_name'] . '".';
-                $statusParts = [(string) $newStatus['status_name'], date('d M Y', strtotime((string) $statusDate))];
+                $statusParts = [(string) $newStatus['status_name']];
+                if ($statusDate) $statusParts[] = date('d M Y', strtotime((string) $statusDate));
                 if ($vendorNameHist !== '') $statusParts[] = $vendorNameHist;
-                $statusParts[] = 'Est ' . $estimationNo;
+                if ($estimationNo !== null && $estimationNo !== '') $statusParts[] = 'Est ' . $estimationNo;
                 $statusOut = implode(' · ', $statusParts);
             } elseif ($type === 'glass_type_plant_site') {
                 $outParts = ['Plant ' . $plantQty, 'Site ' . $siteQty];
@@ -3366,7 +3376,7 @@ html:not([data-theme="light"]) #planningUpdateModal .alert-warning .text-danger 
                 <div id="pu_glass_order_fields" style="display:none;">
                     <div class="mb-3">
                         <label class="form-label fw-bold small d-flex justify-content-between align-items-center">
-                            <span>Glass Vendor <span class="text-danger">*</span></span>
+                            <span>Glass Vendor</span>
                             <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2" id="pu_quick_vendor_btn" onclick="quickAddGlassVendor()">+ Quick Vendor</button>
                         </label>
                         <select name="vendor_id" id="pu_vendor_id" class="form-select js-select2-vendor" data-placeholder="Select glass vendor">
@@ -3398,7 +3408,7 @@ html:not([data-theme="light"]) #planningUpdateModal .alert-warning .text-danger 
                         </div>
                     </div>
                     <div class="mb-0">
-                        <label class="form-label fw-bold small">Glass Estimation No. <span class="text-danger">*</span></label>
+                        <label class="form-label fw-bold small">Glass Estimation No.</label>
                         <input type="text" name="estimation_no" id="pu_estimation_no" class="form-control" maxlength="120" placeholder="Enter estimation number">
                     </div>
                 </div>
@@ -4066,9 +4076,9 @@ function openPlanningUpdate(orderId, projectNo, planningType, currentStatusId, m
         if (frameLiftEl) { frameLiftEl.required = false; frameLiftEl.value = ''; }
         if (glassLiftEl) { glassLiftEl.required = false; glassLiftEl.value = ''; }
     }
-    if (vendorEl) vendorEl.required = isGlassOrder;
+    if (vendorEl) vendorEl.required = false;
     if (estEl) {
-        estEl.required = isGlassOrder;
+        estEl.required = false;
         estEl.value = isGlassOrder ? String(estimationNo || '') : '';
     }
     if (isGlassOrder) fillGlassVendorSelect(Number(vendorId || 0));
@@ -4090,7 +4100,7 @@ function openPlanningUpdate(orderId, projectNo, planningType, currentStatusId, m
     if (dateEl) {
         dateEl.dataset.received = statusDate ? String(statusDate) : '';
         dateEl.dataset.complete = completeDate ? String(completeDate) : '';
-        dateEl.required = needsDate;
+        dateEl.required = needsDate && !isGlassOrder;
     }
     if (dateLabel && !isDualDate) {
         dateLabel.innerHTML = isDispatch
@@ -4098,7 +4108,7 @@ function openPlanningUpdate(orderId, projectNo, planningType, currentStatusId, m
             : (isExpCompletion
                 ? 'Expected Completion Date <span class="text-danger">*</span>'
                 : (isGlassOrder
-                    ? 'Glass Order Date <span class="text-danger">*</span>'
+                    ? 'Glass Order Date'
                     : 'Final Measurement Date <span class="text-danger">*</span>'));
         if (dateEl) dateEl.value = (!isPlantSite && statusDate) ? String(statusDate) : '';
     }
