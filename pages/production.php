@@ -465,9 +465,10 @@ if (!function_exists('productionDispatchTiming')) {
 
 $pageTitle = 'Production Orders';
 $activeNav = 'production';
-$canAdd = can('production', 'add');
-$canEdit = can('production', 'edit');
-$canDelete = can('production', 'delete');
+$isAdminRole = in_array((string) ($_SESSION['role_slug'] ?? ''), ['super_admin', 'admin'], true);
+$canAdd = $isAdminRole && can('production', 'add');
+$canEdit = $isAdminRole && can('production', 'edit');
+$canDelete = $isAdminRole && can('production', 'delete');
 $isSuperAdmin = (($_SESSION['role_slug'] ?? '') === 'super_admin');
 $canSiteClearance = canManageSiteClearance($pdo);
 [$isAdminView, $mappedPlanningTypes] = getUserPlanningAccess($pdo);
@@ -519,6 +520,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = $_POST['action'] ?? '';
 
     if ($action === 'delete') {
+        if (!$isAdminRole) {
+            setFlash('danger', 'Only admin can delete production orders.');
+            redirect('pages/production.php');
+        }
         requirePermission('production', 'delete');
         try {
             $id = (int) ($_POST['id'] ?? 0);

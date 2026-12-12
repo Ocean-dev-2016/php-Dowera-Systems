@@ -10,6 +10,12 @@ if (!empty($_SESSION['user_id'])) {
     loadUserPermissions($pdo, (int) $_SESSION['user_id']);
 }
 
+$isAdminRole = in_array((string) ($_SESSION['role_slug'] ?? ''), ['super_admin', 'admin'], true);
+if (!$isAdminRole) {
+    setFlash('danger', 'Access denied. Only admin can access this page.');
+    redirect('pages/production.php');
+}
+
 $pageTitle = 'Create Production Order';
 $activeNav = 'production';
 $editId = (int) ($_GET['id'] ?? 0);
