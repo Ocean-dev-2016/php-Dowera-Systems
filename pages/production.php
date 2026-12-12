@@ -3326,7 +3326,7 @@ html:not([data-theme="light"]) #planningUpdateModal .alert-warning .text-danger 
                 <div id="pu_date_fields" style="display:none;">
                     <div class="mb-3" id="pu_date_wrap">
                         <label class="form-label fw-bold small" id="pu_date_label">Date <span class="text-danger">*</span></label>
-                        <input type="date" name="status_date" id="pu_status_date" class="form-control">
+                        <input type="date" name="status_date" id="pu_status_date" class="form-control" min="1900-01-01" max="9999-12-31">
                     </div>
                     <div class="mb-0" id="pu_qty_wrap" style="display:none;">
                         <label class="form-label fw-bold small" id="pu_qty_label">Measured Window Qty <span class="text-danger">*</span></label>
@@ -3345,7 +3345,7 @@ html:not([data-theme="light"]) #planningUpdateModal .alert-warning .text-danger 
                             <input type="number" min="0" step="1" name="plant_qty" id="pu_plant_qty" class="form-control" placeholder="Enter plant quantity" oninput="syncGlassPlantSiteExpFields()">
                             <div class="mt-2" id="pu_plant_exp_wrap" style="display:none;">
                                 <label class="form-label fw-bold small" for="pu_plant_exp_date">Glass expected delivery date Plant <span class="text-danger">*</span></label>
-                                <input type="date" name="plant_exp_date" id="pu_plant_exp_date" class="form-control">
+                                <input type="date" name="plant_exp_date" id="pu_plant_exp_date" class="form-control" min="1900-01-01" max="9999-12-31">
                             </div>
                         </div>
                         <div class="col-6">
@@ -3353,7 +3353,7 @@ html:not([data-theme="light"]) #planningUpdateModal .alert-warning .text-danger 
                             <input type="number" min="0" step="1" name="site_qty" id="pu_site_qty" class="form-control" placeholder="Enter site quantity" oninput="syncGlassPlantSiteExpFields()">
                             <div class="mt-2" id="pu_site_exp_wrap" style="display:none;">
                                 <label class="form-label fw-bold small" for="pu_site_exp_date">Glass expected delivery date Site <span class="text-danger">*</span></label>
-                                <input type="date" name="site_exp_date" id="pu_site_exp_date" class="form-control">
+                                <input type="date" name="site_exp_date" id="pu_site_exp_date" class="form-control" min="1900-01-01" max="9999-12-31">
                             </div>
                         </div>
                     </div>

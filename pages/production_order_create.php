@@ -424,12 +424,12 @@ include dirname(__DIR__) . '/includes/header.php';
                         <div class="row g-3">
                             <div class="col-md-6">
                                 <label class="form-label text-muted small">Start Date <span class="text-danger">*</span></label>
-                                <input type="date" name="start_date" class="form-control" required
+                                <input type="date" name="start_date" class="form-control" min="1900-01-01" max="9999-12-31" required
                                        value="<?= htmlspecialchars((string) $formStartDate) ?>">
                             </div>
                             <div class="col-md-6">
                                 <label class="form-label text-muted small">Dispatch Date <span class="text-danger">*</span></label>
-                                <input type="date" name="dispatch_date" class="form-control" required
+                                <input type="date" name="dispatch_date" class="form-control" min="1900-01-01" max="9999-12-31" required
                                        value="<?= htmlspecialchars((string) $formDispatchDate) ?>">
                             </div>
                         </div>
