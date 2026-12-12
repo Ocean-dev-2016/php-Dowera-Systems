@@ -3397,7 +3397,7 @@ html:not([data-theme="light"]) #planningUpdateModal .alert-warning .text-danger 
                     <div class="mb-3">
                         <label class="form-label fw-bold small d-flex justify-content-between align-items-center">
                             <span>Glass Vendor</span>
-                            <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2" id="pu_quick_vendor_btn" onclick="quickAddGlassVendor()">+ Quick Vendor</button>
+                            <a href="#" class="text-primary small fw-normal ms-1 text-decoration-none" id="pu_quick_vendor_btn" onclick="quickAddGlassVendor();return false;"><i class="bi bi-plus-circle"></i> Add</a>
                         </label>
                         <select name="vendor_id" id="pu_vendor_id" class="form-select js-select2-vendor" data-placeholder="Select glass vendor">
                             <option value="">Select glass vendor</option>
