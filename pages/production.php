@@ -2329,7 +2329,7 @@ $planOwners = [
                     <div class="prod-stage-owners">
                         <?= htmlspecialchars($owners !== '' ? $owners : $short) ?>
                         <?php if ($isMyStage && !$isAdminView): ?>
-                            <span class="prod-my-badge<?= empty($pc['set']) ? ' is-need-entry' : ' is-done-entry' ?>" data-role="my-badge"><?= empty($pc['set']) ? 'Need entry' : 'Entered' ?></span>
+                            <span class="prod-my-badge<?= empty($pc['set']) ? ' is-need-entry' : ' is-done-entry' ?>" data-role="my-badge"><?= empty($pc['set']) ? 'Need entry' : 'Entry Done' ?></span>
                         <?php endif; ?>
             </div>
                     <div class="prod-stage-btns">
@@ -4473,7 +4473,7 @@ function applyPlanningLiveRow(row) {
     }
     const myBadge = card.querySelector('[data-role="my-badge"]');
     if (myBadge) {
-        myBadge.textContent = isEntered ? 'Entered' : 'Need entry';
+        myBadge.textContent = isEntered ? 'Entry Done' : 'Need entry';
         myBadge.classList.toggle('is-need-entry', !isEntered);
         myBadge.classList.toggle('is-done-entry', isEntered);
     }
