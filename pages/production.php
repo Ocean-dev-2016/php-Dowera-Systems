@@ -738,6 +738,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($measuredQty < 0) {
                     throw new Exception('Received quantity is invalid.');
                 }
+                $orderedChk = $pdo->prepare("
+                    SELECT COALESCE(plant_qty, 0) + COALESCE(site_qty, 0) AS ordered_total
+                    FROM production_order_planning
+                    WHERE production_order_id = ? AND planning_type = 'glass_type_plant_site'
+                    LIMIT 1
+                ");
+                $orderedChk->execute([$orderId]);
+                $orderedRow = $orderedChk->fetch(PDO::FETCH_ASSOC);
+                if ($orderedRow !== false) {
+                    $orderedTotal = (int) ($orderedRow['ordered_total'] ?? 0);
+                    if ($measuredQty > $orderedTotal) {
+                        throw new Exception('Received quantity (' . $measuredQty . ') cannot exceed Glass Ordered Total Qty (' . $orderedTotal . ').');
+                    }
+                }
             } elseif ($type === 'final_measurement') {
                 $mq = trim((string) ($_POST['measured_qty'] ?? ''));
                 $sd = trim((string) ($_POST['status_date'] ?? ''));
@@ -3959,8 +3973,27 @@ function openPlanningUpdate(orderId, projectNo, planningType, currentStatusId, m
         } else {
             qtyPlaceholderEl.placeholder = 'Enter quantity';
         }
-        if (wq > 0 && type === 'final_measurement') qtyPlaceholderEl.max = String(wq);
-        else qtyPlaceholderEl.removeAttribute('max');
+        if (wq > 0 && type === 'final_measurement') {
+            qtyPlaceholderEl.max = String(wq);
+        } else if (type === 'glass_received') {
+            const orderCard = document.querySelector('.prod-order-card[data-order-id="' + orderId + '"]');
+            const gtCard = orderCard ? orderCard.querySelector('.prod-stage-card[data-planning-type="glass_type_plant_site"]') : null;
+            const pqEl = gtCard ? gtCard.querySelector('[data-role="plant-qty"]') : null;
+            const sqEl = gtCard ? gtCard.querySelector('[data-role="site-qty"]') : null;
+            if (pqEl || sqEl) {
+                const maxGlassQty = (pqEl ? Number(pqEl.textContent || 0) : 0) + (sqEl ? Number(sqEl.textContent || 0) : 0);
+                if (Number.isFinite(maxGlassQty) && maxGlassQty >= 0) {
+                    qtyPlaceholderEl.max = String(maxGlassQty);
+                    qtyPlaceholderEl.placeholder = 'Enter received quantity (Max: ' + maxGlassQty + ')';
+                } else {
+                    qtyPlaceholderEl.removeAttribute('max');
+                }
+            } else {
+                qtyPlaceholderEl.removeAttribute('max');
+            }
+        } else {
+            qtyPlaceholderEl.removeAttribute('max');
+        }
     }
     if (installQtyPlaceholderEl) {
         if (wq > 0 && type === 'installation') installQtyPlaceholderEl.max = String(wq);
