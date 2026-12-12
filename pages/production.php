@@ -3365,6 +3365,11 @@ html:not([data-theme="light"]) #planningUpdateModal .alert-warning .text-danger 
                             · Measured: <strong id="pu_fm_measured_qty">0</strong>
                             · Pending: <strong id="pu_fm_pending_qty" class="text-danger">0</strong>
                         </div>
+                        <div class="alert alert-info border py-2 mt-2 mb-0 small" id="pu_gr_ordered_wrap" style="display:none;">
+                            Ordered Plant: <strong id="pu_gr_plant_qty">0</strong>
+                            · Site: <strong id="pu_gr_site_qty">0</strong>
+                            · Total Max: <strong id="pu_gr_total_qty">0</strong>
+                        </div>
                     </div>
                 </div>
                 <div id="pu_plant_site_fields" style="display:none;">
@@ -3973,6 +3978,8 @@ function openPlanningUpdate(orderId, projectNo, planningType, currentStatusId, m
         } else {
             qtyPlaceholderEl.placeholder = 'Enter quantity';
         }
+        const grOrderedWrap = document.getElementById('pu_gr_ordered_wrap');
+        if (grOrderedWrap) grOrderedWrap.style.display = 'none';
         if (wq > 0 && type === 'final_measurement') {
             qtyPlaceholderEl.max = String(wq);
         } else if (type === 'glass_received') {
@@ -3981,10 +3988,19 @@ function openPlanningUpdate(orderId, projectNo, planningType, currentStatusId, m
             const pqEl = gtCard ? gtCard.querySelector('[data-role="plant-qty"]') : null;
             const sqEl = gtCard ? gtCard.querySelector('[data-role="site-qty"]') : null;
             if (pqEl || sqEl) {
-                const maxGlassQty = (pqEl ? Number(pqEl.textContent || 0) : 0) + (sqEl ? Number(sqEl.textContent || 0) : 0);
+                const pqVal = pqEl ? Number(pqEl.textContent || 0) : 0;
+                const sqVal = sqEl ? Number(sqEl.textContent || 0) : 0;
+                const maxGlassQty = pqVal + sqVal;
                 if (Number.isFinite(maxGlassQty) && maxGlassQty >= 0) {
                     qtyPlaceholderEl.max = String(maxGlassQty);
                     qtyPlaceholderEl.placeholder = 'Enter received quantity (Max: ' + maxGlassQty + ')';
+                    const grP = document.getElementById('pu_gr_plant_qty');
+                    const grS = document.getElementById('pu_gr_site_qty');
+                    const grT = document.getElementById('pu_gr_total_qty');
+                    if (grP) grP.textContent = String(pqVal);
+                    if (grS) grS.textContent = String(sqVal);
+                    if (grT) grT.textContent = String(maxGlassQty);
+                    if (grOrderedWrap) grOrderedWrap.style.display = '';
                 } else {
                     qtyPlaceholderEl.removeAttribute('max');
                 }
