@@ -566,6 +566,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     throw new Exception('Final Production Size and Production Report Print must be completed first.');
                 }
             }
+            // Jay Production Planning as per Report unlocks only after Production Report Cross check
+            if (!$bypassGates && $type === 'production_planning_report') {
+                $ccChk = $pdo->prepare("SELECT status_id FROM production_order_planning WHERE production_order_id = ? AND planning_type = 'production_report_cross_check' AND status_id IS NOT NULL LIMIT 1");
+                $ccChk->execute([$orderId]);
+                if (!(int) $ccChk->fetchColumn()) {
+                    throw new Exception('Production Report Cross check must be completed first.');
+                }
+            }
             // Installation / Frame & Glass Lifting unlock after Jay Dispatch
             if (!$bypassGates && in_array($type, $dispatchGateStages, true)) {
                 $dispChk = $pdo->prepare("
@@ -2157,6 +2165,7 @@ $planOwners = [
         }
         $fpaUnlocked = !empty($planCellsAll['final_production_approval']['set']) || $isSuperAdmin;
         $dollyDishaDone = (!empty($planCellsAll['final_production_size']['set']) && !empty($planCellsAll['production_report_print']['set'])) || $isSuperAdmin;
+        $crossCheckDone = !empty($planCellsAll['production_report_cross_check']['set']) || $isSuperAdmin;
         $dispatchUnlocked = !empty($planCellsAll['dispatch']['set']) || $isSuperAdmin;
     ?>
     <?php
@@ -2184,7 +2193,7 @@ $planOwners = [
             ? productionDispatchTiming($plannedDispatchYmd, $actualDispatchYmd !== '' ? $actualDispatchYmd : null)
             : null;
     ?>
-    <article class="prod-order-card<?= $isPriorityProject ? ' is-priority' : '' ?><?= $dispatchProjectClass ?>" data-order-id="<?= (int) $o['id'] ?>" data-window-qty="<?= (int) $o['total_window_qty'] ?>" data-fpa-set="<?= $fpaUnlocked ? '1' : '0' ?>" data-dolly-disha-set="<?= $dollyDishaDone ? '1' : '0' ?>" data-dispatch-set="<?= $dispatchUnlocked ? '1' : '0' ?>" data-planned-dispatch="<?= htmlspecialchars($plannedDispatchYmd) ?>" data-actual-dispatch="<?= htmlspecialchars($actualDispatchYmd) ?>">
+    <article class="prod-order-card<?= $isPriorityProject ? ' is-priority' : '' ?><?= $dispatchProjectClass ?>" data-order-id="<?= (int) $o['id'] ?>" data-window-qty="<?= (int) $o['total_window_qty'] ?>" data-fpa-set="<?= $fpaUnlocked ? '1' : '0' ?>" data-dolly-disha-set="<?= $dollyDishaDone ? '1' : '0' ?>" data-cross-check-set="<?= $crossCheckDone ? '1' : '0' ?>" data-dispatch-set="<?= $dispatchUnlocked ? '1' : '0' ?>" data-planned-dispatch="<?= htmlspecialchars($plannedDispatchYmd) ?>" data-actual-dispatch="<?= htmlspecialchars($actualDispatchYmd) ?>">
         <div class="prod-order-head">
             <div class="prod-order-sr" title="Sr No."><?= (int) $srNo ?></div>
             <div class="prod-order-head-main">
@@ -2262,13 +2271,16 @@ $planOwners = [
                 $histRows = $showMeta ? ($planningHistoryMap[(int) $o['id']][$ptype] ?? []) : [];
                 $needsFpa = in_array($ptype, ['final_production_size', 'production_report_print'], true);
                 $needsDollyDisha = ($ptype === 'production_report_cross_check');
+                $needsCrossCheck = ($ptype === 'production_planning_report');
                 $needsDispatch = in_array($ptype, $dispatchGateStages, true);
-                $stageLocked = ($needsFpa && !$fpaUnlocked) || ($needsDollyDisha && !$dollyDishaDone) || ($needsDispatch && !$dispatchUnlocked);
+                $stageLocked = ($needsFpa && !$fpaUnlocked) || ($needsDollyDisha && !$dollyDishaDone) || ($needsCrossCheck && !$crossCheckDone) || ($needsDispatch && !$dispatchUnlocked);
                 $lockMsg = $needsDispatch
                     ? 'Unlocks after Dispatch is set'
-                    : ($needsDollyDisha
-                        ? 'Unlocks after Final Production Size and Production Report Print'
-                        : 'Unlocks after Final Production Approval');
+                    : ($needsCrossCheck
+                        ? 'Unlocks after Production Report Cross check'
+                        : ($needsDollyDisha
+                            ? 'Unlocks after Final Production Size and Production Report Print'
+                            : 'Unlocks after Final Production Approval'));
                 $isMyStage = !empty($canUpdatePlanning[$ptype]);
                 $dispatchTone = '';
                 if ($ptype === 'dispatch') {
@@ -2282,7 +2294,7 @@ $planOwners = [
                     }
                 }
             ?>
-            <div class="prod-stage-card<?= !empty($pc['set']) ? ' is-entered' : ' is-pending' ?><?= $isAdminView ? ' is-admin-view' : '' ?><?= $isMyStage ? ' is-my-stage' : '' ?><?= $dispatchTone ?>" data-order-id="<?= (int) $o['id'] ?>" data-planning-type="<?= htmlspecialchars($ptype) ?>" data-show-meta="<?= $showMeta ? '1' : '0' ?>" data-my-stage="<?= $isMyStage ? '1' : '0' ?>" data-needs-fpa="<?= $needsFpa ? '1' : '0' ?>" data-needs-dolly-disha="<?= $needsDollyDisha ? '1' : '0' ?>" data-needs-dispatch="<?= $needsDispatch ? '1' : '0' ?>"<?php if ($ptype === 'installation'): ?> data-frame-lifting="<?= htmlspecialchars((string) ($pc['frame_lifting'] ?? ''), ENT_QUOTES) ?>" data-glass-lifting="<?= htmlspecialchars((string) ($pc['glass_lifting'] ?? ''), ENT_QUOTES) ?>"<?php endif; ?> style="--stage-top:<?= htmlspecialchars($acc['top']) ?>;--stage-bottom:<?= htmlspecialchars($acc['bottom']) ?>;--stage-accent:<?= htmlspecialchars($acc['accent']) ?>;">
+            <div class="prod-stage-card<?= !empty($pc['set']) ? ' is-entered' : ' is-pending' ?><?= $isAdminView ? ' is-admin-view' : '' ?><?= $isMyStage ? ' is-my-stage' : '' ?><?= $dispatchTone ?>" data-order-id="<?= (int) $o['id'] ?>" data-planning-type="<?= htmlspecialchars($ptype) ?>" data-show-meta="<?= $showMeta ? '1' : '0' ?>" data-my-stage="<?= $isMyStage ? '1' : '0' ?>" data-needs-fpa="<?= $needsFpa ? '1' : '0' ?>" data-needs-dolly-disha="<?= $needsDollyDisha ? '1' : '0' ?>" data-needs-cross-check="<?= $needsCrossCheck ? '1' : '0' ?>" data-needs-dispatch="<?= $needsDispatch ? '1' : '0' ?>"<?php if ($ptype === 'installation'): ?> data-frame-lifting="<?= htmlspecialchars((string) ($pc['frame_lifting'] ?? ''), ENT_QUOTES) ?>" data-glass-lifting="<?= htmlspecialchars((string) ($pc['glass_lifting'] ?? ''), ENT_QUOTES) ?>"<?php endif; ?> style="--stage-top:<?= htmlspecialchars($acc['top']) ?>;--stage-bottom:<?= htmlspecialchars($acc['bottom']) ?>;--stage-accent:<?= htmlspecialchars($acc['accent']) ?>;">
                 <div class="prod-stage-top">
                     <div class="prod-stage-owners">
                         <?= htmlspecialchars($owners !== '' ? $owners : $short) ?>
@@ -3899,6 +3911,13 @@ function openPlanningUpdate(orderId, projectNo, planningType, currentStatusId, m
             return;
         }
     }
+    if (type === 'production_planning_report') {
+        const orderCard = document.querySelector('.prod-order-card[data-order-id="' + orderId + '"]');
+        if (orderCard && orderCard.getAttribute('data-cross-check-set') !== '1') {
+            alert('Production Report Cross check must be completed first.');
+            return;
+        }
+    }
     if (type === 'installation') {
         const orderCard = document.querySelector('.prod-order-card[data-order-id="' + orderId + '"]');
         if (orderCard && orderCard.getAttribute('data-dispatch-set') !== '1') {
@@ -4267,6 +4286,29 @@ function applyPlanningLiveRow(row) {
             });
         }
     }
+    if (row.planning_type === 'production_report_cross_check') {
+        const orderCard = document.querySelector('.prod-order-card[data-order-id="' + row.order_id + '"]');
+        if (orderCard) {
+            const ccSet = String(row.status || '').trim() !== '' && String(row.status || '').trim().toLowerCase() !== 'not set';
+            orderCard.setAttribute('data-cross-check-set', ccSet ? '1' : '0');
+            orderCard.querySelectorAll('.prod-stage-card[data-needs-cross-check="1"]').forEach(stageCard => {
+                const btn = stageCard.querySelector('.prod-stage-icon');
+                const lockEl = stageCard.querySelector('[data-role="stage-lock"]');
+                if (ccSet) {
+                    if (btn) {
+                        btn.disabled = false;
+                        btn.title = 'Update';
+                        const oc = btn.getAttribute('onclick') || '';
+                        btn.setAttribute('onclick', oc.replace(/^return false;/, ''));
+                    }
+                    if (lockEl) lockEl.remove();
+                } else if (btn) {
+                    btn.disabled = true;
+                    btn.title = 'Unlocks after Production Report Cross check';
+                }
+            });
+        }
+    }
     if (row.planning_type === 'dispatch') {
         const orderCard = document.querySelector('.prod-order-card[data-order-id="' + row.order_id + '"]');
         if (orderCard) {
@@ -4334,6 +4376,29 @@ function applyPlanningLiveRow(row) {
     }
     card.classList.toggle('is-entered', isEntered);
     card.classList.toggle('is-pending', !isEntered);
+    if (row.planning_type === 'production_report_cross_check') {
+        const orderCard = document.querySelector('.prod-order-card[data-order-id="' + row.order_id + '"]');
+        if (orderCard) {
+            const ccSet = String(row.status || '').trim() !== '' && String(row.status || '').trim().toLowerCase() !== 'not set';
+            orderCard.setAttribute('data-cross-check-set', ccSet ? '1' : '0');
+            orderCard.querySelectorAll('.prod-stage-card[data-needs-cross-check="1"]').forEach(stageCard => {
+                const btn = stageCard.querySelector('.prod-stage-icon');
+                const lockEl = stageCard.querySelector('[data-role="stage-lock"]');
+                if (ccSet) {
+                    if (btn) {
+                        btn.disabled = false;
+                        btn.title = 'Update';
+                        const oc = btn.getAttribute('onclick') || '';
+                        btn.setAttribute('onclick', oc.replace(/^return false;/, ''));
+                    }
+                    if (lockEl) lockEl.remove();
+                } else if (btn) {
+                    btn.disabled = true;
+                    btn.title = 'Unlocks after Production Report Cross check';
+                }
+            });
+        }
+    }
     if (row.planning_type === 'dispatch') {
         card.classList.remove('dispatch-tone-done', 'dispatch-tone-ready', 'dispatch-tone-partial');
         const raw = String(row.status_name || statusTxt || '').split('·')[0].trim().toLowerCase();
@@ -4461,15 +4526,21 @@ function applyPlanningLiveRow(row) {
         const wq = orderCard ? Number(orderCard.getAttribute('data-window-qty') || 0) : 0;
         const needsFpa = card.getAttribute('data-needs-fpa') === '1';
         const needsDd = card.getAttribute('data-needs-dolly-disha') === '1';
+        const needsCc = card.getAttribute('data-needs-cross-check') === '1';
         const needsDisp = card.getAttribute('data-needs-dispatch') === '1';
         const fpaOk = !needsFpa || (orderCard && orderCard.getAttribute('data-fpa-set') === '1');
         const ddOk = !needsDd || (orderCard && orderCard.getAttribute('data-dolly-disha-set') === '1');
+        const ccOk = !needsCc || (orderCard && orderCard.getAttribute('data-cross-check-set') === '1');
         const dispOk = !needsDisp || (orderCard && orderCard.getAttribute('data-dispatch-set') === '1');
-        const unlocked = fpaOk && ddOk && dispOk;
+        const unlocked = fpaOk && ddOk && ccOk && dispOk;
         editBtn.disabled = !unlocked;
         editBtn.title = unlocked
             ? 'Update'
-            : (needsDisp ? 'Unlocks after Dispatch is set' : (needsDd ? 'Unlocks after Final Production Size and Production Report Print' : 'Unlocks after Final Production Approval'));
+            : (needsDisp
+                ? 'Unlocks after Dispatch is set'
+                : (needsCc
+                    ? 'Unlocks after Production Report Cross check'
+                    : (needsDd ? 'Unlocks after Final Production Size and Production Report Print' : 'Unlocks after Final Production Approval')));
         editBtn.setAttribute('onclick',
             (unlocked ? '' : 'return false;') + "openPlanningUpdate(" + Number(row.order_id) + ", '" + String(projectNo).replace(/'/g, "\\'") + "', '" + String(row.planning_type).replace(/'/g, "\\'") + "', " + Number(row.status_id || 0) + ", " + mq + ", '" + sd.replace(/'/g, "\\'") + "', " + wq + ", '" + cd.replace(/'/g, "\\'") + "', " + pq + ", " + sq + ", " + vid + ", '" + est + "')"
         );

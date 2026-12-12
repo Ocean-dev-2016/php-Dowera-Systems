@@ -557,6 +557,7 @@ function ensurePendingProductionEntryNotifications(PDO $pdo, int $userId): int {
         $fpaOk = $isStageSet('final_production_approval', $plans['final_production_approval'] ?? null);
         $dollyOk = $isStageSet('final_production_size', $plans['final_production_size'] ?? null);
         $dishaOk = $isStageSet('production_report_print', $plans['production_report_print'] ?? null);
+        $crossCheckOk = $isStageSet('production_report_cross_check', $plans['production_report_cross_check'] ?? null);
         $dispatchOk = $isStageSet('dispatch', $plans['dispatch'] ?? null);
 
         foreach ($myTypes as $type) {
@@ -568,6 +569,8 @@ function ensurePendingProductionEntryNotifications(PDO $pdo, int $userId): int {
                 $locked = !$fpaOk;
             } elseif ($type === 'production_report_cross_check') {
                 $locked = !($dollyOk && $dishaOk);
+            } elseif ($type === 'production_planning_report') {
+                $locked = !$crossCheckOk;
             } elseif ($type === 'installation') {
                 $locked = !$dispatchOk;
             }
