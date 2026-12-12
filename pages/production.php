@@ -710,11 +710,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $frameLifting = trim((string) ($_POST['frame_lifting'] ?? ''));
                 $glassLifting = trim((string) ($_POST['glass_lifting'] ?? ''));
                 $liftOk = ['Complete', 'Pending'];
-                if ($frameLifting === '' || !in_array($frameLifting, $liftOk, true)) {
-                    throw new Exception('Frame Lifting status is required.');
+                if ($frameLifting !== '' && !in_array($frameLifting, $liftOk, true)) {
+                    throw new Exception('Frame Lifting status is invalid.');
                 }
-                if ($glassLifting === '' || !in_array($glassLifting, $liftOk, true)) {
-                    throw new Exception('Glass Lifting status is required.');
+                if ($glassLifting !== '' && !in_array($glassLifting, $liftOk, true)) {
+                    throw new Exception('Glass Lifting status is invalid.');
                 }
                 $mq = trim((string) ($_POST['measured_qty'] ?? ''));
                 if ($mq === '' || !ctype_digit($mq)) {
@@ -881,7 +881,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $histStatusName = $newStatus['status_name'] . ' | Dt ' . date('d M Y', strtotime((string) $statusDate));
             } elseif ($type === 'installation') {
                 $pendingQtyHist = max(0, $orderWindowQty - (int) $measuredQty);
-                $histStatusName = 'Frame ' . $frameLifting . ' | Glass ' . $glassLifting
+                $histStatusName = 'Frame ' . ($frameLifting !== '' ? $frameLifting : '—')
+                    . ' | Glass ' . ($glassLifting !== '' ? $glassLifting : '—')
                     . ' | Completed ' . $measuredQty . ' | Pending ' . $pendingQtyHist;
             } elseif ($type === 'glass_received') {
                 $histStatusName = $newStatus['status_name'] . ' | QTY ' . $measuredQty;
@@ -3323,7 +3324,7 @@ html:not([data-theme="light"]) #planningUpdateModal .alert-warning .text-danger 
                         <div class="prod-install-form-col">
                             <div class="prod-install-form-head">Material Lifting</div>
                             <div class="mb-2">
-                                <label class="form-label fw-bold small" for="pu_frame_lifting">Frame Lifting <span class="text-danger">*</span></label>
+                                <label class="form-label fw-bold small" for="pu_frame_lifting">Frame Lifting</label>
                                 <select name="frame_lifting" id="pu_frame_lifting" class="form-select js-select2" data-placeholder="Select frame lifting">
                                     <option value="">Select</option>
                                     <option value="Complete">Complete</option>
@@ -3331,7 +3332,7 @@ html:not([data-theme="light"]) #planningUpdateModal .alert-warning .text-danger 
                                 </select>
                             </div>
                             <div class="mb-0">
-                                <label class="form-label fw-bold small" for="pu_glass_lifting">Glass Lifting <span class="text-danger">*</span></label>
+                                <label class="form-label fw-bold small" for="pu_glass_lifting">Glass Lifting</label>
                                 <select name="glass_lifting" id="pu_glass_lifting" class="form-select js-select2" data-placeholder="Select glass lifting">
                                     <option value="">Select</option>
                                     <option value="Complete">Complete</option>
@@ -4114,11 +4115,11 @@ function openPlanningUpdate(orderId, projectNo, planningType, currentStatusId, m
         const frameVal = stageCard ? (stageCard.getAttribute('data-frame-lifting') || '') : '';
         const glassVal = stageCard ? (stageCard.getAttribute('data-glass-lifting') || '') : '';
         if (frameLiftEl) {
-            frameLiftEl.required = true;
+            frameLiftEl.required = false;
             frameLiftEl.value = frameVal;
         }
         if (glassLiftEl) {
-            glassLiftEl.required = true;
+            glassLiftEl.required = false;
             glassLiftEl.value = glassVal;
         }
     } else {
