@@ -773,16 +773,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
                 $estimationNo = $estRaw !== '' ? $estRaw : null;
             } elseif ($type === 'glass_type_plant_site') {
+                // Plant / Site ordered qty optional (not compulsory)
                 $pq = trim((string) ($_POST['plant_qty'] ?? ''));
                 $sq = trim((string) ($_POST['site_qty'] ?? ''));
-                if ($pq === '' || !ctype_digit($pq)) {
-                    throw new Exception('Glass ordered plant quantity is required.');
+                if ($pq !== '' && !ctype_digit($pq)) {
+                    throw new Exception('Glass ordered plant quantity is invalid.');
                 }
-                if ($sq === '' || !ctype_digit($sq)) {
-                    throw new Exception('Glass ordered site quantity is required.');
+                if ($sq !== '' && !ctype_digit($sq)) {
+                    throw new Exception('Glass ordered site quantity is invalid.');
                 }
-                $plantQty = (int) $pq;
-                $siteQty = (int) $sq;
+                $plantQty = $pq !== '' ? (int) $pq : 0;
+                $siteQty = $sq !== '' ? (int) $sq : 0;
                 $measuredQty = null;
                 // Plant/Site expected delivery dates (merged from glass_exp_delivery)
                 $plantExp = trim((string) ($_POST['plant_exp_date'] ?? ($_POST['status_date'] ?? '')));
@@ -3643,7 +3644,7 @@ html:not([data-theme="light"]) #planningUpdateModal .alert-warning .text-danger 
                 <div id="pu_plant_site_fields" style="display:none;">
                     <div class="row g-3">
                         <div class="col-6">
-                            <label class="form-label fw-bold small" id="pu_plant_qty_label">Glass Ordered Plant Qty <span class="text-danger">*</span></label>
+                            <label class="form-label fw-bold small" id="pu_plant_qty_label">Glass Ordered Plant Qty</label>
                             <input type="number" min="0" step="1" name="plant_qty" id="pu_plant_qty" class="form-control" placeholder="Enter plant quantity" oninput="syncGlassPlantSiteExpFields()">
                             <div class="mt-2" id="pu_plant_exp_wrap" style="display:none;">
                                 <label class="form-label fw-bold small" for="pu_plant_exp_date">Glass expected delivery date Plant <span class="text-danger">*</span></label>
@@ -3651,7 +3652,7 @@ html:not([data-theme="light"]) #planningUpdateModal .alert-warning .text-danger 
                             </div>
                         </div>
                         <div class="col-6">
-                            <label class="form-label fw-bold small" id="pu_site_qty_label">Glass Ordered Site Qty <span class="text-danger">*</span></label>
+                            <label class="form-label fw-bold small" id="pu_site_qty_label">Glass Ordered Site Qty</label>
                             <input type="number" min="0" step="1" name="site_qty" id="pu_site_qty" class="form-control" placeholder="Enter site quantity" oninput="syncGlassPlantSiteExpFields()">
                             <div class="mt-2" id="pu_site_exp_wrap" style="display:none;">
                                 <label class="form-label fw-bold small" for="pu_site_exp_date">Glass expected delivery date Site <span class="text-danger">*</span></label>
@@ -4414,12 +4415,12 @@ function openPlanningUpdate(orderId, projectNo, planningType, currentStatusId, m
     if (plantLabelEl) {
         plantLabelEl.innerHTML = isGlassReceived
             ? 'Plant Received Qty'
-            : 'Glass Ordered Plant Qty <span class="text-danger">*</span>';
+            : 'Glass Ordered Plant Qty';
     }
     if (siteLabelEl) {
         siteLabelEl.innerHTML = isGlassReceived
             ? 'Site Received Qty'
-            : 'Glass Ordered Site Qty <span class="text-danger">*</span>';
+            : 'Glass Ordered Site Qty';
     }
     if (plantEl) {
         plantEl.placeholder = isGlassReceived ? 'Enter plant received quantity' : 'Enter glass ordered plant quantity';
@@ -4489,7 +4490,7 @@ function openPlanningUpdate(orderId, projectNo, planningType, currentStatusId, m
     }
     if (isGlassOrder) fillGlassVendorSelect(Number(vendorId || 0));
     if (plantEl) {
-        plantEl.required = isPlantSite; // glass_received: optional
+        plantEl.required = false; // ordered + received: optional
         const hasSavedPlantSite = currentStatusId > 0
             || Number(plantQty || 0) > 0
             || Number(siteQty || 0) > 0
@@ -4500,7 +4501,7 @@ function openPlanningUpdate(orderId, projectNo, planningType, currentStatusId, m
             : (needsPlantSiteQty ? '' : '');
     }
     if (siteEl) {
-        siteEl.required = isPlantSite; // glass_received: optional
+        siteEl.required = false; // ordered + received: optional
         const hasSavedPlantSite2 = currentStatusId > 0
             || Number(plantQty || 0) > 0
             || Number(siteQty || 0) > 0
