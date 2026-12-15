@@ -478,7 +478,34 @@ function ensurePendingProductionEntryNotifications(PDO $pdo, int $userId): int {
         'installation' => 'Installation / Frame & Glass Lifting',
     ];
 
-    $orders = $pdo->query("SELECT id, project_no FROM production_orders ORDER BY id DESC LIMIT 200")->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    // Always this logged-in user's role (own pending only)
+    $rs = $pdo->prepare("SELECT r.role_slug FROM users u JOIN roles r ON r.id = u.role_id WHERE u.id = ? LIMIT 1");
+    $rs->execute([$userId]);
+    $roleSlug = (string) ($rs->fetchColumn() ?: '');
+
+    // Lead Person (sales): only own assigned / lead projects — not other salespersons' orders
+    if ($roleSlug === 'sales_executive') {
+        $uMeta = $pdo->prepare("SELECT name, username FROM users WHERE id = ? LIMIT 1");
+        $uMeta->execute([$userId]);
+        $uRow = $uMeta->fetch(PDO::FETCH_ASSOC) ?: [];
+        $uName = trim((string) ($uRow['name'] ?? ''));
+        $uUser = trim((string) ($uRow['username'] ?? ''));
+        $ordSt = $pdo->prepare("
+            SELECT po.id, po.project_no
+            FROM production_orders po
+            WHERE (
+                EXISTS (SELECT 1 FROM inquiries i WHERE i.id = po.inquiry_id AND i.assigned_to = ?)
+                OR (? <> '' AND UPPER(TRIM(po.lead_name)) = UPPER(?))
+                OR (? <> '' AND UPPER(TRIM(po.lead_name)) = UPPER(?))
+            )
+            ORDER BY po.id DESC
+            LIMIT 200
+        ");
+        $ordSt->execute([$userId, $uName, $uName, $uUser, $uUser]);
+        $orders = $ordSt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    } else {
+        $orders = $pdo->query("SELECT id, project_no FROM production_orders ORDER BY id DESC LIMIT 200")->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    }
     $clearStmt = $pdo->prepare("
         UPDATE notifications
         SET is_read = 1
@@ -537,8 +564,8 @@ function ensurePendingProductionEntryNotifications(PDO $pdo, int $userId): int {
                 && $row['measured_qty'] !== null && $row['measured_qty'] !== '';
         }
         if ($type === 'glass_received') {
-            return !empty($row['status_id'])
-                && $row['measured_qty'] !== null && $row['measured_qty'] !== '';
+            // Status alone is enough (plant/site qty optional)
+            return !empty($row['status_id']);
         }
         if ($type === 'expected_completion') {
             return !empty($row['status_date']);
@@ -616,6 +643,7 @@ function ensurePendingProductionEntryNotifications(PDO $pdo, int $userId): int {
     if (count($lines) > 10) {
         $msg .= "\n+ " . (count($lines) - 10) . ' more';
     }
+    // Notify only this logged-in user — never broadcast
     $ok = pushNotification(
         $pdo,
         $userId,
@@ -1005,16 +1033,20 @@ function canUpdatePlanningType(PDO $pdo, string $planningType, ?int $userId = nu
     if (array_key_exists($cacheKey, $cache)) {
         return $cache[$cacheKey];
     }
-    $roleSlug = $_SESSION['role_slug'] ?? ($_SESSION['role'] ?? null);
+    // Role always from this user (logged-in person's own stages only)
+    $stRole = $pdo->prepare("
+        SELECT u.role_id, r.role_slug
+        FROM users u
+        LEFT JOIN roles r ON r.id = u.role_id
+        WHERE u.id = ?
+        LIMIT 1
+    ");
+    $stRole->execute([$userId]);
+    $roleRow = $stRole->fetch(PDO::FETCH_ASSOC) ?: [];
+    $roleId = (int) ($roleRow['role_id'] ?? 0);
+    $roleSlug = (string) ($roleRow['role_slug'] ?? '');
     if ($roleSlug === 'super_admin') {
         return $cache[$cacheKey] = true;
-    }
-
-    $roleId = (int) ($_SESSION['role_id'] ?? 0);
-    if ($roleId <= 0) {
-        $stRole = $pdo->prepare("SELECT role_id FROM users WHERE id = ? LIMIT 1");
-        $stRole->execute([$userId]);
-        $roleId = (int) ($stRole->fetchColumn() ?: 0);
     }
     if ($roleId <= 0) {
         return $cache[$cacheKey] = false;
@@ -1334,7 +1366,7 @@ function ensureRawMaterialPlanners(PDO $pdo): void {
         }
         $_SESSION['_marshal_removed_v1'] = 1;
     }
-    if ($ready || !empty($_SESSION['_planning_seeded_v29'])) {
+    if ($ready || !empty($_SESSION['_planning_seeded_v35'])) {
         $ready = true;
         return;
     }
@@ -1344,12 +1376,11 @@ function ensureRawMaterialPlanners(PDO $pdo): void {
         ensureProductionPlanningExtraCols($pdo);
         ensureGlassVendorsSchema($pdo);
 
-        // Installation Status: shared entry — Gautam + Jay + Marshal (admin-side)
+        // Installation Status: shared entry — Gautam + Marshal (admin-side); Jay removed
         $installShareRoles = $pdo->query("
             SELECT id FROM roles
             WHERE role_slug IN (
                 'final_measurement_planning',
-                'production_planning_report_planning',
                 'measurement_inform_planning'
             )
         ")->fetchAll(PDO::FETCH_COLUMN) ?: [];
@@ -1364,12 +1395,111 @@ function ensureRawMaterialPlanners(PDO $pdo): void {
         migrateGlassExpDeliveryIntoGlassType($pdo);
         migrateLiftingIntoInstallation($pdo);
 
-        // Fast path: installation shared across 3 roles + lifting stages removed
+        // Jyoti (rm_hw): view-only glass stages (Jay enters); drop edit mapping + Glass Order Status
+        $jyotiRoleId = (int) ($pdo->query("SELECT id FROM roles WHERE role_slug = 'rm_hw_planning' LIMIT 1")->fetchColumn() ?: 0);
+        $jayRoleIdPatch = (int) ($pdo->query("SELECT id FROM roles WHERE role_slug = 'production_planning_report_planning' LIMIT 1")->fetchColumn() ?: 0);
+        $sagarRoleId = (int) ($pdo->query("SELECT id FROM roles WHERE role_slug = 'hardware_planning' LIMIT 1")->fetchColumn() ?: 0);
+        if ($jyotiRoleId > 0) {
+            $pdo->prepare("
+                DELETE FROM planning_type_roles
+                WHERE role_id = ? AND planning_type IN ('glass_order', 'glass_order_intimation', 'glass_type_plant_site')
+            ")->execute([$jyotiRoleId]);
+        }
+        if ($jayRoleIdPatch > 0) {
+            $mapJayGlass = $pdo->prepare("INSERT IGNORE INTO planning_type_roles (planning_type, role_id) VALUES (?, ?)");
+            $mapJayGlass->execute(['glass_order', $jayRoleIdPatch]);
+            $mapJayGlass->execute(['glass_order_intimation', $jayRoleIdPatch]);
+            $mapJayGlass->execute(['glass_type_plant_site', $jayRoleIdPatch]);
+        }
+        // Sagar: Hardware + Hardware Status + QC; Fabrication = Tejas entry / Sagar view only
+        if ($sagarRoleId > 0) {
+            $pdo->prepare("
+                DELETE FROM planning_type_roles
+                WHERE role_id = ? AND planning_type IN ('production_planning_report', 'material_coating', 'fabrication')
+            ")->execute([$sagarRoleId]);
+        }
+        // Jay: drop installation + hide stages; Glass Order Status = Jyoti entry / Jay view
+        if ($jayRoleIdPatch > 0) {
+            $pdo->prepare("
+                DELETE FROM planning_type_roles
+                WHERE role_id = ? AND planning_type IN (
+                    'installation', 'material_coating', 'hardware_status', 'fabrication', 'quality_check', 'glass_order'
+                )
+            ")->execute([$jayRoleIdPatch]);
+        }
+        if ($jyotiRoleId > 0) {
+            // Jyoti enters Glass Order Status (Jay only views via shared)
+            $pdo->prepare("
+                DELETE FROM planning_type_roles
+                WHERE role_id = ? AND planning_type IN ('glass_order_intimation', 'glass_type_plant_site')
+            ")->execute([$jyotiRoleId]);
+            $pdo->prepare("INSERT IGNORE INTO planning_type_roles (planning_type, role_id) VALUES ('glass_order', ?)")
+                ->execute([$jyotiRoleId]);
+        }
+
+        // Lead Person (sales_executive): Informing to take Measurements edit + production view
+        $salesRoleId = (int) ($pdo->query("SELECT id FROM roles WHERE role_slug = 'sales_executive' LIMIT 1")->fetchColumn() ?: 0);
+        if ($salesRoleId <= 0) {
+            $pdo->prepare("INSERT INTO roles (role_name, role_slug, description, is_active) VALUES (?, ?, ?, 1)")
+                ->execute(['Sales Executive', 'sales_executive', 'Lead person — measurement inform + production view']);
+            $salesRoleId = (int) $pdo->lastInsertId();
+        }
+        if ($salesRoleId > 0) {
+            $linkSales = $pdo->prepare("INSERT IGNORE INTO role_permissions (role_id, permission_id) VALUES (?, ?)");
+            foreach ([
+                ['production', 'view', 'View Production Orders'],
+                ['production', 'update_planning', 'Update Production Planning Status'],
+            ] as [$mod, $key, $label]) {
+                $pdo->prepare("INSERT IGNORE INTO permissions (module, permission_key, label) VALUES (?, ?, ?)")
+                    ->execute([$mod, $key, $label]);
+                $pid = (int) ($pdo->query("SELECT id FROM permissions WHERE module=" . $pdo->quote($mod) . " AND permission_key=" . $pdo->quote($key) . " LIMIT 1")->fetchColumn() ?: 0);
+                if ($pid > 0) {
+                    $linkSales->execute([$salesRoleId, $pid]);
+                }
+            }
+            $pdo->prepare("INSERT IGNORE INTO planning_type_roles (planning_type, role_id) VALUES ('measurement_inform', ?)")
+                ->execute([$salesRoleId]);
+            $assignSales = $pdo->prepare("
+                UPDATE users u
+                SET u.role_id = ?
+                WHERE UPPER(u.username) IN ('IMTIYAZ','KALPESH','HIREN','PRADEEP','PRADIP')
+                  AND u.is_active = 1
+                  AND u.role_id <> ?
+            ");
+            $assignSales->execute([$salesRoleId, $salesRoleId]);
+        }
+
+        // Fast path: installation shared + Sagar fab + Jay glass + Jyoti glass_order + sales measurement_inform
         $hasMatLift = (int) $pdo->query("SELECT COUNT(*) FROM planning_master_types WHERE type_key = 'material_lifting'")->fetchColumn();
         $hasInstallShared = (int) $pdo->query("SELECT COUNT(DISTINCT role_id) FROM planning_type_roles WHERE planning_type = 'installation'")->fetchColumn();
-        if ($hasMatLift === 0 && $hasInstallShared >= 3) {
-            unset($_SESSION['_planning_seeded_v26'], $_SESSION['_planning_seeded_v27'], $_SESSION['_planning_seeded_v28']);
-            $_SESSION['_planning_seeded_v29'] = 1;
+        $sagarFabOk = $sagarRoleId <= 0 || (
+            (int) $pdo->query("SELECT COUNT(*) FROM planning_type_roles WHERE role_id = {$sagarRoleId} AND planning_type = 'fabrication'")->fetchColumn() === 0
+            && (int) $pdo->query("SELECT COUNT(*) FROM planning_type_roles WHERE role_id = {$sagarRoleId} AND planning_type IN ('production_planning_report','material_coating')")->fetchColumn() === 0
+        );
+        $jayGlassOk = $jayRoleIdPatch <= 0 || (
+            (int) $pdo->query("SELECT COUNT(*) FROM planning_type_roles WHERE role_id = {$jayRoleIdPatch} AND planning_type = 'glass_order'")->fetchColumn() === 0
+            && (int) $pdo->query("SELECT COUNT(*) FROM planning_type_roles WHERE role_id = {$jayRoleIdPatch} AND planning_type = 'installation'")->fetchColumn() === 0
+        );
+        $jyotiGlassOrderOk = $jyotiRoleId <= 0 || (
+            (int) $pdo->query("SELECT COUNT(*) FROM planning_type_roles WHERE role_id = {$jyotiRoleId} AND planning_type = 'glass_order'")->fetchColumn() >= 1
+        );
+        $salesOk = $salesRoleId <= 0 || (
+            (int) $pdo->query("SELECT COUNT(*) FROM planning_type_roles WHERE role_id = {$salesRoleId} AND planning_type = 'measurement_inform'")->fetchColumn() >= 1
+        );
+        if ($hasMatLift === 0 && $hasInstallShared >= 2 && $sagarFabOk && $jayGlassOk && $jyotiGlassOrderOk && $salesOk) {
+            unset(
+                $_SESSION['_planning_seeded_v26'],
+                $_SESSION['_planning_seeded_v27'],
+                $_SESSION['_planning_seeded_v28'],
+                $_SESSION['_planning_seeded_v29'],
+                $_SESSION['_planning_seeded_v30'],
+                $_SESSION['_planning_seeded_v31'],
+                $_SESSION['_planning_seeded_v32'],
+                $_SESSION['_planning_seeded_v33'],
+                $_SESSION['_planning_seeded_v34']
+            );
+            unset($_SESSION['_prod_perm_loaded']);
+            $_SESSION['_planning_seeded_v35'] = 1;
             $ready = true;
             return;
         }
@@ -1515,8 +1645,8 @@ function ensureRawMaterialPlanners(PDO $pdo): void {
         $statusIns->execute(['installation', 'Entered', 1]);
 
         $rmRole = ensurePlanningRole($pdo, 'raw_material_planning', 'Raw Material Planning', 'Raw Material + Material Coating + Fabrication + Expected Completion + Quality Check', 'planning_staff');
-        $hwRole = ensurePlanningRole($pdo, 'hardware_planning', 'Hardware Planning', 'Hardware + Hardware Status + Quality Check', 'hardware_staff');
-        $bothRole = ensurePlanningRole($pdo, 'rm_hw_planning', 'RM & Hardware Planning', 'RM + Hardware + Plited + Glass Order', 'rm_hw_staff');
+        $hwRole = ensurePlanningRole($pdo, 'hardware_planning', 'Hardware Planning', 'Hardware + Hardware Status + Quality Check (Fabrication view-only)', 'hardware_staff');
+        $bothRole = ensurePlanningRole($pdo, 'rm_hw_planning', 'RM & Hardware Planning', 'RM + Hardware + Plited + Glass Order Status', 'rm_hw_staff');
         $miRole = ensurePlanningRole($pdo, 'measurement_inform_planning', 'Informing to take Measurements', 'Measurements + FPA + Cross check');
         $fmRole = ensurePlanningRole($pdo, 'final_measurement_planning', 'Final Measurement + Installation', 'Final Measurement, Installation / Frame & Glass Lifting');
         $dollyRole = ensurePlanningRole($pdo, 'final_production_size_planning', 'Final Production Size', 'Final Production Size stage');
@@ -1536,17 +1666,22 @@ function ensureRawMaterialPlanners(PDO $pdo): void {
         $map->execute(['quality_check', $rmRole]); // Tejas
         $map->execute(['hardware', $hwRole]);
         $map->execute(['hardware_status', $hwRole]);
+        // Fabrication: Tejas enters; Sagar views only (planningSharedViewTypes)
         $map->execute(['quality_check', $hwRole]); // Sagar
         $map->execute(['raw_material', $bothRole]);
         $map->execute(['hardware', $bothRole]);
         $map->execute(['plited_integrated_order', $bothRole]);
-        $map->execute(['glass_order', $bothRole]);
+        $map->execute(['glass_order', $bothRole]); // Jyoti enters; Jay views
         $map->execute(['measurement_inform', $miRole]);
         $map->execute(['final_production_approval', $miRole]);
         $map->execute(['production_report_cross_check', $miRole]);
+        // Lead Person (sales_executive) can edit Informing to take Measurements
+        $salesRoleSeed = (int) ($pdo->query("SELECT id FROM roles WHERE role_slug = 'sales_executive' LIMIT 1")->fetchColumn() ?: 0);
+        if ($salesRoleSeed > 0) {
+            $map->execute(['measurement_inform', $salesRoleSeed]);
+        }
         $map->execute(['final_measurement', $fmRole]);
         $map->execute(['installation', $fmRole]); // Gautam
-        $map->execute(['installation', $jayRole]); // Jay
         $map->execute(['installation', $miRole]); // Marshal (admin-side)
         $map->execute(['final_production_size', $dollyRole]);
         $map->execute(['production_report_print', $dishaRole]);
@@ -1618,20 +1753,87 @@ function ensureRawMaterialPlanners(PDO $pdo): void {
             $_SESSION['_planning_seeded_v25'],
             $_SESSION['_planning_seeded_v26'],
             $_SESSION['_planning_seeded_v27'],
-            $_SESSION['_planning_seeded_v28']
+            $_SESSION['_planning_seeded_v28'],
+            $_SESSION['_planning_seeded_v29'],
+            $_SESSION['_planning_seeded_v30'],
+            $_SESSION['_planning_seeded_v31'],
+            $_SESSION['_planning_seeded_v32'],
+            $_SESSION['_planning_seeded_v33'],
+            $_SESSION['_planning_seeded_v34']
         );
-        $_SESSION['_planning_seeded_v29'] = 1;
+        unset($_SESSION['_prod_perm_loaded']);
+        $_SESSION['_planning_seeded_v35'] = 1;
         $ready = true;
     } catch (Throwable $e) {
     }
 }
 
 /** Shared stages every production viewer can see (not edit unless role-mapped). */
-function planningSharedViewTypes(): array {
+function planningSharedViewTypes(?string $roleSlug = null): array {
+    $roleSlug = $roleSlug ?? (string) ($_SESSION['role_slug'] ?? '');
+    // Jyoti: view FPA + Jay's glass stages; Glass Order Status = Jyoti edit (mapped)
+    if ($roleSlug === 'rm_hw_planning') {
+        return [
+            'final_production_approval',
+            'glass_order_intimation',
+            'glass_type_plant_site',
+        ];
+    }
+    // Jay: view FPA + Jyoti's Glass Order Status (date / vendor / estimation)
+    if ($roleSlug === 'production_planning_report_planning') {
+        return [
+            'final_production_approval',
+            'glass_order',
+        ];
+    }
+    // Gautam: view Measurements + FPA + Final Production Size; entry = Final Measurement + Installation
+    if ($roleSlug === 'final_measurement_planning') {
+        return [
+            'measurement_inform',
+            'final_production_approval',
+            'final_production_size',
+        ];
+    }
+    // Dolly: view FPA + Report Print + Cross check; entry = Final Production Size
+    if ($roleSlug === 'final_production_size_planning') {
+        return [
+            'final_production_approval',
+            'production_report_print',
+            'production_report_cross_check',
+        ];
+    }
+    // Disha: view FPA + Final Production Size + Cross check; entry = Production Report Print
+    if ($roleSlug === 'production_report_print_planning') {
+        return [
+            'final_production_approval',
+            'final_production_size',
+            'production_report_cross_check',
+        ];
+    }
+    // Lead Person (sales): view Final Measurement / FPA / Expected / Packing / Dispatch / Installation
+    // Edit = Informing to take Measurements (role-mapped)
+    if ($roleSlug === 'sales_executive') {
+        return [
+            'final_measurement',
+            'final_production_approval',
+            'expected_completion',
+            'packing',
+            'dispatch',
+            'installation',
+        ];
+    }
+    // Sagar: view FPA + Expected + Fabrication (Tejas enters); edit = Hardware / Hardware Status / QC
+    if ($roleSlug === 'hardware_planning') {
+        return [
+            'final_production_approval',
+            'expected_completion',
+            'fabrication',
+        ];
+    }
     return [
-        // Everyone: view only (edit = mapped role)
-        'measurement_inform',           // Marshal
-        'final_production_approval',    // Marshal
+        // Everyone else: view only (edit = mapped role)
+        // measurement_inform: Marshal only (role-mapped) — not shared globally
+        'final_production_approval',    // Marshal (+ Tejas view)
         'expected_completion',          // Jay & Tejas
     ];
 }
@@ -1649,15 +1851,23 @@ function getUserPlanningAccess(PDO $pdo, ?int $userId = null): array {
     if (isset($cache[$userId])) {
         return $cache[$userId];
     }
-    $roleSlug = $_SESSION['role_slug'] ?? ($_SESSION['role'] ?? null);
-    if ($roleSlug === 'super_admin') {
-        return $cache[$userId] = [true, []];
+    // Always resolve role from this userId (not another session user's role)
+    $stRole = $pdo->prepare("
+        SELECT u.role_id, r.role_slug
+        FROM users u
+        LEFT JOIN roles r ON r.id = u.role_id
+        WHERE u.id = ?
+        LIMIT 1
+    ");
+    $stRole->execute([$userId]);
+    $roleRow = $stRole->fetch(PDO::FETCH_ASSOC) ?: [];
+    $roleId = (int) ($roleRow['role_id'] ?? 0);
+    $roleSlug = (string) ($roleRow['role_slug'] ?? '');
+    if ($roleSlug === '' && (int) ($_SESSION['user_id'] ?? 0) === $userId) {
+        $roleSlug = (string) ($_SESSION['role_slug'] ?? ($_SESSION['role'] ?? ''));
     }
-    $roleId = (int) ($_SESSION['role_id'] ?? 0);
-    if ($roleId <= 0) {
-        $stRole = $pdo->prepare("SELECT role_id FROM users WHERE id = ? LIMIT 1");
-        $stRole->execute([$userId]);
-        $roleId = (int) ($stRole->fetchColumn() ?: 0);
+    if ($roleSlug === 'super_admin' || $roleSlug === 'admin') {
+        return $cache[$userId] = [true, []];
     }
     $mapped = [];
     if ($roleId > 0) {
@@ -1672,8 +1882,9 @@ function getUserPlanningAccess(PDO $pdo, ?int $userId = null): array {
     if ($mapped) {
         return $cache[$userId] = [false, array_values(array_unique($mapped))];
     }
-    // No mapping → production admin if they can add/edit
-    $isAdmin = can('production', 'add') || can('production', 'edit');
+    // No mapping → production admin if they can add/edit (session user only)
+    $isAdmin = ((int) ($_SESSION['user_id'] ?? 0) === $userId)
+        && (can('production', 'add') || can('production', 'edit'));
     return $cache[$userId] = [$isAdmin, []];
 }
 

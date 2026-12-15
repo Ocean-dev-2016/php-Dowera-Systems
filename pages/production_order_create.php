@@ -77,7 +77,16 @@ if ($inquiryId > 0) {
         redirect('pages/inquiries.php?status=Won');
     }
     $isWonMode = true;
-    $leadNameAuto = getLeadNameForInquiry($pdo, $inquiryId);
+    // Lead Person / Dealer = inquiry assigned user
+    $stLead = $pdo->prepare("
+        SELECT COALESCE(NULLIF(TRIM(u.name), ''), NULLIF(TRIM(u.username), ''), '')
+        FROM inquiries i
+        LEFT JOIN users u ON u.id = i.assigned_to
+        WHERE i.id = ?
+        LIMIT 1
+    ");
+    $stLead->execute([$inquiryId]);
+    $leadNameAuto = trim((string) ($stLead->fetchColumn() ?: ''));
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -132,7 +141,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         if ($postInquiryId) {
-            $st = $pdo->prepare("SELECT id, status, customer_id FROM inquiries WHERE id = ? AND is_active = 1");
+            $st = $pdo->prepare("SELECT id, status, customer_id, assigned_to FROM inquiries WHERE id = ? AND is_active = 1");
             $st->execute([$postInquiryId]);
             $inq = $st->fetch(PDO::FETCH_ASSOC);
             if (!$inq) {
@@ -141,21 +150,48 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($inq['status'] !== 'Won' && $saveId <= 0) {
                 throw new Exception('Inquiry must be Won.');
             }
-            $leadName = getLeadNameForInquiry($pdo, $postInquiryId);
+            // Lead Person / Dealer = assigned person on inquiry
+            $assignedId = (int) ($inq['assigned_to'] ?? 0);
+            $leadName = '';
+            if ($assignedId > 0) {
+                $stU = $pdo->prepare("SELECT COALESCE(NULLIF(TRIM(name), ''), NULLIF(TRIM(username), ''), '') FROM users WHERE id = ? LIMIT 1");
+                $stU->execute([$assignedId]);
+                $leadName = trim((string) ($stU->fetchColumn() ?: ''));
+            }
             if (!$customerId && !empty($inq['customer_id'])) {
                 $customerId = (int) $inq['customer_id'];
+            }
+            // Project Name = customer name; Project No = customer code
+            if ($customerId) {
+                $cst = $pdo->prepare("SELECT customer_name, customer_code FROM customers WHERE id = ? LIMIT 1");
+                $cst->execute([$customerId]);
+                $custRow = $cst->fetch(PDO::FETCH_ASSOC) ?: [];
+                $custName = trim((string) ($custRow['customer_name'] ?? ''));
+                $custCode = trim((string) ($custRow['customer_code'] ?? ''));
+                if ($custName !== '') {
+                    $projectName = $custName;
+                }
+                if ($custCode !== '') {
+                    $projectNo = $custCode;
+                }
             }
         } else {
             if (!$customerId) {
                 throw new Exception('Please select a customer.');
             }
-            $cst = $pdo->prepare("SELECT customer_name FROM customers WHERE id = ? LIMIT 1");
+            $cst = $pdo->prepare("SELECT customer_name, customer_code FROM customers WHERE id = ? LIMIT 1");
             $cst->execute([$customerId]);
-            $custName = (string) ($cst->fetchColumn() ?: '');
+            $custRow = $cst->fetch(PDO::FETCH_ASSOC) ?: [];
+            $custName = trim((string) ($custRow['customer_name'] ?? ''));
+            $custCode = trim((string) ($custRow['customer_code'] ?? ''));
             if ($custName === '') {
                 throw new Exception('Selected customer not found.');
             }
             $leadName = $custName;
+            $projectName = $custName; // Project Name = customer name
+            if ($custCode !== '') {
+                $projectNo = $custCode; // Project No = customer code
+            }
         }
 
         $canSiteClearance = canManageSiteClearance($pdo);
@@ -296,6 +332,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $pdo->prepare("INSERT INTO production_order_remarks (production_order_id, remark, created_by) VALUES (?, ?, ?)")
                     ->execute([$newOrderId, $orderRemarkDb, $createdBy]);
             }
+            // Notify only the lead person (inquiry assigned_to) — not other sales
+            if ($newOrderId > 0) {
+                $leadUserId = 0;
+                if ($postInquiryId) {
+                    $stLeadN = $pdo->prepare("SELECT assigned_to FROM inquiries WHERE id = ? LIMIT 1");
+                    $stLeadN->execute([(int) $postInquiryId]);
+                    $leadUserId = (int) ($stLeadN->fetchColumn() ?: 0);
+                }
+                if ($leadUserId > 0 && $leadUserId !== (int) $createdBy) {
+                    try {
+                        pushNotification(
+                            $pdo,
+                            $leadUserId,
+                            'Production Order Created',
+                            'Your project ' . $projectNo . ' (' . $projectName . ') is now in production. Please complete Informing to take Measurements when ready.',
+                            'System',
+                            'production',
+                            $newOrderId,
+                            defined('BASE_URL') ? (BASE_URL . 'pages/production.php?q=' . rawurlencode($projectNo)) : '/pages/production.php',
+                            $createdBy
+                        );
+                    } catch (Throwable $eNotif) {
+                    }
+                }
+            }
             setFlash('success', 'Production order created.');
         }
         redirect('pages/production.php');
@@ -310,19 +371,36 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-$customers = $pdo->query("SELECT id, customer_name FROM customers WHERE is_active = 1 ORDER BY customer_name")->fetchAll(PDO::FETCH_ASSOC);
+$customers = $pdo->query("SELECT id, customer_name, customer_code FROM customers WHERE is_active = 1 ORDER BY customer_name")->fetchAll(PDO::FETCH_ASSOC);
 $coatingShades = $pdo->query("SELECT id, shade_name FROM coating_shades WHERE is_active = 1 ORDER BY shade_name")->fetchAll(PDO::FETCH_ASSOC);
 $siteTypes = $pdo->query("SELECT id, site_type_name FROM site_types WHERE is_active = 1 ORDER BY site_type_name")->fetchAll(PDO::FETCH_ASSOC);
 
 $defaultProjectNo = $editRow['project_no'] ?? '';
+$formCustomerId = (int) ($editRow['customer_id'] ?? ($inquiryRow['customer_id'] ?? 0));
+// Prefer assigned person; fall back to saved lead_name on edit
+$formLeadName = $leadNameAuto !== '' ? $leadNameAuto : (string) ($editRow['lead_name'] ?? '');
+// Project Name = customer name; Project No = customer code
+$customerNameForProject = '';
+$customerCodeForProject = '';
+if ($formCustomerId > 0) {
+    $cstPn = $pdo->prepare("SELECT customer_name, customer_code FROM customers WHERE id = ? LIMIT 1");
+    $cstPn->execute([$formCustomerId]);
+    $custPnRow = $cstPn->fetch(PDO::FETCH_ASSOC) ?: [];
+    $customerNameForProject = trim((string) ($custPnRow['customer_name'] ?? ''));
+    $customerCodeForProject = trim((string) ($custPnRow['customer_code'] ?? ''));
+}
 $formProjectName = $editRow['project_name'] ?? '';
+if ($formProjectName === '' && $customerNameForProject !== '') {
+    $formProjectName = $customerNameForProject;
+}
+if ($defaultProjectNo === '' && $customerCodeForProject !== '') {
+    $defaultProjectNo = $customerCodeForProject;
+}
 $formQty = (int) ($editRow['total_window_qty'] ?? 0);
 $formStatus = $editRow['status'] ?? 'Pending';
 if ($formStatus === 'In Production') {
     $formStatus = 'Pending';
 }
-$formCustomerId = (int) ($editRow['customer_id'] ?? ($inquiryRow['customer_id'] ?? 0));
-$formLeadName = $editRow['lead_name'] ?? $leadNameAuto;
 $formInquiryId = (int) ($editRow['inquiry_id'] ?? $inquiryId);
 $formShadeId = (int) ($editRow['coating_shade_id'] ?? 0);
 $formStartDate = $editRow['start_date'] ?? '';
@@ -374,16 +452,16 @@ include dirname(__DIR__) . '/includes/header.php';
 
                     <div class="col-12">
                         <label class="form-label text-muted small fw-bold">Project Name <span class="text-danger">*</span></label>
-                        <input type="text" name="project_name" class="form-control" required
+                        <input type="text" name="project_name" id="project_name" class="form-control" required
                                value="<?= htmlspecialchars($formProjectName) ?>"
-                               placeholder="Enter project name">
+                               placeholder="Customer name (as project name)">
                     </div>
 
                     <div class="col-md-6">
                         <label class="form-label text-muted small fw-bold">Project No. <span class="text-danger">*</span></label>
-                        <input type="text" name="project_no" class="form-control" required
+                        <input type="text" name="project_no" id="project_no" class="form-control" required
                                value="<?= htmlspecialchars($defaultProjectNo) ?>"
-                               placeholder="Enter project number">
+                               placeholder="Customer code (as project no)">
                     </div>
                     <div class="col-md-6">
                         <label class="form-label text-muted small fw-bold">Total Window Qty <span class="text-danger">*</span></label>
@@ -397,15 +475,16 @@ include dirname(__DIR__) . '/includes/header.php';
                             <label class="form-label text-muted small fw-bold">Lead Person / Dealer</label>
                             <input type="text" class="form-control bg-light" readonly
                                    value="<?= htmlspecialchars($formLeadName !== '' ? $formLeadName : $leadNameAuto) ?>">
-                            <div class="form-text">Auto-filled from Won inquiry.</div>
                         </div>
                     <?php else: ?>
                         <div class="col-md-6">
                             <label class="form-label text-muted small fw-bold">Customer <span class="text-danger">*</span></label>
-                            <select name="customer_id" class="form-select js-select2" data-placeholder="Select Customer" required>
+                            <select name="customer_id" id="customer_id" class="form-select js-select2" data-placeholder="Select Customer" required>
                                 <option value="">Select Customer</option>
                                 <?php foreach ($customers as $c): ?>
-                                    <option value="<?= (int) $c['id'] ?>" <?= $formCustomerId === (int) $c['id'] ? 'selected' : '' ?>>
+                                    <option value="<?= (int) $c['id'] ?>"
+                                            data-code="<?= htmlspecialchars((string) ($c['customer_code'] ?? ''), ENT_QUOTES) ?>"
+                                            <?= $formCustomerId === (int) $c['id'] ? 'selected' : '' ?>>
                                         <?= htmlspecialchars($c['customer_name']) ?>
                                     </option>
                                 <?php endforeach; ?>
@@ -480,4 +559,29 @@ include dirname(__DIR__) . '/includes/header.php';
     </div>
 </div>
 
+<script>
+(function () {
+    function syncProjectFieldsFromCustomer() {
+        const cust = document.getElementById('customer_id');
+        const projName = document.getElementById('project_name');
+        const projNo = document.getElementById('project_no');
+        if (!cust) return;
+        const opt = cust.options[cust.selectedIndex];
+        if (!opt || !opt.value) return;
+        const name = String(opt.textContent || '').trim();
+        const code = String(opt.getAttribute('data-code') || '').trim();
+        if (projName && name) projName.value = name;
+        if (projNo && code) projNo.value = code;
+    }
+    document.addEventListener('DOMContentLoaded', function () {
+        const cust = document.getElementById('customer_id');
+        if (!cust) return;
+        if (window.jQuery && jQuery.fn.select2) {
+            jQuery(cust).on('change select2:select', syncProjectFieldsFromCustomer);
+        } else {
+            cust.addEventListener('change', syncProjectFieldsFromCustomer);
+        }
+    });
+})();
+</script>
 <?php include dirname(__DIR__) . '/includes/footer.php'; ?>

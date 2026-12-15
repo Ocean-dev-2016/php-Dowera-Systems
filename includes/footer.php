@@ -306,17 +306,23 @@ if (sidebar && sidebarToggle) {
             const markBtn = toast.querySelector('[data-role="prod-mark-read"]');
             if (markBtn) {
                 markBtn.addEventListener('click', function () {
-                    markBtn.disabled = true;
-                    markBtn.textContent = 'Marking...';
+                    // Optimistic: remove toast immediately, no waiting on "Marking..."
+                    toast.remove();
+                    const cur = Number(badgeEl.textContent || 0);
+                    if (Number.isFinite(cur) && cur > 0) setUnreadBadge(cur - 1);
                     callApi('mark_read', { id: id }, 'POST')
-                        .then(() => {
-                            toast.remove();
-                            refresh(false, true);
+                        .then((data) => {
+                            if (data && typeof data.unread !== 'undefined') {
+                                setUnreadBadge(data.unread);
+                            }
+                            // Soft refresh dropdown list only if open (no toast rebuild delay)
+                            if (dd.classList.contains('open')) {
+                                refresh(false, true);
+                            }
                         })
                         .catch(() => {
-                            markBtn.disabled = false;
-                            markBtn.textContent = 'Mark as read';
                             showToast('Failed to mark notification as read', 'error', 2500);
+                            refresh(false, true);
                         });
                 });
             }
@@ -444,13 +450,17 @@ if (sidebar && sidebarToggle) {
     markAllBtn.addEventListener('click', function (e) {
         e.preventDefault();
         e.stopPropagation();
+        clearAllProdToasts();
+        setUnreadBadge(0);
         callApi('mark_all_read', {}, 'POST')
             .then(() => {
-                clearAllProdToasts();
-                showToast('All notifications marked as read', 'success', 2200);
-                refresh(false, true);
+                showToast('All notifications marked as read', 'success', 1800);
+                if (dd.classList.contains('open')) refresh(false, true);
             })
-            .catch(() => showToast('Failed to mark notifications', 'error', 2500));
+            .catch(() => {
+                showToast('Failed to mark notifications', 'error', 2500);
+                refresh(false, true);
+            });
     });
 
     listEl.addEventListener('click', function (e) {
