@@ -658,6 +658,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             // Size / Print stages unlock only after Final Production Approval entry
             // Super admin may bypass stage gates (UI already unlocks for them)
             $bypassGates = (($_SESSION['role_slug'] ?? '') === 'super_admin');
+            // Gautam Final Measurement unlocks only after Marshal/Lead Informing to take Measurements
+            if (!$bypassGates && $type === 'final_measurement') {
+                $miChk = $pdo->prepare("SELECT status_id FROM production_order_planning WHERE production_order_id = ? AND planning_type = 'measurement_inform' AND status_id IS NOT NULL LIMIT 1");
+                $miChk->execute([$orderId]);
+                if (!(int) $miChk->fetchColumn()) {
+                    throw new Exception('Informing to take Measurements must be set before Final Measurement entry.');
+                }
+            }
             if (!$bypassGates && in_array($type, ['final_production_size', 'production_report_print'], true)) {
                 $fpaChk = $pdo->prepare("SELECT status_id FROM production_order_planning WHERE production_order_id = ? AND planning_type = 'final_production_approval' AND status_id IS NOT NULL LIMIT 1");
                 $fpaChk->execute([$orderId]);
@@ -2412,6 +2420,7 @@ $planOwners = [
                 $planCells[$ptype] = $pc;
             }
         }
+        $measurementInformUnlocked = !empty($planCellsAll['measurement_inform']['set']) || $isSuperAdmin;
         $fpaUnlocked = !empty($planCellsAll['final_production_approval']['set']) || $isSuperAdmin;
         $dollyDishaDone = (!empty($planCellsAll['final_production_size']['set']) && !empty($planCellsAll['production_report_print']['set'])) || $isSuperAdmin;
         $crossCheckDone = !empty($planCellsAll['production_report_cross_check']['set']) || $isSuperAdmin;
@@ -2446,12 +2455,11 @@ $planOwners = [
         // Admin: all collapsed. Staff/user: all expanded.
         $cardExpanded = !$isAdminView;
     ?>
-    <article class="prod-order-card<?= $isPriorityProject ? ' is-priority' : '' ?><?= $dispatchProjectClass ?><?= $cardExpanded ? ' is-expanded' : ' is-collapsed' ?>" data-order-id="<?= (int) $o['id'] ?>" data-window-qty="<?= (int) $o['total_window_qty'] ?>" data-fpa-set="<?= $fpaUnlocked ? '1' : '0' ?>" data-dolly-disha-set="<?= $dollyDishaDone ? '1' : '0' ?>" data-cross-check-set="<?= $crossCheckDone ? '1' : '0' ?>" data-dispatch-set="<?= $dispatchUnlocked ? '1' : '0' ?>" data-planned-dispatch="<?= htmlspecialchars($plannedDispatchYmd) ?>" data-actual-dispatch="<?= htmlspecialchars($actualDispatchYmd) ?>">
+    <article class="prod-order-card<?= $isPriorityProject ? ' is-priority' : '' ?><?= $dispatchProjectClass ?><?= $cardExpanded ? ' is-expanded' : ' is-collapsed' ?>" data-order-id="<?= (int) $o['id'] ?>" data-window-qty="<?= (int) $o['total_window_qty'] ?>" data-measurement-inform-set="<?= $measurementInformUnlocked ? '1' : '0' ?>" data-fpa-set="<?= $fpaUnlocked ? '1' : '0' ?>" data-dolly-disha-set="<?= $dollyDishaDone ? '1' : '0' ?>" data-cross-check-set="<?= $crossCheckDone ? '1' : '0' ?>" data-dispatch-set="<?= $dispatchUnlocked ? '1' : '0' ?>" data-planned-dispatch="<?= htmlspecialchars($plannedDispatchYmd) ?>" data-actual-dispatch="<?= htmlspecialchars($actualDispatchYmd) ?>">
         <div class="prod-order-head" role="button" tabindex="0" data-role="order-toggle" aria-expanded="<?= $cardExpanded ? 'true' : 'false' ?>" title="Expand / collapse project">
             <div class="prod-order-head-main">
                 <div class="prod-order-no"><?= htmlspecialchars($o['project_no']) ?><?php if ($isPriorityProject): ?> <span class="prod-priority-badge" data-role="priority-badge">Priority</span><?php endif; ?></div>
                 <h5 class="prod-order-title<?= $titleDispatchClass ?>" data-role="order-title"><?= htmlspecialchars($o['project_name']) ?></h5>
-                <div class="prod-order-lead"><?= htmlspecialchars($leadDisplay) ?></div>
                         </div>
             <?php
             $headChecklist = [
@@ -2574,18 +2582,25 @@ $planOwners = [
                 $showMeta = $isAdminView
                     || (is_array($visiblePlanningTypes) && in_array($ptype, $visiblePlanningTypes, true));
                 $histRows = $showMeta ? ($planningHistoryMap[(int) $o['id']][$ptype] ?? []) : [];
+                $needsMeasurementInform = ($ptype === 'final_measurement');
                 $needsFpa = in_array($ptype, ['final_production_size', 'production_report_print'], true);
                 $needsDollyDisha = ($ptype === 'production_report_cross_check');
                 $needsCrossCheck = ($ptype === 'production_planning_report');
                 $needsDispatch = in_array($ptype, $dispatchGateStages, true);
-                $stageLocked = ($needsFpa && !$fpaUnlocked) || ($needsDollyDisha && !$dollyDishaDone) || ($needsCrossCheck && !$crossCheckDone) || ($needsDispatch && !$dispatchUnlocked);
+                $stageLocked = ($needsMeasurementInform && !$measurementInformUnlocked)
+                    || ($needsFpa && !$fpaUnlocked)
+                    || ($needsDollyDisha && !$dollyDishaDone)
+                    || ($needsCrossCheck && !$crossCheckDone)
+                    || ($needsDispatch && !$dispatchUnlocked);
                 $lockMsg = $needsDispatch
                     ? 'Unlocks after Dispatch is set'
                     : ($needsCrossCheck
                         ? 'Unlocks after Production Report Cross check'
                         : ($needsDollyDisha
                             ? 'Unlocks after Final Production Size and Production Report Print'
-                            : 'Unlocks after Final Production Approval'));
+                            : ($needsFpa
+                                ? 'Unlocks after Final Production Approval'
+                                : 'Unlocks after Informing to take Measurements')));
                 $isMyStage = !empty($canUpdatePlanning[$ptype]);
                 $dispatchTone = '';
                 if ($ptype === 'dispatch') {
@@ -2599,7 +2614,7 @@ $planOwners = [
                     }
                 }
             ?>
-            <div class="prod-stage-card<?= !empty($pc['set']) ? ' is-entered' : ' is-pending' ?><?= $isAdminView ? ' is-admin-view' : '' ?><?= $isMyStage ? ' is-my-stage' : '' ?><?= $dispatchTone ?>" data-order-id="<?= (int) $o['id'] ?>" data-planning-type="<?= htmlspecialchars($ptype) ?>" data-show-meta="<?= $showMeta ? '1' : '0' ?>" data-my-stage="<?= $isMyStage ? '1' : '0' ?>" data-needs-fpa="<?= $needsFpa ? '1' : '0' ?>" data-needs-dolly-disha="<?= $needsDollyDisha ? '1' : '0' ?>" data-needs-cross-check="<?= $needsCrossCheck ? '1' : '0' ?>" data-needs-dispatch="<?= $needsDispatch ? '1' : '0' ?>"<?php if ($ptype === 'installation'): ?> data-frame-lifting="<?= htmlspecialchars((string) ($pc['frame_lifting'] ?? ''), ENT_QUOTES) ?>" data-glass-lifting="<?= htmlspecialchars((string) ($pc['glass_lifting'] ?? ''), ENT_QUOTES) ?>"<?php endif; ?> style="--stage-top:<?= htmlspecialchars($acc['top']) ?>;--stage-bottom:<?= htmlspecialchars($acc['bottom']) ?>;--stage-accent:<?= htmlspecialchars($acc['accent']) ?>;">
+            <div class="prod-stage-card<?= !empty($pc['set']) ? ' is-entered' : ' is-pending' ?><?= $isAdminView ? ' is-admin-view' : '' ?><?= $isMyStage ? ' is-my-stage' : '' ?><?= $dispatchTone ?>" data-order-id="<?= (int) $o['id'] ?>" data-planning-type="<?= htmlspecialchars($ptype) ?>" data-show-meta="<?= $showMeta ? '1' : '0' ?>" data-my-stage="<?= $isMyStage ? '1' : '0' ?>" data-needs-measurement-inform="<?= $needsMeasurementInform ? '1' : '0' ?>" data-needs-fpa="<?= $needsFpa ? '1' : '0' ?>" data-needs-dolly-disha="<?= $needsDollyDisha ? '1' : '0' ?>" data-needs-cross-check="<?= $needsCrossCheck ? '1' : '0' ?>" data-needs-dispatch="<?= $needsDispatch ? '1' : '0' ?>"<?php if ($ptype === 'installation'): ?> data-frame-lifting="<?= htmlspecialchars((string) ($pc['frame_lifting'] ?? ''), ENT_QUOTES) ?>" data-glass-lifting="<?= htmlspecialchars((string) ($pc['glass_lifting'] ?? ''), ENT_QUOTES) ?>"<?php endif; ?> style="--stage-top:<?= htmlspecialchars($acc['top']) ?>;--stage-bottom:<?= htmlspecialchars($acc['bottom']) ?>;--stage-accent:<?= htmlspecialchars($acc['accent']) ?>;">
                 <div class="prod-stage-top">
                     <div class="prod-stage-owners">
                         <?= htmlspecialchars($owners !== '' ? $owners : $short) ?>
@@ -2962,22 +2977,72 @@ $planOwners = [
     width: 14px;
     height: 14px;
     margin: 0;
-    accent-color: #16a34a;
     pointer-events: none;
     flex-shrink: 0;
+    appearance: none;
+    -webkit-appearance: none;
+    border: 1.5px solid #94a3b8;
+    border-radius: 3px;
+    background: #fff;
+    position: relative;
 }
 .prod-head-check.is-on {
-    background: #ecfdf5;
-    border-color: #86efac;
-    color: #166534;
+    background: #16a34a;
+    border-color: #15803d;
+    color: #ffffff;
+    box-shadow: 0 1px 4px rgba(22, 163, 74, .35);
+    font-weight: 700;
+}
+.prod-head-check.is-on input {
+    border-color: #000000;
+    background: #000000;
+    opacity: 1;
+}
+.prod-head-check.is-on input:checked::after {
+    content: '';
+    position: absolute;
+    left: 3px;
+    top: 0px;
+    width: 4px;
+    height: 8px;
+    border: solid #ffffff;
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
 }
 .prod-head-check.is-off {
-    background: #fff;
-    border-color: #e2e8f0;
+    background: #f1f5f9;
+    border-color: #cbd5e1;
     color: #94a3b8;
+    box-shadow: none;
+    font-weight: 600;
 }
 .prod-head-check.is-off input {
-    opacity: .55;
+    opacity: .45;
+}
+html:not([data-theme="light"]) .prod-head-check {
+    background: rgba(255, 255, 255, .05);
+    border-color: rgba(255, 255, 255, .14);
+    color: rgba(255, 255, 255, .42);
+}
+html:not([data-theme="light"]) .prod-head-check.is-on {
+    background: #16a34a;
+    border-color: #4ade80;
+    color: #ffffff;
+    box-shadow: 0 0 0 1px rgba(74, 222, 128, .35), 0 2px 10px rgba(22, 163, 74, .45);
+}
+html:not([data-theme="light"]) .prod-head-check.is-on input {
+    border-color: #000000;
+    background: #000000;
+}
+html:not([data-theme="light"]) .prod-head-check.is-off input {
+    background: rgba(255, 255, 255, .08);
+    border-color: rgba(255, 255, 255, .35);
+}
+html:not([data-theme="light"]) .prod-head-check.is-off {
+    background: rgba(255, 255, 255, .04);
+    border-color: rgba(255, 255, 255, .12);
+    color: rgba(255, 255, 255, .38);
+    box-shadow: none;
 }
 @media (max-width: 991px) {
     .prod-order-head {
@@ -4436,6 +4501,13 @@ function syncStatusWiseDateFields() {
 function openPlanningUpdate(orderId, projectNo, planningType, currentStatusId, measuredQty, statusDate, windowQty, completeDate, plantQty, siteQty, vendorId, estimationNo) {
     const type = planningType || 'raw_material';
     const label = PLANNING_LABELS[type] || 'Planning';
+    if (type === 'final_measurement') {
+        const orderCard = document.querySelector('.prod-order-card[data-order-id="' + orderId + '"]');
+        if (orderCard && orderCard.getAttribute('data-measurement-inform-set') !== '1') {
+            alert('Informing to take Measurements must be set before Final Measurement entry.');
+            return;
+        }
+    }
     if (type === 'final_production_size' || type === 'production_report_print') {
         const orderCard = document.querySelector('.prod-order-card[data-order-id="' + orderId + '"]');
         if (orderCard && orderCard.getAttribute('data-fpa-set') !== '1') {
@@ -4801,6 +4873,29 @@ function applyPlanningLiveRow(row) {
             }
         }
     }
+    if (row.planning_type === 'measurement_inform') {
+        const orderCard = document.querySelector('.prod-order-card[data-order-id="' + row.order_id + '"]');
+        if (orderCard) {
+            const miSet = String(row.status || '').trim() !== '' && String(row.status || '').trim().toLowerCase() !== 'not set';
+            orderCard.setAttribute('data-measurement-inform-set', miSet ? '1' : '0');
+            orderCard.querySelectorAll('.prod-stage-card[data-needs-measurement-inform="1"]').forEach(stageCard => {
+                const btn = stageCard.querySelector('.prod-stage-icon');
+                const lockEl = stageCard.querySelector('[data-role="stage-lock"]');
+                if (miSet) {
+                    if (btn) {
+                        btn.disabled = false;
+                        btn.title = 'Update';
+                        const oc = btn.getAttribute('onclick') || '';
+                        btn.setAttribute('onclick', oc.replace(/^return false;/, ''));
+                    }
+                    if (lockEl) lockEl.remove();
+                } else if (btn) {
+                    btn.disabled = true;
+                    btn.title = 'Unlocks after Informing to take Measurements';
+                }
+            });
+        }
+    }
     if (row.planning_type === 'final_production_approval') {
         const orderCard = document.querySelector('.prod-order-card[data-order-id="' + row.order_id + '"]');
         if (orderCard) {
@@ -5137,15 +5232,17 @@ function applyPlanningLiveRow(row) {
         const vid = Number(row.vendor_id || 0);
         const est = String(row.estimation_no || '').replace(/'/g, "\\'");
         const wq = orderCard ? Number(orderCard.getAttribute('data-window-qty') || 0) : 0;
+        const needsMi = card.getAttribute('data-needs-measurement-inform') === '1';
         const needsFpa = card.getAttribute('data-needs-fpa') === '1';
         const needsDd = card.getAttribute('data-needs-dolly-disha') === '1';
         const needsCc = card.getAttribute('data-needs-cross-check') === '1';
         const needsDisp = card.getAttribute('data-needs-dispatch') === '1';
+        const miOk = !needsMi || (orderCard && orderCard.getAttribute('data-measurement-inform-set') === '1');
         const fpaOk = !needsFpa || (orderCard && orderCard.getAttribute('data-fpa-set') === '1');
         const ddOk = !needsDd || (orderCard && orderCard.getAttribute('data-dolly-disha-set') === '1');
         const ccOk = !needsCc || (orderCard && orderCard.getAttribute('data-cross-check-set') === '1');
         const dispOk = !needsDisp || (orderCard && orderCard.getAttribute('data-dispatch-set') === '1');
-        const unlocked = fpaOk && ddOk && ccOk && dispOk;
+        const unlocked = miOk && fpaOk && ddOk && ccOk && dispOk;
         editBtn.disabled = !unlocked;
         editBtn.title = unlocked
             ? 'Update'
@@ -5153,7 +5250,11 @@ function applyPlanningLiveRow(row) {
                 ? 'Unlocks after Dispatch is set'
                 : (needsCc
                     ? 'Unlocks after Production Report Cross check'
-                    : (needsDd ? 'Unlocks after Final Production Size and Production Report Print' : 'Unlocks after Final Production Approval')));
+                    : (needsDd
+                        ? 'Unlocks after Final Production Size and Production Report Print'
+                        : (needsFpa
+                            ? 'Unlocks after Final Production Approval'
+                            : 'Unlocks after Informing to take Measurements'))));
         editBtn.setAttribute('onclick',
             (unlocked ? '' : 'return false;') + "openPlanningUpdate(" + Number(row.order_id) + ", '" + String(projectNo).replace(/'/g, "\\'") + "', '" + String(row.planning_type).replace(/'/g, "\\'") + "', " + Number(row.status_id || 0) + ", " + mq + ", '" + sd.replace(/'/g, "\\'") + "', " + wq + ", '" + cd.replace(/'/g, "\\'") + "', " + pq + ", " + sq + ", " + vid + ", '" + est + "')"
         );

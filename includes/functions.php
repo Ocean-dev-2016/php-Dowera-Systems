@@ -521,6 +521,7 @@ function ensurePendingProductionEntryNotifications(PDO $pdo, int $userId, bool $
     $oidList = array_map(static fn($o) => (int) $o['id'], $orders);
     $ph = implode(',', array_fill(0, count($oidList), '?'));
     $needTypes = array_values(array_unique(array_merge($myTypes, [
+        'measurement_inform',
         'final_production_approval',
         'final_production_size',
         'production_report_print',
@@ -582,6 +583,7 @@ function ensurePendingProductionEntryNotifications(PDO $pdo, int $userId, bool $
         $oid = (int) $o['id'];
         $projectNo = (string) ($o['project_no'] ?? ('#' . $oid));
         $plans = $planBy[$oid] ?? [];
+        $miOk = $isStageSet('measurement_inform', $plans['measurement_inform'] ?? null);
         $fpaOk = $isStageSet('final_production_approval', $plans['final_production_approval'] ?? null);
         $dollyOk = $isStageSet('final_production_size', $plans['final_production_size'] ?? null);
         $dishaOk = $isStageSet('production_report_print', $plans['production_report_print'] ?? null);
@@ -593,7 +595,9 @@ function ensurePendingProductionEntryNotifications(PDO $pdo, int $userId, bool $
                 continue; // removed — merged into other stages
             }
             $locked = false;
-            if (in_array($type, ['final_production_size', 'production_report_print'], true)) {
+            if ($type === 'final_measurement') {
+                $locked = !$miOk;
+            } elseif (in_array($type, ['final_production_size', 'production_report_print'], true)) {
                 $locked = !$fpaOk;
             } elseif ($type === 'production_report_cross_check') {
                 $locked = !($dollyOk && $dishaOk);
