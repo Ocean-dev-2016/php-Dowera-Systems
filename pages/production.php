@@ -2457,9 +2457,13 @@ $planOwners = [
     ?>
     <article class="prod-order-card<?= $isPriorityProject ? ' is-priority' : '' ?><?= $dispatchProjectClass ?><?= $cardExpanded ? ' is-expanded' : ' is-collapsed' ?>" data-order-id="<?= (int) $o['id'] ?>" data-window-qty="<?= (int) $o['total_window_qty'] ?>" data-measurement-inform-set="<?= $measurementInformUnlocked ? '1' : '0' ?>" data-fpa-set="<?= $fpaUnlocked ? '1' : '0' ?>" data-dolly-disha-set="<?= $dollyDishaDone ? '1' : '0' ?>" data-cross-check-set="<?= $crossCheckDone ? '1' : '0' ?>" data-dispatch-set="<?= $dispatchUnlocked ? '1' : '0' ?>" data-planned-dispatch="<?= htmlspecialchars($plannedDispatchYmd) ?>" data-actual-dispatch="<?= htmlspecialchars($actualDispatchYmd) ?>">
         <div class="prod-order-head" role="button" tabindex="0" data-role="order-toggle" aria-expanded="<?= $cardExpanded ? 'true' : 'false' ?>" title="Expand / collapse project">
+            <div class="prod-order-sr" title="Order No."><?= htmlspecialchars(trim((string) ($o['order_no'] ?? '')) ?: '—') ?></div>
             <div class="prod-order-head-main">
                 <div class="prod-order-no"><?= htmlspecialchars($o['project_no']) ?><?php if ($isPriorityProject): ?> <span class="prod-priority-badge" data-role="priority-badge">Priority</span><?php endif; ?></div>
                 <h5 class="prod-order-title<?= $titleDispatchClass ?>" data-role="order-title"><?= htmlspecialchars($o['project_name']) ?></h5>
+                <div class="prod-order-head-meta">
+                    <span>Order Type <strong><?= htmlspecialchars(trim((string) ($o['order_type'] ?? '')) ?: '—') ?></strong></span>
+                </div>
                         </div>
             <?php
             $headChecklist = [
@@ -2932,6 +2936,7 @@ $planOwners = [
     flex: 0 0 auto;
     min-width: 34px;
     height: 34px;
+    padding: 0 8px;
     border-radius: 10px;
     background: #0f172a;
     color: #fff;
@@ -2941,11 +2946,44 @@ $planOwners = [
     align-items: center;
     justify-content: center;
     line-height: 1;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, .25);
 }
 .prod-order-card.is-priority .prod-order-sr {
     background: #dc2626;
+    box-shadow: 0 2px 8px rgba(220, 38, 38, .3);
 }
-.prod-order-head-main { flex: 1 1 auto; min-width: 0; max-width: 220px; }
+html:not([data-theme="light"]) .prod-order-sr {
+    background: #1e293b;
+    color: #fff;
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, .12), 0 2px 10px rgba(0, 0, 0, .35);
+}
+html:not([data-theme="light"]) .prod-order-card.is-priority .prod-order-sr {
+    background: #dc2626;
+}
+.prod-order-head-main { flex: 1 1 auto; min-width: 0; max-width: 260px; }
+.prod-order-head-meta {
+    margin-top: 4px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 6px;
+    font-size: 11px;
+    color: #64748b;
+    line-height: 1.3;
+}
+.prod-order-head-meta strong {
+    color: #0f172a;
+    font-weight: 700;
+}
+.prod-head-meta-sep {
+    opacity: .45;
+}
+html:not([data-theme="light"]) .prod-order-head-meta {
+    color: rgba(255, 255, 255, .5);
+}
+html:not([data-theme="light"]) .prod-order-head-meta strong {
+    color: #f8fafc;
+}
 .prod-head-checklist {
     flex: 1 1 280px;
     display: flex;
