@@ -1585,11 +1585,12 @@ if ($isSalesLead) {
 }
 
 // No JOIN list query — related names + planning hydrated via lookup maps
+// Latest Order No. first (then newest id)
 $sql = "
     SELECT *
     FROM production_orders
     WHERE " . implode(' AND ', $where) . "
-    ORDER BY id DESC
+    ORDER BY CAST(NULLIF(TRIM(order_no), '') AS UNSIGNED) DESC, id DESC
 ";
 $stmt = $pdo->prepare($sql);
 $stmt->execute($params);
