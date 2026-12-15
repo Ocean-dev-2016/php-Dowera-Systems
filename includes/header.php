@@ -170,6 +170,23 @@ $activeNav = $activeNav ?? '';
         </a>
         <?php endif; ?>
 
+        <?php if (can('production','view')): ?>
+        <div class="nav-section-label mt-3">Production</div>
+        <?php
+        $isProdAdminNav = in_array((string) ($_SESSION['role_slug'] ?? ''), ['super_admin', 'admin'], true);
+        if ($isProdAdminNav):
+        ?>
+        <a href="<?= BASE_URL ?>pages/production_dashboard.php" class="nav-item <?= ($activeNav==='production_dashboard') ? 'active' : '' ?>">
+            <div class="nav-icon"><i class="bi bi-speedometer2"></i></div>
+            Production Dashboard
+        </a>
+        <?php endif; ?>
+        <a href="<?= BASE_URL ?>pages/production.php" class="nav-item <?= ($activeNav==='production') ? 'active' : '' ?>">
+            <div class="nav-icon"><i class="bi bi-hammer"></i></div>
+            Production Orders
+        </a>
+        <?php endif; ?>
+
         <?php if (can('inquiries','view') || can('followups','view') || can('visits','view')): ?>
         <div class="nav-section-label mt-3">Lead Management</div>
             <?php if (can('inquiries','view')): ?>
@@ -278,23 +295,6 @@ $activeNav = $activeNav ?? '';
                 Follow-up Master
             </a>
             <?php endif; ?>
-        <?php endif; ?>
-
-        <?php if (can('production','view')): ?>
-        <div class="nav-section-label mt-3">Production</div>
-        <?php
-        $isProdAdminNav = in_array((string) ($_SESSION['role_slug'] ?? ''), ['super_admin', 'admin'], true);
-        if ($isProdAdminNav):
-        ?>
-        <a href="<?= BASE_URL ?>pages/production_dashboard.php" class="nav-item <?= ($activeNav==='production_dashboard') ? 'active' : '' ?>">
-            <div class="nav-icon"><i class="bi bi-speedometer2"></i></div>
-            Production Dashboard
-        </a>
-        <?php endif; ?>
-        <a href="<?= BASE_URL ?>pages/production.php" class="nav-item <?= ($activeNav==='production') ? 'active' : '' ?>">
-            <div class="nav-icon"><i class="bi bi-hammer"></i></div>
-            Production Orders
-        </a>
         <?php endif; ?>
 
         <?php if (can('attendance','view')): ?>

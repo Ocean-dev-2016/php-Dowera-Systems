@@ -623,8 +623,130 @@ img {
 }
 
 .table thead th {
-    color: var(--text-primary);
+    color: var(--text-muted);
     border-bottom-color: var(--border);
+    background-color: var(--bg-card-alt) !important;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.table tbody td,
+.table tbody th {
+    color: var(--text-primary);
+    border-color: var(--border);
+}
+
+.table-hover>tbody>tr:hover>*,
+.table-hover>tbody>tr:hover {
+    --bs-table-bg-state: var(--bg-hover);
+    background-color: var(--bg-hover) !important;
+    color: var(--text-primary);
+}
+
+/* ---------------------------------------------------------------
+   Theme-aware Bootstrap utilities (dark + light)
+   Fixes white headers / dark text on dark pages project-wide.
+   --------------------------------------------------------------- */
+.bg-light,
+.table-light,
+.table .table-light,
+thead.bg-light,
+tr.bg-light,
+tfoot.bg-light {
+    background-color: var(--bg-card-alt) !important;
+    color: var(--text-primary) !important;
+}
+
+.bg-light th,
+.bg-light td,
+.table-light th,
+.table-light td,
+thead.bg-light th,
+thead.bg-light td,
+tr.bg-light th,
+tr.bg-light td {
+    background-color: var(--bg-card-alt) !important;
+    color: var(--text-muted) !important;
+    border-color: var(--border) !important;
+}
+
+.text-dark,
+.fw-medium.text-dark,
+.fw-bold.text-dark,
+.fw-600.text-dark,
+.fw-700.text-dark {
+    color: var(--text-primary) !important;
+}
+
+.text-secondary {
+    color: var(--text-muted) !important;
+}
+
+.badge.bg-light,
+.badge.bg-light.text-dark,
+.badge.text-bg-light {
+    background-color: var(--bg-card-alt) !important;
+    color: var(--text-primary) !important;
+    border-color: var(--border) !important;
+}
+
+.btn-outline-light.text-dark,
+.btn-outline-light {
+    color: var(--text-primary) !important;
+    border-color: var(--border) !important;
+    background: transparent !important;
+}
+
+.btn-outline-light:hover,
+.btn-outline-light.text-dark:hover {
+    background: var(--bg-hover) !important;
+    color: var(--text-primary) !important;
+    border-color: var(--border-hover) !important;
+}
+
+/* DataTables (Bootstrap 5) — force readable dark/light surfaces */
+table.dataTable thead th,
+table.dataTable thead td,
+table.dataTable.table thead th {
+    background-color: var(--bg-card-alt) !important;
+    color: var(--text-muted) !important;
+    border-bottom: 1px solid var(--border) !important;
+}
+
+table.dataTable tbody td,
+table.dataTable.table tbody td {
+    color: var(--text-primary) !important;
+    border-color: var(--border) !important;
+    background-color: transparent !important;
+}
+
+table.dataTable.table-striped>tbody>tr:nth-of-type(odd)>*,
+table.dataTable.display>tbody>tr:nth-of-type(odd)>* {
+    box-shadow: inset 0 0 0 9999px rgba(255, 255, 255, 0.03) !important;
+    color: var(--text-primary) !important;
+}
+
+[data-theme="light"] table.dataTable.table-striped>tbody>tr:nth-of-type(odd)>*,
+[data-theme="light"] table.dataTable.display>tbody>tr:nth-of-type(odd)>* {
+    box-shadow: inset 0 0 0 9999px rgba(0, 0, 0, 0.03) !important;
+}
+
+table.dataTable.table-hover>tbody>tr:hover>*,
+table.dataTable.hover>tbody>tr:hover>*,
+table.dataTable.display>tbody>tr:hover>* {
+    box-shadow: inset 0 0 0 9999px var(--bg-hover) !important;
+    color: var(--text-primary) !important;
+}
+
+div.dataTables_wrapper {
+    color: var(--text-primary);
+}
+
+div.dataTables_wrapper .form-control,
+div.dataTables_wrapper .form-select {
+    background-color: var(--bg-input) !important;
+    color: var(--text-primary) !important;
+    border-color: var(--border) !important;
 }
 
 /* Bootstrap modals inherit body text color — force theme-aware surfaces */

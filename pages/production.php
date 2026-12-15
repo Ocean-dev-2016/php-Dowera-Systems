@@ -2442,10 +2442,12 @@ $planOwners = [
             ? productionDispatchTiming($plannedDispatchYmd, $actualDispatchYmd !== '' ? $actualDispatchYmd : null)
             : null;
     ?>
-    <?php $isFirstCard = ($srNo === 1); ?>
-    <article class="prod-order-card<?= $isPriorityProject ? ' is-priority' : '' ?><?= $dispatchProjectClass ?><?= $isFirstCard ? ' is-expanded' : ' is-collapsed' ?>" data-order-id="<?= (int) $o['id'] ?>" data-window-qty="<?= (int) $o['total_window_qty'] ?>" data-fpa-set="<?= $fpaUnlocked ? '1' : '0' ?>" data-dolly-disha-set="<?= $dollyDishaDone ? '1' : '0' ?>" data-cross-check-set="<?= $crossCheckDone ? '1' : '0' ?>" data-dispatch-set="<?= $dispatchUnlocked ? '1' : '0' ?>" data-planned-dispatch="<?= htmlspecialchars($plannedDispatchYmd) ?>" data-actual-dispatch="<?= htmlspecialchars($actualDispatchYmd) ?>">
-        <div class="prod-order-head" role="button" tabindex="0" data-role="order-toggle" aria-expanded="<?= $isFirstCard ? 'true' : 'false' ?>" title="Expand / collapse project">
-            <div class="prod-order-sr" title="Sr No."><?= (int) $srNo ?></div>
+    <?php
+        // Admin: all collapsed. Staff/user: all expanded.
+        $cardExpanded = !$isAdminView;
+    ?>
+    <article class="prod-order-card<?= $isPriorityProject ? ' is-priority' : '' ?><?= $dispatchProjectClass ?><?= $cardExpanded ? ' is-expanded' : ' is-collapsed' ?>" data-order-id="<?= (int) $o['id'] ?>" data-window-qty="<?= (int) $o['total_window_qty'] ?>" data-fpa-set="<?= $fpaUnlocked ? '1' : '0' ?>" data-dolly-disha-set="<?= $dollyDishaDone ? '1' : '0' ?>" data-cross-check-set="<?= $crossCheckDone ? '1' : '0' ?>" data-dispatch-set="<?= $dispatchUnlocked ? '1' : '0' ?>" data-planned-dispatch="<?= htmlspecialchars($plannedDispatchYmd) ?>" data-actual-dispatch="<?= htmlspecialchars($actualDispatchYmd) ?>">
+        <div class="prod-order-head" role="button" tabindex="0" data-role="order-toggle" aria-expanded="<?= $cardExpanded ? 'true' : 'false' ?>" title="Expand / collapse project">
             <div class="prod-order-head-main">
                 <div class="prod-order-no"><?= htmlspecialchars($o['project_no']) ?><?php if ($isPriorityProject): ?> <span class="prod-priority-badge" data-role="priority-badge">Priority</span><?php endif; ?></div>
                 <h5 class="prod-order-title<?= $titleDispatchClass ?>" data-role="order-title"><?= htmlspecialchars($o['project_name']) ?></h5>
@@ -2498,28 +2500,38 @@ $planOwners = [
 
         <div class="prod-order-body" data-role="order-body">
         <div class="prod-order-meta">
-            <div><span>Sr No.</span><strong><?= (int) $srNo ?></strong></div>
             <div><span>Order No.</span><strong><?= htmlspecialchars(trim((string) ($o['order_no'] ?? '')) ?: '—') ?></strong></div>
             <div><span>Order Type</span><strong><?= htmlspecialchars(trim((string) ($o['order_type'] ?? '')) ?: '—') ?></strong></div>
             <div><span>Site Type</span><strong><?= htmlspecialchars(trim((string) ($o['site_type_name'] ?? '')) ?: '—') ?></strong></div>
             <div><span>Windows</span><strong><?= (int) $o['total_window_qty'] ?></strong></div>
             <?php if ($isSalesLead): ?>
             <div class="prod-schedule-fields" data-role="schedule-wrap" data-order-id="<?= (int) $o['id'] ?>">
-                <span>Shade / Planning Dates</span>
-                <div class="prod-schedule-row">
-                    <select class="form-select form-select-sm" data-role="schedule-shade">
-                        <option value="">Coating Shade</option>
-                        <?php foreach ($coatingShadeOptions as $shOpt): ?>
-                            <option value="<?= (int) $shOpt['id'] ?>" <?= (int) ($o['coating_shade_id'] ?? 0) === (int) $shOpt['id'] ? 'selected' : '' ?>>
-                                <?= htmlspecialchars($shOpt['shade_name']) ?>
-                            </option>
-                        <?php endforeach; ?>
-                    </select>
-                    <input type="date" class="form-control form-control-sm" data-role="schedule-start"
-                           value="<?= htmlspecialchars((string) ($o['start_date'] ?? '')) ?>" title="Start Date">
-                    <input type="date" class="form-control form-control-sm" data-role="schedule-end"
-                           value="<?= htmlspecialchars((string) ($o['dispatch_date'] ?? '')) ?>" title="End Date">
-                    <button type="button" class="btn btn-sm btn-primary" onclick="saveOrderSchedule(<?= (int) $o['id'] ?>, this)">Save</button>
+                <div class="prod-schedule-grid">
+                    <div class="prod-schedule-item">
+                        <span>Coating Shade</span>
+                        <select class="form-select form-select-sm" data-role="schedule-shade">
+                            <option value="">Select Coating Shade</option>
+                            <?php foreach ($coatingShadeOptions as $shOpt): ?>
+                                <option value="<?= (int) $shOpt['id'] ?>" <?= (int) ($o['coating_shade_id'] ?? 0) === (int) $shOpt['id'] ? 'selected' : '' ?>>
+                                    <?= htmlspecialchars($shOpt['shade_name']) ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div class="prod-schedule-item">
+                        <span>Start Date</span>
+                        <input type="date" class="form-control form-control-sm" data-role="schedule-start"
+                               value="<?= htmlspecialchars((string) ($o['start_date'] ?? '')) ?>" title="Start Date">
+                    </div>
+                    <div class="prod-schedule-item">
+                        <span>Dispatch Date</span>
+                        <input type="date" class="form-control form-control-sm" data-role="schedule-end"
+                               value="<?= htmlspecialchars((string) ($o['dispatch_date'] ?? '')) ?>" title="Dispatch Date">
+                    </div>
+                    <div class="prod-schedule-item prod-schedule-save">
+                        <span>&nbsp;</span>
+                        <button type="button" class="btn btn-sm btn-primary" onclick="saveOrderSchedule(<?= (int) $o['id'] ?>, this)">Save</button>
+                    </div>
                 </div>
             </div>
             <?php else: ?>
@@ -2864,16 +2876,42 @@ $planOwners = [
 .prod-schedule-fields {
     grid-column: 1 / -1;
 }
-.prod-schedule-row {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    align-items: center;
-    margin-top: 4px;
+.prod-schedule-grid {
+    display: grid;
+    grid-template-columns: minmax(160px, 1.4fr) repeat(2, minmax(130px, 1fr)) auto;
+    gap: 10px 12px;
+    align-items: end;
 }
-.prod-schedule-row .form-select,
-.prod-schedule-row .form-control {
-    max-width: 180px;
+.prod-schedule-item {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+.prod-schedule-item > span {
+    display: block;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+    color: var(--text-muted, #64748b);
+}
+.prod-schedule-item .form-select,
+.prod-schedule-item .form-control {
+    width: 100%;
+    max-width: none;
+}
+.prod-schedule-save .btn {
+    min-width: 72px;
+}
+@media (max-width: 767px) {
+    .prod-schedule-grid {
+        grid-template-columns: 1fr 1fr;
+    }
+    .prod-schedule-item:first-child,
+    .prod-schedule-save {
+        grid-column: 1 / -1;
+    }
 }
 .prod-order-sr {
     flex: 0 0 auto;
@@ -3830,19 +3868,21 @@ const CURRENT_USER_ID = <?= (int) $currentUserId ?>;
 const IS_ADMIN_VIEW = <?= $isAdminView ? 'true' : 'false' ?>;
 window.CURRENT_WORK_FILTER = <?= json_encode($filterWork, JSON_UNESCAPED_UNICODE) ?>;
 
-/** Accordion: expand one project card; opening another collapses the rest. */
+/** Admin: accordion (one open). Staff/user: toggle only that card (others stay expanded). */
 function toggleProdOrderCard(card, forceOpen) {
     if (!card) return;
     const willOpen = typeof forceOpen === 'boolean'
         ? forceOpen
         : !card.classList.contains('is-expanded');
-    document.querySelectorAll('.prod-order-card.is-expanded').forEach(function (other) {
-        if (other === card) return;
-        other.classList.remove('is-expanded');
-        other.classList.add('is-collapsed');
-        const t = other.querySelector('[data-role="order-toggle"]');
-        if (t) t.setAttribute('aria-expanded', 'false');
-    });
+    if (IS_ADMIN_VIEW) {
+        document.querySelectorAll('.prod-order-card.is-expanded').forEach(function (other) {
+            if (other === card) return;
+            other.classList.remove('is-expanded');
+            other.classList.add('is-collapsed');
+            const t = other.querySelector('[data-role="order-toggle"]');
+            if (t) t.setAttribute('aria-expanded', 'false');
+        });
+    }
     card.classList.toggle('is-expanded', willOpen);
     card.classList.toggle('is-collapsed', !willOpen);
     const toggle = card.querySelector('[data-role="order-toggle"]');
