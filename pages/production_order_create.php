@@ -104,8 +104,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             throw new Exception('Order No. cannot exceed 80 characters.');
         }
         $saveIdEarly = (int) ($_POST['id'] ?? 0);
-        // New orders: always assign last Order No. + 1
-        if ($saveIdEarly <= 0) {
+        // New orders: use manual Order No. if typed; otherwise auto next
+        if ($saveIdEarly <= 0 && $orderNo === '') {
             $orderNo = nextProductionOrderNo($pdo);
         }
         $orderNoDb = $orderNo === '' ? null : $orderNo;
@@ -474,9 +474,8 @@ include dirname(__DIR__) . '/includes/header.php';
                         <label class="form-label text-muted small fw-bold">Order No.</label>
                         <input type="text" name="order_no" class="form-control" maxlength="80"
                                value="<?= htmlspecialchars($formOrderNo) ?>"
-                               placeholder="Auto"
-                               <?= $editId <= 0 ? 'readonly' : '' ?>
-                               title="<?= $editId <= 0 ? 'Auto: last Order No. + 1' : 'Order No.' ?>">
+                               placeholder="Auto or enter manually"
+                               title="Order No. — auto suggested; you can change manually">
                     </div>
                     <div class="col-md-3">
                         <label class="form-label text-muted small fw-bold">Order Type</label>
