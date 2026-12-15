@@ -1987,27 +1987,26 @@ function ensureProductionOrdersSchema(PDO $pdo): void {
 }
 
 /**
- * Next production Order No. = last entered order_no + 1 (by latest id).
+ * Next production Order No. = highest numeric order_no + 1.
+ * (Not by latest id — live data may have reverse order_no vs id.)
  * Starts at 1 when none exist.
  */
 function nextProductionOrderNo(PDO $pdo): string {
     ensureProductionOrdersSchema($pdo);
-    $last = 0;
+    $max = 0;
     try {
         $raw = $pdo->query("
-            SELECT order_no
+            SELECT MAX(CAST(order_no AS UNSIGNED))
             FROM production_orders
-            WHERE order_no IS NOT NULL AND TRIM(order_no) <> ''
-            ORDER BY id DESC
-            LIMIT 1
+            WHERE order_no IS NOT NULL
+              AND TRIM(order_no) <> ''
+              AND order_no REGEXP '^[0-9]+$'
         ")->fetchColumn();
-        if ($raw !== false && $raw !== null && preg_match('/(\d+)/', (string) $raw, $m)) {
-            $last = (int) $m[1];
-        }
+        $max = (int) ($raw ?: 0);
     } catch (Throwable $e) {
-        $last = 0;
+        $max = 0;
     }
-    return (string) ($last + 1);
+    return (string) ($max + 1);
 }
 
 /**
