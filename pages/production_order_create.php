@@ -97,19 +97,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $orderNo = trim((string) ($_POST['order_no'] ?? ''));
         $orderType = trim((string) ($_POST['order_type'] ?? ''));
         $allowedOrderTypes = ['Project', 'Retail'];
-        if ($orderType !== '' && !in_array($orderType, $allowedOrderTypes, true)) {
-            throw new Exception('Invalid Order Type.');
+        if ($orderNo === '') {
+            throw new Exception('Order No. is required.');
         }
-        if ($orderNo !== '' && strlen($orderNo) > 80) {
+        if (strlen($orderNo) > 80) {
             throw new Exception('Order No. cannot exceed 80 characters.');
         }
-        $saveIdEarly = (int) ($_POST['id'] ?? 0);
-        // New orders: use manual Order No. if typed; otherwise auto next
-        if ($saveIdEarly <= 0 && $orderNo === '') {
-            $orderNo = nextProductionOrderNo($pdo);
+        if ($orderType === '') {
+            throw new Exception('Please select Order Type.');
         }
-        $orderNoDb = $orderNo === '' ? null : $orderNo;
-        $orderTypeDb = $orderType === '' ? null : $orderType;
+        if (!in_array($orderType, $allowedOrderTypes, true)) {
+            throw new Exception('Invalid Order Type.');
+        }
+        $saveIdEarly = (int) ($_POST['id'] ?? 0);
+        $orderNoDb = $orderNo;
+        $orderTypeDb = $orderType;
         $totalWindowQty = (int) ($_POST['total_window_qty'] ?? 0);
         $coatingShadeId = (int) ($_POST['coating_shade_id'] ?? 0) ?: null;
         $startDate = trim((string) ($_POST['start_date'] ?? ''));
@@ -471,15 +473,15 @@ include dirname(__DIR__) . '/includes/header.php';
 
                 <div class="row g-3">
                     <div class="col-md-3">
-                        <label class="form-label text-muted small fw-bold">Order No.</label>
-                        <input type="text" name="order_no" class="form-control" maxlength="80"
+                        <label class="form-label text-muted small fw-bold">Order No. <span class="text-danger">*</span></label>
+                        <input type="text" name="order_no" class="form-control" maxlength="80" required
                                value="<?= htmlspecialchars($formOrderNo) ?>"
-                               placeholder="Auto or enter manually"
-                               title="Order No. — auto suggested; you can change manually">
+                               placeholder="Enter Order No."
+                               title="Order No. is required">
                     </div>
                     <div class="col-md-3">
-                        <label class="form-label text-muted small fw-bold">Order Type</label>
-                        <select name="order_type" class="form-select js-select2" data-placeholder="Select Order Type">
+                        <label class="form-label text-muted small fw-bold">Order Type <span class="text-danger">*</span></label>
+                        <select name="order_type" class="form-select js-select2" required data-placeholder="Select Order Type">
                             <option value="">Select Order Type</option>
                             <?php foreach ($orderTypeOptions as $ot): ?>
                                 <option value="<?= htmlspecialchars($ot) ?>" <?= $formOrderType === $ot ? 'selected' : '' ?>>
