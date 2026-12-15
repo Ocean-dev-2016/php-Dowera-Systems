@@ -581,7 +581,11 @@ $canSiteClearance = canManageSiteClearance($pdo);
 // Staff: pending own stages → bell notification (replaces popup)
 if (!$isAdminView && !empty($_SESSION['user_id'])) {
     try {
-        ensurePendingProductionEntryNotifications($pdo, (int) $_SESSION['user_id']);
+        $forcePending = !empty($_SESSION['_force_pending_entry_notif']);
+        ensurePendingProductionEntryNotifications($pdo, (int) $_SESSION['user_id'], $forcePending);
+        if ($forcePending) {
+            unset($_SESSION['_force_pending_entry_notif']);
+        }
     } catch (Throwable $e) {
     }
 }
@@ -1497,6 +1501,11 @@ if ($filterWork === '' || strcasecmp($filterWork, 'All') === 0) {
     $filterWork = 'All';
 }
 $q = trim((string) ($_GET['q'] ?? ''));
+$filterOrderType = trim((string) ($_GET['order_type'] ?? ''));
+$orderTypeFilterOptions = ['Project', 'Retail'];
+if ($filterOrderType !== '' && !in_array($filterOrderType, $orderTypeFilterOptions, true)) {
+    $filterOrderType = '';
+}
 
 $siteTypesFilter = [];
 try {
@@ -1537,8 +1546,12 @@ if ($filterWork === 'Completed Work' || $filterWork === 'Completed') {
     }
 }
 // All = no extra work/status filter
+if ($filterOrderType !== '') {
+    $where[] = 'order_type = ?';
+    $params[] = $filterOrderType;
+}
 if ($q !== '') {
-    $where[] = '(project_no LIKE ? OR project_name LIKE ? OR lead_name LIKE ?
+    $where[] = '(project_no LIKE ? OR project_name LIKE ? OR lead_name LIKE ? OR order_no LIKE ?
         OR EXISTS (SELECT 1 FROM inquiries i WHERE i.id = production_orders.inquiry_id AND i.inquiry_no LIKE ?)
         OR EXISTS (SELECT 1 FROM users u WHERE u.id = production_orders.created_by AND (u.name LIKE ? OR u.username LIKE ?))
         OR EXISTS (
@@ -1547,7 +1560,7 @@ if ($q !== '') {
               AND popx.status_id IN (SELECT id FROM planning_status_masters WHERE status_name LIKE ?)
         ))';
     $like = '%' . $q . '%';
-    array_push($params, $like, $like, $like, $like, $like, $like, $like);
+    array_push($params, $like, $like, $like, $like, $like, $like, $like, $like);
 }
 
 // Lead Person: only own assigned / lead projects
@@ -1943,9 +1956,20 @@ include dirname(__DIR__) . '/includes/header.php';
 <div class="card border-0 shadow-sm fade-in mb-4">
     <div class="card-body">
         <form method="GET" class="row g-2 align-items-end">
-            <div class="col-md-5">
+            <div class="col-md-4">
                 <label class="form-label text-muted small fw-bold mb-1">Search</label>
                 <input type="text" name="q" value="<?= htmlspecialchars($q) ?>" class="form-control" placeholder="Search by project no, name, lead or inquiry">
+            </div>
+            <div class="col-md-2">
+                <label class="form-label text-muted small fw-bold mb-1">Order Type</label>
+                <select name="order_type" class="form-select js-select2" data-placeholder="All order types">
+                    <option value="">All</option>
+                    <?php foreach ($orderTypeFilterOptions as $otOpt): ?>
+                        <option value="<?= htmlspecialchars($otOpt) ?>" <?= $filterOrderType === $otOpt ? 'selected' : '' ?>>
+                            <?= htmlspecialchars($otOpt) ?>
+                        </option>
+                    <?php endforeach; ?>
+                </select>
             </div>
             <div class="col-md-3">
                 <label class="form-label text-muted small fw-bold mb-1">Site Type</label>
@@ -1959,7 +1983,7 @@ include dirname(__DIR__) . '/includes/header.php';
                     <option value="Completed Work" <?= $filterWork === 'Completed Work' ? 'selected' : '' ?>>Completed Work</option>
                 </select>
             </div>
-            <div class="col-md-4 d-flex gap-2">
+            <div class="col-md-3 d-flex gap-2">
                 <button type="submit" class="btn btn-primary">Filter</button>
                 <a href="<?= BASE_URL ?>pages/production.php" class="btn btn-outline-secondary">Reset</a>
             </div>
@@ -2427,6 +2451,27 @@ $planOwners = [
                 <h5 class="prod-order-title<?= $titleDispatchClass ?>" data-role="order-title"><?= htmlspecialchars($o['project_name']) ?></h5>
                 <div class="prod-order-lead"><?= htmlspecialchars($leadDisplay) ?></div>
                         </div>
+            <?php
+            $headChecklist = [
+                'measurement_inform' => 'Measurements',
+                'final_production_approval' => 'Final Approval',
+                'production_report_cross_check' => 'Cross check',
+                'material_coating' => 'Coating',
+                'glass_order' => 'Glass Order',
+                'expected_completion' => 'Exp. Completion',
+            ];
+            ?>
+            <div class="prod-head-checklist" data-role="head-checklist" onclick="event.stopPropagation();">
+                <?php foreach ($headChecklist as $hcType => $hcLabel):
+                    $hcSet = !empty($planCellsAll[$hcType]['set']);
+                    $hcTitle = ($planningColumns[$hcType] ?? $hcLabel) . ($hcSet ? ' — Entered' : ' — Not entered');
+                ?>
+                <label class="prod-head-check<?= $hcSet ? ' is-on' : ' is-off' ?>" data-check-type="<?= htmlspecialchars($hcType) ?>" title="<?= htmlspecialchars($hcTitle) ?>">
+                    <input type="checkbox" <?= $hcSet ? 'checked' : '' ?> disabled tabindex="-1">
+                    <span><?= htmlspecialchars($hcLabel) ?></span>
+                </label>
+                <?php endforeach; ?>
+            </div>
             <div class="prod-order-head-side">
                 <span class="prod-status-badge <?= $statusClass ?>"><?= htmlspecialchars($o['status']) ?></span>
                 <div class="prod-order-actions" data-role="order-actions">
@@ -2454,6 +2499,8 @@ $planOwners = [
         <div class="prod-order-body" data-role="order-body">
         <div class="prod-order-meta">
             <div><span>Sr No.</span><strong><?= (int) $srNo ?></strong></div>
+            <div><span>Order No.</span><strong><?= htmlspecialchars(trim((string) ($o['order_no'] ?? '')) ?: '—') ?></strong></div>
+            <div><span>Order Type</span><strong><?= htmlspecialchars(trim((string) ($o['order_type'] ?? '')) ?: '—') ?></strong></div>
             <div><span>Site Type</span><strong><?= htmlspecialchars(trim((string) ($o['site_type_name'] ?? '')) ?: '—') ?></strong></div>
             <div><span>Windows</span><strong><?= (int) $o['total_window_qty'] ?></strong></div>
             <?php if ($isSalesLead): ?>
@@ -2845,7 +2892,72 @@ $planOwners = [
 .prod-order-card.is-priority .prod-order-sr {
     background: #dc2626;
 }
-.prod-order-head-main { flex: 1 1 auto; min-width: 0; }
+.prod-order-head-main { flex: 1 1 auto; min-width: 0; max-width: 220px; }
+.prod-head-checklist {
+    flex: 1 1 280px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    align-items: center;
+    align-content: center;
+    min-width: 0;
+    padding: 2px 4px;
+}
+.prod-head-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    margin: 0;
+    padding: 3px 8px 3px 6px;
+    border-radius: 8px;
+    border: 1px solid #e2e8f0;
+    background: #f8fafc;
+    font-size: 11px;
+    font-weight: 600;
+    color: #64748b;
+    line-height: 1.2;
+    cursor: default;
+    user-select: none;
+    white-space: nowrap;
+}
+.prod-head-check input {
+    width: 14px;
+    height: 14px;
+    margin: 0;
+    accent-color: #16a34a;
+    pointer-events: none;
+    flex-shrink: 0;
+}
+.prod-head-check.is-on {
+    background: #ecfdf5;
+    border-color: #86efac;
+    color: #166534;
+}
+.prod-head-check.is-off {
+    background: #fff;
+    border-color: #e2e8f0;
+    color: #94a3b8;
+}
+.prod-head-check.is-off input {
+    opacity: .55;
+}
+@media (max-width: 991px) {
+    .prod-order-head {
+        flex-wrap: wrap;
+    }
+    .prod-order-head-main {
+        max-width: none;
+        flex: 1 1 calc(100% - 120px);
+    }
+    .prod-head-checklist {
+        flex: 1 1 100%;
+        order: 3;
+        padding-top: 4px;
+    }
+    .prod-order-head-side {
+        order: 2;
+    }
+}
 .prod-order-no {
     font-size: 12px;
     font-weight: 700;
@@ -4812,6 +4924,22 @@ function applyPlanningLiveRow(row) {
     }
     card.classList.toggle('is-entered', isEntered);
     card.classList.toggle('is-pending', !isEntered);
+    // Collapsed-row checklist: sync entered / not-entered for key stages
+    const headCheckTypes = ['measurement_inform', 'final_production_approval', 'production_report_cross_check', 'material_coating', 'glass_order', 'expected_completion'];
+    if (headCheckTypes.includes(row.planning_type)) {
+        const orderCardForCheck = document.querySelector('.prod-order-card[data-order-id="' + row.order_id + '"]');
+        const checkLbl = orderCardForCheck
+            ? orderCardForCheck.querySelector('.prod-head-check[data-check-type="' + row.planning_type + '"]')
+            : null;
+        if (checkLbl) {
+            const cb = checkLbl.querySelector('input[type="checkbox"]');
+            if (cb) cb.checked = !!isEntered;
+            checkLbl.classList.toggle('is-on', !!isEntered);
+            checkLbl.classList.toggle('is-off', !isEntered);
+            const baseTitle = checkLbl.querySelector('span') ? checkLbl.querySelector('span').textContent : row.planning_type;
+            checkLbl.title = baseTitle + (isEntered ? ' — Entered' : ' — Not entered');
+        }
+    }
     if (row.planning_type === 'production_report_cross_check') {
         const orderCard = document.querySelector('.prod-order-card[data-order-id="' + row.order_id + '"]');
         if (orderCard) {

@@ -427,9 +427,10 @@ function pushNotification(
 
 /**
  * Hammer reminder via bell notifications: staff pending unlocked stages until entry done.
- * Creates at most one new unread reminder every ~2 minutes while still pending.
+ * Normal: one unread at a time; after mark-read, 10 min cooldown before re-push.
+ * $force=true (fresh login): ignore cooldown / existing unread and push again if still pending.
  */
-function ensurePendingProductionEntryNotifications(PDO $pdo, int $userId): int {
+function ensurePendingProductionEntryNotifications(PDO $pdo, int $userId, bool $force = false): int {
     if ($userId <= 0) {
         return 0;
     }
@@ -616,27 +617,32 @@ function ensurePendingProductionEntryNotifications(PDO $pdo, int $userId): int {
         return 0;
     }
 
-    // Keep existing unread reminder visible until user marks it as read
-    $unreadStmt = $pdo->prepare("
-        SELECT id FROM notifications
-        WHERE user_id = ? AND title = 'Pending Entry Reminder' AND is_read = 0
-        ORDER BY id DESC LIMIT 1
-    ");
-    $unreadStmt->execute([$userId]);
-    if ($unreadStmt->fetchColumn()) {
-        return 0;
-    }
+    if ($force) {
+        // Fresh login (same day or next day): clear old pending reminders, push a new unread one
+        $clearStmt->execute([$userId]);
+    } else {
+        // Keep existing unread reminder visible until user marks it as read
+        $unreadStmt = $pdo->prepare("
+            SELECT id FROM notifications
+            WHERE user_id = ? AND title = 'Pending Entry Reminder' AND is_read = 0
+            ORDER BY id DESC LIMIT 1
+        ");
+        $unreadStmt->execute([$userId]);
+        if ($unreadStmt->fetchColumn()) {
+            return 0;
+        }
 
-    // After user marks as read, wait 10 minutes before showing the reminder again
-    $cooldownStmt = $pdo->prepare("
-        SELECT id FROM notifications
-        WHERE user_id = ? AND title = 'Pending Entry Reminder' AND is_read = 1
-          AND COALESCE(read_at, created_at) >= (NOW() - INTERVAL 10 MINUTE)
-        ORDER BY id DESC LIMIT 1
-    ");
-    $cooldownStmt->execute([$userId]);
-    if ($cooldownStmt->fetchColumn()) {
-        return 0;
+        // After user marks as read, wait 10 minutes before showing the reminder again
+        $cooldownStmt = $pdo->prepare("
+            SELECT id FROM notifications
+            WHERE user_id = ? AND title = 'Pending Entry Reminder' AND is_read = 1
+              AND COALESCE(read_at, created_at) >= (NOW() - INTERVAL 10 MINUTE)
+            ORDER BY id DESC LIMIT 1
+        ");
+        $cooldownStmt->execute([$userId]);
+        if ($cooldownStmt->fetchColumn()) {
+            return 0;
+        }
     }
 
     $msg = "Your production entries are still pending. Please update them.\n" . implode("\n", array_slice($lines, 0, 10));
@@ -1893,7 +1899,7 @@ function getUserPlanningAccess(PDO $pdo, ?int $userId = null): array {
  */
 function ensureProductionOrdersSchema(PDO $pdo): void {
     static $ready = false;
-    if ($ready || !empty($_SESSION['_prod_orders_schema_v6'])) {
+    if ($ready || !empty($_SESSION['_prod_orders_schema_v7'])) {
         $ready = true;
         return;
     }
@@ -1903,6 +1909,8 @@ function ensureProductionOrdersSchema(PDO $pdo): void {
             `project_no` varchar(50) NOT NULL,
             `project_name` varchar(200) NOT NULL,
             `site_type_id` int(11) DEFAULT NULL,
+            `order_no` varchar(80) DEFAULT NULL,
+            `order_type` varchar(20) DEFAULT NULL,
             `total_window_qty` int(11) NOT NULL DEFAULT 0,
             `inquiry_id` int(11) DEFAULT NULL,
             `customer_id` int(11) DEFAULT NULL,
@@ -1922,7 +1930,8 @@ function ensureProductionOrdersSchema(PDO $pdo): void {
             KEY `idx_po_customer` (`customer_id`),
             KEY `idx_po_status` (`status`),
             KEY `idx_po_shade` (`coating_shade_id`),
-            KEY `idx_po_site_type` (`site_type_id`)
+            KEY `idx_po_site_type` (`site_type_id`),
+            KEY `idx_po_order_type` (`order_type`)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     ");
 
@@ -1934,6 +1943,8 @@ function ensureProductionOrdersSchema(PDO $pdo): void {
         'site_type_id' => "ALTER TABLE production_orders ADD COLUMN site_type_id INT(11) DEFAULT NULL AFTER project_name",
         'site_clearance' => "ALTER TABLE production_orders ADD COLUMN site_clearance TINYINT(1) NOT NULL DEFAULT 0 AFTER site_type_id",
         'remark' => "ALTER TABLE production_orders ADD COLUMN remark TEXT DEFAULT NULL AFTER site_clearance",
+        'order_no' => "ALTER TABLE production_orders ADD COLUMN order_no VARCHAR(80) DEFAULT NULL AFTER site_type_id",
+        'order_type' => "ALTER TABLE production_orders ADD COLUMN order_type VARCHAR(20) DEFAULT NULL AFTER order_no",
     ];
     foreach ($cols as $col => $sql) {
         try {
@@ -1955,15 +1966,44 @@ function ensureProductionOrdersSchema(PDO $pdo): void {
         $pdo->exec("ALTER TABLE production_orders ADD KEY `idx_po_site_type` (`site_type_id`)");
     } catch (Throwable $e) {
     }
+    try {
+        $pdo->exec("ALTER TABLE production_orders ADD KEY `idx_po_order_type` (`order_type`)");
+    } catch (Throwable $e) {
+    }
     unset(
         $_SESSION['_prod_orders_schema'],
         $_SESSION['_prod_orders_schema_v2'],
         $_SESSION['_prod_orders_schema_v3'],
         $_SESSION['_prod_orders_schema_v4'],
-        $_SESSION['_prod_orders_schema_v5']
+        $_SESSION['_prod_orders_schema_v5'],
+        $_SESSION['_prod_orders_schema_v6']
     );
-    $_SESSION['_prod_orders_schema_v6'] = 1;
+    $_SESSION['_prod_orders_schema_v7'] = 1;
     $ready = true;
+}
+
+/**
+ * Next production Order No. = last entered order_no + 1 (by latest id).
+ * Starts at 1 when none exist.
+ */
+function nextProductionOrderNo(PDO $pdo): string {
+    ensureProductionOrdersSchema($pdo);
+    $last = 0;
+    try {
+        $raw = $pdo->query("
+            SELECT order_no
+            FROM production_orders
+            WHERE order_no IS NOT NULL AND TRIM(order_no) <> ''
+            ORDER BY id DESC
+            LIMIT 1
+        ")->fetchColumn();
+        if ($raw !== false && $raw !== null && preg_match('/(\d+)/', (string) $raw, $m)) {
+            $last = (int) $m[1];
+        }
+    } catch (Throwable $e) {
+        $last = 0;
+    }
+    return (string) ($last + 1);
 }
 
 /**

@@ -59,6 +59,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         // Update last login
         $pdo->prepare("UPDATE users SET last_login = NOW() WHERE id = ?")->execute([$user['id']]);
 
+        // Every login (same day / next day): re-show pending entry notification if still pending
+        $_SESSION['_force_pending_entry_notif'] = 1;
+        try {
+            ensurePendingProductionEntryNotifications($pdo, (int) $user['id'], true);
+            unset($_SESSION['_force_pending_entry_notif']);
+        } catch (Throwable $e) {
+            // keep flag so production/API can retry once
+        }
+
         // Lead / Production team → Production Orders; others → Dashboard
         $slug = (string) ($user['role_slug'] ?? '');
         if ($slug === 'sales_executive' || str_ends_with($slug, '_planning')) {

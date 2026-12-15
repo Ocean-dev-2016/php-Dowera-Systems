@@ -44,7 +44,13 @@ try {
     $action = (string)($_POST['action'] ?? $_GET['action'] ?? 'list');
     $userId = (int)($_SESSION['user_id'] ?? 0);
     try { generateDueFollowupNotificationsForUser($pdo, $userId); } catch (Throwable $e) {}
-    try { ensurePendingProductionEntryNotifications($pdo, $userId); } catch (Throwable $e) {}
+    try {
+        $forcePending = !empty($_SESSION['_force_pending_entry_notif']);
+        ensurePendingProductionEntryNotifications($pdo, $userId, $forcePending);
+        if ($forcePending) {
+            unset($_SESSION['_force_pending_entry_notif']);
+        }
+    } catch (Throwable $e) {}
 
     if ($action === 'mark_read') {
         $id = (int)($_POST['id'] ?? $_GET['id'] ?? 0);
