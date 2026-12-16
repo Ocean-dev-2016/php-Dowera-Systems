@@ -170,19 +170,12 @@ $activeNav = $activeNav ?? '';
         </a>
         <?php endif; ?>
 
-        <?php
-        // Admin always sees Production menu (DB rights alone do not change sidebar HTML)
-        $isProdAdminNav = in_array((string) ($_SESSION['role_slug'] ?? $_SESSION['role'] ?? ''), ['super_admin', 'admin'], true);
-        $canSeeProduction = $isProdAdminNav || can('production', 'view');
-        $canSeePlanStatuses = $isProdAdminNav || can('planning_statuses', 'view');
-        $canSeeSiteTypesNav = $isProdAdminNav || can('site_types', 'view');
-        $canSeeCoatingNav = $isProdAdminNav || can('coating_shades', 'view');
-        $canSeeGlassNav = $isProdAdminNav || can('glass_vendors', 'view');
-        if ($canSeeProduction || $canSeePlanStatuses || $canSeeSiteTypesNav || $canSeeCoatingNav || $canSeeGlassNav):
-        ?>
+        <?php if (can('production','view')): ?>
         <div class="nav-section-label mt-3">Production</div>
-        <?php if ($canSeeProduction): ?>
-        <?php if ($isProdAdminNav): ?>
+        <?php
+        $isProdAdminNav = in_array((string) ($_SESSION['role_slug'] ?? ''), ['super_admin', 'admin'], true);
+        if ($isProdAdminNav):
+        ?>
         <a href="<?= BASE_URL ?>pages/production_dashboard.php" class="nav-item <?= ($activeNav==='production_dashboard') ? 'active' : '' ?>">
             <div class="nav-icon"><i class="bi bi-speedometer2"></i></div>
             Production Dashboard
@@ -192,31 +185,6 @@ $activeNav = $activeNav ?? '';
             <div class="nav-icon"><i class="bi bi-hammer"></i></div>
             Production Orders
         </a>
-        <?php endif; ?>
-        <?php if ($canSeePlanStatuses): ?>
-        <a href="<?= BASE_URL ?>pages/planning_statuses.php" class="nav-item <?= ($activeNav==='planning_statuses') ? 'active' : '' ?>">
-            <div class="nav-icon"><i class="bi bi-list-check"></i></div>
-            Planning Statuses
-        </a>
-        <?php endif; ?>
-        <?php if ($canSeeSiteTypesNav): ?>
-        <a href="<?= BASE_URL ?>pages/site_types.php" class="nav-item <?= ($activeNav==='site_types') ? 'active' : '' ?>">
-            <div class="nav-icon"><i class="bi bi-grid-3x3-gap-fill"></i></div>
-            Site Types
-        </a>
-        <?php endif; ?>
-        <?php if ($canSeeCoatingNav): ?>
-        <a href="<?= BASE_URL ?>pages/coating_shades.php" class="nav-item <?= ($activeNav==='coating_shades') ? 'active' : '' ?>">
-            <div class="nav-icon"><i class="bi bi-palette2"></i></div>
-            Coating Shades
-        </a>
-        <?php endif; ?>
-        <?php if ($canSeeGlassNav): ?>
-        <a href="<?= BASE_URL ?>pages/glass_vendors.php" class="nav-item <?= ($activeNav==='glass_vendors') ? 'active' : '' ?>">
-            <div class="nav-icon"><i class="bi bi-building"></i></div>
-            Glass Vendors
-        </a>
-        <?php endif; ?>
         <?php endif; ?>
 
         <?php if (can('inquiries','view') || can('followups','view') || can('visits','view')): ?>
