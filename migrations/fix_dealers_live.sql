@@ -13,6 +13,7 @@ ALTER TABLE dealers ADD COLUMN IF NOT EXISTS city_id INT(11) NULL;
 -- Also check other tables that might be missing columns
 -- =============================================
 
+
 -- Check and add to architects table
 -- (Run manually if needed - uncomment below)
 -- ALTER TABLE architects ADD COLUMN IF NOT EXISTS country VARCHAR(100) NULL;
