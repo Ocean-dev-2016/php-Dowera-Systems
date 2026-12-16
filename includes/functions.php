@@ -140,7 +140,8 @@ function permissions(): array {
 function can(string $module, string $action): bool {
     if (!isset($_SESSION['user_id'])) return false;
     $roleSlug = $_SESSION['role_slug'] ?? ($_SESSION['role'] ?? null);
-    if ($roleSlug === 'super_admin') return true;
+    // Live Admin role_slug is super_admin; also allow admin slug
+    if ($roleSlug === 'super_admin' || $roleSlug === 'admin') return true;
 
     $module = strtolower(trim($module));
     $action = strtolower(trim($action));
