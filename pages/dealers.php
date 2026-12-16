@@ -212,8 +212,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             if (!$dRoleId) throw new Exception('Dealer role not found.');
 
             $hashed = password_hash($password, PASSWORD_DEFAULT);
-            $ins = $pdo->prepare("INSERT INTO users (name, username, email, phone, password, role_id, dealer_id, is_active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, NOW())");
-            $ins->execute([$name, $username, $email, $phone, $hashed, $dRoleId, $dealerId]);
+            $ins = $pdo->prepare("INSERT INTO users (name, username, email, phone, password, raw_password, role_id, dealer_id, is_active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, NOW())");
+            $ins->execute([$name, $username, $email, $phone, $hashed, $password, $dRoleId, $dealerId]);
             
             setFlash('success', "Login created for $username!");
         }

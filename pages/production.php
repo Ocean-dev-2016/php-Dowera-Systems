@@ -278,7 +278,7 @@ if ($isAjaxLive) {
             $ph = implode(',', array_fill(0, count($orderIds), '?'));
             $st = $pdo->prepare("
                 SELECT production_order_id, planning_type, status_id, measured_qty, status_date, complete_date,
-                       plant_qty, site_qty, vendor_id, estimation_no, remark, frame_lifting, glass_lifting, updated_by, updated_at
+                       plant_qty, site_qty, vendor_id, estimation_no, remark, frame_lifting, glass_lifting, pending_side, updated_by, updated_at
                 FROM production_order_planning
                 WHERE production_order_id IN ($ph)
                 $ajaxTypeFilter
@@ -288,7 +288,7 @@ if ($isAjaxLive) {
         } else {
             $rows = $pdo->query("
                 SELECT production_order_id, planning_type, status_id, measured_qty, status_date, complete_date,
-                       plant_qty, site_qty, vendor_id, estimation_no, remark, frame_lifting, glass_lifting, updated_by, updated_at
+                       plant_qty, site_qty, vendor_id, estimation_no, remark, frame_lifting, glass_lifting, pending_side, updated_by, updated_at
                 FROM production_order_planning
                 WHERE 1=1
                 $ajaxTypeFilter
@@ -382,6 +382,7 @@ if ($isAjaxLive) {
             } elseif ($ptype === 'installation') {
                 $frameAjax = trim((string) ($r['frame_lifting'] ?? ''));
                 $glassAjax = trim((string) ($r['glass_lifting'] ?? ''));
+                $pendSideAjax = trim((string) ($r['pending_side'] ?? ''));
                 $partsAjax = [];
                 if ($frameAjax !== '') {
                     $partsAjax[] = 'Frame ' . $frameAjax;
@@ -393,7 +394,13 @@ if ($isAjaxLive) {
                     $compAjax = (int) $r['measured_qty'];
                     $pendAjax = max(0, $windowQty - $compAjax);
                     $partsAjax[] = 'Completed ' . $compAjax;
-                    $partsAjax[] = 'Pending ' . $pendAjax;
+                    $pendLabel = 'Pending ' . $pendAjax;
+                    if ($pendAjax > 0 && $pendSideAjax === 'client') {
+                        $pendLabel .= ' (Client side)';
+                    } elseif ($pendAjax > 0 && $pendSideAjax === 'own') {
+                        $pendLabel .= ' (Own side)';
+                    }
+                    $partsAjax[] = $pendLabel;
                 }
                 if ($partsAjax) {
                     $statusTxt = implode(' · ', $partsAjax);
@@ -439,6 +446,7 @@ if ($isAjaxLive) {
                 'site_qty' => $siteQtyAjax,
                 'frame_lifting' => trim((string) ($r['frame_lifting'] ?? '')),
                 'glass_lifting' => trim((string) ($r['glass_lifting'] ?? '')),
+                'pending_side' => trim((string) ($r['pending_side'] ?? '')),
                 'vendor_id' => $vid > 0 ? $vid : null,
                 'vendor_name' => $vendorName,
                 'estimation_no' => trim((string) ($r['estimation_no'] ?? '')),
@@ -637,7 +645,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         requirePermission('production', 'delete');
         try {
             $id = (int) ($_POST['id'] ?? 0);
-            $pdo->prepare("DELETE FROM production_orders WHERE id = ?")->execute([$id]);
+            if ($id <= 0) {
+                throw new Exception('Invalid order.');
+            }
+            $delIds = [$id];
+            $stKids = $pdo->prepare("SELECT id FROM production_orders WHERE parent_order_id = ?");
+            $stKids->execute([$id]);
+            foreach ($stKids->fetchAll(PDO::FETCH_COLUMN) ?: [] as $kidId) {
+                $kidId = (int) $kidId;
+                if ($kidId > 0) {
+                    $delIds[] = $kidId;
+                }
+            }
+            $delIds = array_values(array_unique($delIds));
+            $phDel = implode(',', array_fill(0, count($delIds), '?'));
+            $pdo->prepare("DELETE FROM production_order_planning WHERE production_order_id IN ($phDel)")->execute($delIds);
+            $pdo->prepare("DELETE FROM production_planning_history WHERE production_order_id IN ($phDel)")->execute($delIds);
+            try {
+                $pdo->prepare("DELETE FROM production_order_remarks WHERE production_order_id IN ($phDel)")->execute($delIds);
+            } catch (Throwable $eR) {
+            }
+            $pdo->prepare("DELETE FROM production_orders WHERE id IN ($phDel)")->execute($delIds);
             setFlash('success', 'Production order deleted.');
         } catch (Throwable $e) {
             setFlash('danger', 'Error: ' . $e->getMessage());
@@ -758,6 +786,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $estimationNo = null;
             $frameLifting = null;
             $glassLifting = null;
+            $pendingSide = null;
             $orderStatusOut = null;
             // Stage-wise remark removed — order has one fixed remark field
             $remark = null;
@@ -851,6 +880,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($orderWindowQty > 0 && $measuredQty > $orderWindowQty) {
                     throw new Exception('Completed quantity cannot exceed total windows (' . $orderWindowQty . ').');
                 }
+                $pendingQtyChk = max(0, $orderWindowQty - $measuredQty);
+                $pendingSideRaw = trim((string) ($_POST['pending_side'] ?? ''));
+                if ($pendingQtyChk > 0) {
+                    if (!in_array($pendingSideRaw, ['client', 'own'], true)) {
+                        throw new Exception('Please select Client side pending or Own side pending.');
+                    }
+                    $pendingSide = $pendingSideRaw;
+                } else {
+                    // Full completed qty → installation complete (lifting auto Complete)
+                    $pendingSide = null;
+                    $frameLifting = 'Complete';
+                    $glassLifting = 'Complete';
+                }
             } elseif ($type === 'material_lifting' || $type === 'glass_lifting') {
                 throw new Exception('Material/Glass Lifting is merged into Installation / Frame & Glass Lifting. Please update that stage.');
             } elseif ($type === 'glass_received') {
@@ -939,7 +981,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             }
 
-            $cur = $pdo->prepare("SELECT status_id, measured_qty, status_date, complete_date, plant_qty, site_qty, vendor_id, estimation_no, remark, frame_lifting, glass_lifting, updated_by FROM production_order_planning WHERE production_order_id = ? AND planning_type = ?");
+            $cur = $pdo->prepare("SELECT status_id, measured_qty, status_date, complete_date, plant_qty, site_qty, vendor_id, estimation_no, remark, frame_lifting, glass_lifting, pending_side, updated_by FROM production_order_planning WHERE production_order_id = ? AND planning_type = ?");
             $cur->execute([$orderId, $type]);
             $curRow = $cur->fetch(PDO::FETCH_ASSOC) ?: null;
             $oldStatusId = $curRow ? (int) ($curRow['status_id'] ?? 0) : null;
@@ -966,7 +1008,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             } elseif ($type === 'installation') {
                 $sameExtras = ((int) ($curRow['measured_qty'] ?? -1) === (int) $measuredQty)
                     && (trim((string) ($curRow['frame_lifting'] ?? '')) === (string) $frameLifting)
-                    && (trim((string) ($curRow['glass_lifting'] ?? '')) === (string) $glassLifting);
+                    && (trim((string) ($curRow['glass_lifting'] ?? '')) === (string) $glassLifting)
+                    && (trim((string) ($curRow['pending_side'] ?? '')) === (string) ($pendingSide ?? ''));
             } elseif ($type === 'glass_received') {
                 $sameExtras = ((int) ($curRow['plant_qty'] ?? -1) === (int) $plantQty)
                     && ((int) ($curRow['site_qty'] ?? -1) === (int) $siteQty)
@@ -1018,9 +1061,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $histStatusName = $newStatus['status_name'] . ' | Dt ' . date('d M Y', strtotime((string) $statusDate));
             } elseif ($type === 'installation') {
                 $pendingQtyHist = max(0, $orderWindowQty - (int) $measuredQty);
+                $pendSideHist = '';
+                if ($pendingQtyHist > 0 && $pendingSide === 'client') {
+                    $pendSideHist = ' (Client side)';
+                } elseif ($pendingQtyHist > 0 && $pendingSide === 'own') {
+                    $pendSideHist = ' (Own side)';
+                }
                 $histStatusName = 'Frame ' . ($frameLifting !== '' ? $frameLifting : '—')
                     . ' | Glass ' . ($glassLifting !== '' ? $glassLifting : '—')
-                    . ' | Completed ' . $measuredQty . ' | Pending ' . $pendingQtyHist;
+                    . ' | Completed ' . $measuredQty . ' | Pending ' . $pendingQtyHist . $pendSideHist;
             } elseif ($type === 'glass_received') {
                 $histStatusName = $newStatus['status_name']
                     . ' | Plant ' . (int) $plantQty
@@ -1044,8 +1093,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
             $pdo->beginTransaction();
             $pdo->prepare("
-                INSERT INTO production_order_planning (production_order_id, planning_type, status_id, measured_qty, status_date, complete_date, plant_qty, site_qty, vendor_id, estimation_no, remark, frame_lifting, glass_lifting, updated_by)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)
+                INSERT INTO production_order_planning (production_order_id, planning_type, status_id, measured_qty, status_date, complete_date, plant_qty, site_qty, vendor_id, estimation_no, remark, frame_lifting, glass_lifting, pending_side, updated_by)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)
                 ON DUPLICATE KEY UPDATE
                     status_id = VALUES(status_id),
                     measured_qty = VALUES(measured_qty),
@@ -1058,9 +1107,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     remark = NULL,
                     frame_lifting = VALUES(frame_lifting),
                     glass_lifting = VALUES(glass_lifting),
+                    pending_side = VALUES(pending_side),
                     updated_by = VALUES(updated_by),
                     updated_at = CURRENT_TIMESTAMP
-            ")->execute([$orderId, $type, (int) $newStatus['id'], $measuredQty, $statusDate, $completeDate, $plantQty, $siteQty, $vendorId, $estimationNo, $frameLifting, $glassLifting, $userId]);
+            ")->execute([$orderId, $type, (int) $newStatus['id'], $measuredQty, $statusDate, $completeDate, $plantQty, $siteQty, $vendorId, $estimationNo, $frameLifting, $glassLifting, $pendingSide, $userId]);
 
             // Installation full qty → move production order to Completed Work
             if ($type === 'installation' && $measuredQty !== null && $orderWindowQty > 0) {
@@ -1419,13 +1469,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $statusOut = $newStatus['status_name'] . ' · ' . date('d M Y', strtotime((string) $statusDate));
             } elseif ($type === 'installation') {
                 $pendingQtyOut = max(0, $orderWindowQty - (int) $measuredQty);
+                $pendSideOut = '';
+                if ($pendingQtyOut > 0 && $pendingSide === 'client') {
+                    $pendSideOut = ' (Client side)';
+                } elseif ($pendingQtyOut > 0 && $pendingSide === 'own') {
+                    $pendSideOut = ' (Own side)';
+                }
                 $successMsg = $label . ' saved — Frame ' . $frameLifting . ', Glass ' . $glassLifting
-                    . ', Completed ' . $measuredQty . ', Pending ' . $pendingQtyOut . '.';
+                    . ', Completed ' . $measuredQty . ', Pending ' . $pendingQtyOut . $pendSideOut . '.';
                 if ($orderStatusOut === 'Completed') {
                     $successMsg .= ' Order moved to Completed Work.';
                 }
                 $statusOut = 'Frame ' . $frameLifting . ' · Glass ' . $glassLifting
-                    . ' · Completed ' . $measuredQty . ' · Pending ' . $pendingQtyOut;
+                    . ' · Completed ' . $measuredQty . ' · Pending ' . $pendingQtyOut . $pendSideOut;
             } elseif ($type === 'glass_received') {
                 $successMsg = $label . ' updated to "' . $newStatus['status_name']
                     . '" — Plant ' . (int) $plantQty . ', Site ' . (int) $siteQty
@@ -1473,6 +1529,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     'site_qty' => $siteQty,
                     'frame_lifting' => $frameLifting,
                     'glass_lifting' => $glassLifting,
+                    'pending_side' => $pendingSide,
                     'vendor_id' => $vendorId,
                     'vendor_name' => $vendorNameHist,
                     'estimation_no' => $estimationNo,
@@ -1511,9 +1568,17 @@ if ($filterWork === '' || strcasecmp($filterWork, 'All') === 0) {
 $q = trim((string) ($_GET['q'] ?? ''));
 $filterOrderType = trim((string) ($_GET['order_type'] ?? ''));
 $orderTypeFilterOptions = ['Project', 'Retail'];
-if ($filterOrderType !== '' && !in_array($filterOrderType, $orderTypeFilterOptions, true)) {
-    $filterOrderType = '';
+if ($filterOrderType === '' || strcasecmp($filterOrderType, 'All') === 0) {
+    $filterOrderType = 'All';
+} elseif (!in_array($filterOrderType, $orderTypeFilterOptions, true)) {
+    $filterOrderType = 'All';
 }
+$sortBy = trim((string) ($_GET['sort'] ?? 'order_no_desc'));
+$allowedSorts = ['order_no_asc', 'order_no_desc'];
+if (!in_array($sortBy, $allowedSorts, true)) {
+    $sortBy = 'order_no_desc';
+}
+$orderNoSortDir = $sortBy === 'order_no_asc' ? 'ASC' : 'DESC';
 
 $siteTypesFilter = [];
 try {
@@ -1526,7 +1591,7 @@ foreach ($siteTypesFilter as $stRow) {
     $siteTypeFilterMap[(int) $stRow['id']] = (string) $stRow['site_type_name'];
 }
 
-$where = ['1=1'];
+$where = ['COALESCE(is_active, 1) = 1'];
 $params = [];
 // Site Type filter (active orders) / Completed Work
 if ($filterWork === 'Completed Work' || $filterWork === 'Completed') {
@@ -1553,8 +1618,8 @@ if ($filterWork === 'Completed Work' || $filterWork === 'Completed') {
         $filterWork = 'All';
     }
 }
-// All = no extra work/status filter
-if ($filterOrderType !== '') {
+// Order Type All = no filter
+if ($filterOrderType !== '' && $filterOrderType !== 'All') {
     $where[] = 'order_type = ?';
     $params[] = $filterOrderType;
 }
@@ -1585,12 +1650,16 @@ if ($isSalesLead) {
 }
 
 // No JOIN list query — related names + planning hydrated via lookup maps
-// Latest Order No. first (then newest id)
+// Sort by Order No. family; parents before their subs; then 4-1, 4-2…
 $sql = "
     SELECT *
     FROM production_orders
     WHERE " . implode(' AND ', $where) . "
-    ORDER BY CAST(NULLIF(TRIM(order_no), '') AS UNSIGNED) DESC, id DESC
+    ORDER BY
+        CAST(NULLIF(TRIM(SUBSTRING_INDEX(order_no, '-', 1)), '') AS UNSIGNED) {$orderNoSortDir},
+        (COALESCE(parent_order_id, 0) = 0) DESC,
+        CAST(NULLIF(TRIM(SUBSTRING_INDEX(order_no, '-', -1)), '') AS UNSIGNED) ASC,
+        id ASC
 ";
 $stmt = $pdo->prepare($sql);
 $stmt->execute($params);
@@ -1676,7 +1745,7 @@ if ($orders) {
     $ph = implode(',', array_fill(0, count($oidList), '?'));
     $pSt = $pdo->prepare("
         SELECT production_order_id, planning_type, status_id, measured_qty, status_date, complete_date,
-               plant_qty, site_qty, vendor_id, estimation_no, remark, frame_lifting, glass_lifting, updated_by, updated_at
+               plant_qty, site_qty, vendor_id, estimation_no, remark, frame_lifting, glass_lifting, pending_side, updated_by, updated_at
         FROM production_order_planning
         WHERE production_order_id IN ($ph)
     ");
@@ -1732,6 +1801,7 @@ if ($orders) {
             $flatByOrder[$oid]['installation_completed_qty'] = $pr['measured_qty'];
             $flatByOrder[$oid]['installation_frame_lifting'] = trim((string) ($pr['frame_lifting'] ?? ''));
             $flatByOrder[$oid]['installation_glass_lifting'] = trim((string) ($pr['glass_lifting'] ?? ''));
+            $flatByOrder[$oid]['installation_pending_side'] = trim((string) ($pr['pending_side'] ?? ''));
         } elseif ($ptype === 'glass_received') {
             $flatByOrder[$oid]['glass_received_qty'] = $pr['measured_qty'];
             $flatByOrder[$oid]['glass_received_plant_qty'] = $pr['plant_qty'];
@@ -1767,9 +1837,125 @@ if ($orders) {
     unset($ordRow);
 }
 
+// Nest sub-orders under parents for list display (1 level)
+$ordersById = [];
+$childrenByParent = [];
+foreach ($orders as $ordNest) {
+    $nid = (int) ($ordNest['id'] ?? 0);
+    if ($nid <= 0) {
+        continue;
+    }
+    $ordersById[$nid] = $ordNest;
+    $ppid = (int) ($ordNest['parent_order_id'] ?? 0);
+    if ($ppid > 0) {
+        $childrenByParent[$ppid][] = $nid;
+    }
+}
+$displayOrders = [];
+$placedIds = [];
+foreach ($orders as $ordNest) {
+    $nid = (int) ($ordNest['id'] ?? 0);
+    $ppid = (int) ($ordNest['parent_order_id'] ?? 0);
+    // Skip children here — attached under parent (or shown as orphan root if parent missing)
+    if ($ppid > 0 && isset($ordersById[$ppid])) {
+        continue;
+    }
+    $kids = $childrenByParent[$nid] ?? [];
+    if (count($kids) > 1) {
+        usort($kids, static function (int $a, int $b) use ($ordersById): int {
+            return strnatcasecmp(
+                (string) ($ordersById[$a]['order_no'] ?? ''),
+                (string) ($ordersById[$b]['order_no'] ?? '')
+            );
+        });
+    }
+    $ordNest['_is_sub'] = false;
+    $ordNest['_has_children'] = !empty($kids);
+    $ordNest['_child_count'] = count($kids);
+    $ordNest['_parent_label'] = '';
+    $displayOrders[] = $ordNest;
+    $placedIds[$nid] = true;
+    foreach ($kids as $kidId) {
+        if (!isset($ordersById[$kidId]) || isset($placedIds[$kidId])) {
+            continue;
+        }
+        $kid = $ordersById[$kidId];
+        $kid['_is_sub'] = true;
+        $kid['_has_children'] = false;
+        $kid['_child_count'] = 0;
+        $kid['_parent_label'] = trim((string) ($ordNest['project_no'] ?? ''))
+            ?: (trim((string) ($ordNest['order_no'] ?? '')) ?: ('#' . $nid));
+        $displayOrders[] = $kid;
+        $placedIds[$kidId] = true;
+    }
+}
+// Orphans: parent filtered out / missing
+foreach ($orders as $ordNest) {
+    $nid = (int) ($ordNest['id'] ?? 0);
+    if ($nid <= 0 || isset($placedIds[$nid])) {
+        continue;
+    }
+    $ordNest['_is_sub'] = (int) ($ordNest['parent_order_id'] ?? 0) > 0;
+    $ordNest['_has_children'] = !empty($childrenByParent[$nid] ?? []);
+    $ordNest['_child_count'] = count($childrenByParent[$nid] ?? []);
+    $ordNest['_parent_label'] = '';
+    $displayOrders[] = $ordNest;
+}
+$orders = $displayOrders;
+
+// Admin: Installation-pending families pin to top of grid (idea turat aavi jay)
+if (!empty($isAdminView) && $orders) {
+    $orderHasInstallPending = static function (array $row): bool {
+        $frame = trim((string) ($row['installation_frame_lifting'] ?? ''));
+        $glass = trim((string) ($row['installation_glass_lifting'] ?? ''));
+        $comp = isset($row['installation_completed_qty']) && $row['installation_completed_qty'] !== null && $row['installation_completed_qty'] !== ''
+            ? (int) $row['installation_completed_qty']
+            : null;
+        if ($frame === '' || $glass === '' || $comp === null) {
+            return false;
+        }
+        $win = (int) ($row['total_window_qty'] ?? 0);
+        return max(0, $win - $comp) > 0;
+    };
+    $pendingBlocks = [];
+    $normalBlocks = [];
+    $nOrd = count($orders);
+    $iOrd = 0;
+    while ($iOrd < $nOrd) {
+        $block = [$orders[$iOrd]];
+        $iOrd++;
+        // Keep parent + its subs together
+        while ($iOrd < $nOrd && !empty($orders[$iOrd]['_is_sub'])) {
+            $block[] = $orders[$iOrd];
+            $iOrd++;
+        }
+        $blockPending = false;
+        foreach ($block as $bRow) {
+            if ($orderHasInstallPending($bRow)) {
+                $blockPending = true;
+                break;
+            }
+        }
+        foreach ($block as &$bMark) {
+            $bMark['_install_pending_top'] = $blockPending;
+        }
+        unset($bMark);
+        if ($blockPending) {
+            foreach ($block as $bRow) {
+                $pendingBlocks[] = $bRow;
+            }
+        } else {
+            foreach ($block as $bRow) {
+                $normalBlocks[] = $bRow;
+            }
+        }
+    }
+    $orders = array_merge($pendingBlocks, $normalBlocks);
+}
+
 $wonAvailable = [];
 if ($canAdd) {
-    $usedInqIds = $pdo->query("SELECT DISTINCT inquiry_id FROM production_orders WHERE inquiry_id IS NOT NULL")->fetchAll(PDO::FETCH_COLUMN) ?: [];
+    $usedInqIds = $pdo->query("SELECT DISTINCT inquiry_id FROM production_orders WHERE inquiry_id IS NOT NULL AND COALESCE(is_active, 1) = 1")->fetchAll(PDO::FETCH_COLUMN) ?: [];
     $usedInqIds = array_values(array_filter(array_map('intval', $usedInqIds), fn($v) => $v > 0));
     if ($usedInqIds) {
         $phInq = implode(',', array_fill(0, count($usedInqIds), '?'));
@@ -1807,6 +1993,91 @@ try {
 } catch (Throwable $e) {
 }
 $planningStatusesJson = json_encode($planningStatusesByType, JSON_UNESCAPED_UNICODE);
+
+// Default = previous static colors (fallback if DB empty)
+$planAccentStatic = [
+    'raw_material' => ['top' => '#ffffff', 'bottom' => '#fecdd3', 'accent' => '#e11d48'],
+    'hardware' => ['top' => '#ffffff', 'bottom' => '#fdba74', 'accent' => '#c2410c'],
+    'measurement_inform' => ['top' => '#ffffff', 'bottom' => '#93c5fd', 'accent' => '#1d4ed8'],
+    'final_measurement' => ['top' => '#ffffff', 'bottom' => '#86efac', 'accent' => '#15803d'],
+    'final_production_approval' => ['top' => '#ffffff', 'bottom' => '#fdba74', 'accent' => '#c2410c'],
+    'final_production_size' => ['top' => '#ffffff', 'bottom' => '#f9a8d4', 'accent' => '#be185d'],
+    'production_report_print' => ['top' => '#ffffff', 'bottom' => '#c4b5fd', 'accent' => '#6d28d9'],
+    'production_report_cross_check' => ['top' => '#ffffff', 'bottom' => '#67e8f9', 'accent' => '#0e7490'],
+    'production_planning_report' => ['top' => '#ffffff', 'bottom' => '#fdba74', 'accent' => '#c2410c'],
+    'plited_integrated_order' => ['top' => '#ffffff', 'bottom' => '#fed7aa', 'accent' => '#ea580c'],
+    'material_coating' => ['top' => '#ffffff', 'bottom' => '#fde68a', 'accent' => '#b45309'],
+    'hardware_status' => ['top' => '#ffffff', 'bottom' => '#fdba74', 'accent' => '#c2410c'],
+    'glass_order_intimation' => ['top' => '#ffffff', 'bottom' => '#a5f3fc', 'accent' => '#0891b2'],
+    'glass_type_plant_site' => ['top' => '#ffffff', 'bottom' => '#bfdbfe', 'accent' => '#1d4ed8'],
+    'glass_order' => ['top' => '#ffffff', 'bottom' => '#fdba74', 'accent' => '#ea580c'],
+    'glass_received' => ['top' => '#ffffff', 'bottom' => '#86efac', 'accent' => '#15803d'],
+    'fabrication' => ['top' => '#ffffff', 'bottom' => '#fdba74', 'accent' => '#c2410c'],
+    'expected_completion' => ['top' => '#ffffff', 'bottom' => '#c4b5fd', 'accent' => '#6d28d9'],
+    'quality_check' => ['top' => '#ffffff', 'bottom' => '#93c5fd', 'accent' => '#1d4ed8'],
+    'packing' => ['top' => '#ffffff', 'bottom' => '#fde68a', 'accent' => '#b45309'],
+    'dispatch' => ['top' => '#ffffff', 'bottom' => '#86efac', 'accent' => '#15803d'],
+    'installation' => ['top' => '#ffffff', 'bottom' => '#86efac', 'accent' => '#15803d'],
+];
+$planAccent = $planAccentStatic;
+try {
+    foreach ([
+        'card_color' => "ALTER TABLE planning_master_types ADD COLUMN card_color VARCHAR(20) DEFAULT NULL AFTER display_order",
+        'card_accent' => "ALTER TABLE planning_master_types ADD COLUMN card_accent VARCHAR(20) DEFAULT NULL AFTER card_color",
+    ] as $col => $ddl) {
+        try {
+            $pdo->query("SELECT `$col` FROM planning_master_types LIMIT 1");
+        } catch (Throwable $e) {
+            try {
+                $pdo->exec($ddl);
+            } catch (Throwable $e2) {
+            }
+        }
+    }
+    // Seed missing DB colors once per session (avoid slow UPDATEs every page load)
+    if (empty($_SESSION['_plan_card_color_seeded'])) {
+        $seedRows = $pdo->query("SELECT id, type_key, card_color, card_accent FROM planning_master_types")->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        $seedUpd = $pdo->prepare("UPDATE planning_master_types SET card_color = ?, card_accent = ? WHERE id = ?");
+        foreach ($seedRows as $sr) {
+            $key = (string) ($sr['type_key'] ?? '');
+            $def = $planAccentStatic[$key] ?? null;
+            if (!$def) {
+                continue;
+            }
+            $c = trim((string) ($sr['card_color'] ?? ''));
+            $a = trim((string) ($sr['card_accent'] ?? ''));
+            if ($c === '' || $a === '') {
+                $seedUpd->execute([
+                    $c !== '' ? $c : $def['bottom'],
+                    $a !== '' ? $a : $def['accent'],
+                    (int) $sr['id'],
+                ]);
+            }
+        }
+        $_SESSION['_plan_card_color_seeded'] = 1;
+    }
+    $dbColors = $pdo->query("
+        SELECT type_key, card_color, card_accent
+        FROM planning_master_types
+        WHERE is_active = 1
+    ")->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    foreach ($dbColors as $dc) {
+        $tk = (string) ($dc['type_key'] ?? '');
+        if ($tk === '') {
+            continue;
+        }
+        $bottom = trim((string) ($dc['card_color'] ?? ''));
+        $accent = trim((string) ($dc['card_accent'] ?? ''));
+        $fallback = $planAccentStatic[$tk] ?? ['top' => '#ffffff', 'bottom' => '#e2e8f0', 'accent' => '#64748b'];
+        $planAccent[$tk] = [
+            'top' => '#ffffff',
+            'bottom' => ($bottom !== '' && preg_match('/^#[0-9A-Fa-f]{6}$/', $bottom)) ? $bottom : $fallback['bottom'],
+            'accent' => ($accent !== '' && preg_match('/^#[0-9A-Fa-f]{6}$/', $accent)) ? $accent : $fallback['accent'],
+        ];
+    }
+} catch (Throwable $e) {
+    $planAccent = $planAccentStatic;
+}
 
 $glassVendors = [];
 try {
@@ -1965,14 +2236,14 @@ include dirname(__DIR__) . '/includes/header.php';
 <div class="card border-0 shadow-sm fade-in mb-4">
     <div class="card-body">
         <form method="GET" class="row g-2 align-items-end">
-            <div class="col-md-4">
+            <div class="col-md-3">
                 <label class="form-label text-muted small fw-bold mb-1">Search</label>
                 <input type="text" name="q" value="<?= htmlspecialchars($q) ?>" class="form-control" placeholder="Search by project no, name, lead or inquiry">
             </div>
             <div class="col-md-2">
                 <label class="form-label text-muted small fw-bold mb-1">Order Type</label>
-                <select name="order_type" class="form-select js-select2" data-placeholder="All order types">
-                    <option value="">All</option>
+                <select name="order_type" class="form-select js-select2" data-placeholder="Select order type">
+                    <option value="All" <?= $filterOrderType === 'All' ? 'selected' : '' ?>>All</option>
                     <?php foreach ($orderTypeFilterOptions as $otOpt): ?>
                         <option value="<?= htmlspecialchars($otOpt) ?>" <?= $filterOrderType === $otOpt ? 'selected' : '' ?>>
                             <?= htmlspecialchars($otOpt) ?>
@@ -1980,7 +2251,7 @@ include dirname(__DIR__) . '/includes/header.php';
                     <?php endforeach; ?>
                 </select>
             </div>
-            <div class="col-md-3">
+            <div class="col-md-2">
                 <label class="form-label text-muted small fw-bold mb-1">Site Type</label>
                 <select name="work" class="form-select js-select2" data-placeholder="Select site type">
                     <option value="All" <?= $filterWork === 'All' ? 'selected' : '' ?>>All</option>
@@ -1992,6 +2263,13 @@ include dirname(__DIR__) . '/includes/header.php';
                     <option value="Completed Work" <?= $filterWork === 'Completed Work' ? 'selected' : '' ?>>Completed Work</option>
                 </select>
             </div>
+            <div class="col-md-2">
+                <label class="form-label text-muted small fw-bold mb-1">Sort by Order No.</label>
+                <select name="sort" class="form-select js-select2" data-placeholder="Sort">
+                    <option value="order_no_desc" <?= $sortBy === 'order_no_desc' ? 'selected' : '' ?>>Order No. High → Low</option>
+                    <option value="order_no_asc" <?= $sortBy === 'order_no_asc' ? 'selected' : '' ?>>Order No. Low → High</option>
+                </select>
+            </div>
             <div class="col-md-3 d-flex gap-2">
                 <button type="submit" class="btn btn-primary">Filter</button>
                 <a href="<?= BASE_URL ?>pages/production.php" class="btn btn-outline-secondary">Reset</a>
@@ -2001,30 +2279,6 @@ include dirname(__DIR__) . '/includes/header.php';
                     </div>
 
 <?php
-$planAccent = [
-    'raw_material' => ['top' => '#ffffff', 'bottom' => '#fecdd3', 'accent' => '#e11d48'],
-    'hardware' => ['top' => '#ffffff', 'bottom' => '#fdba74', 'accent' => '#c2410c'],
-    'measurement_inform' => ['top' => '#ffffff', 'bottom' => '#93c5fd', 'accent' => '#1d4ed8'],
-    'final_measurement' => ['top' => '#ffffff', 'bottom' => '#86efac', 'accent' => '#15803d'],
-    'final_production_approval' => ['top' => '#ffffff', 'bottom' => '#fdba74', 'accent' => '#c2410c'],
-    'final_production_size' => ['top' => '#ffffff', 'bottom' => '#f9a8d4', 'accent' => '#be185d'],
-    'production_report_print' => ['top' => '#ffffff', 'bottom' => '#c4b5fd', 'accent' => '#6d28d9'],
-    'production_report_cross_check' => ['top' => '#ffffff', 'bottom' => '#67e8f9', 'accent' => '#0e7490'],
-    'production_planning_report' => ['top' => '#ffffff', 'bottom' => '#fdba74', 'accent' => '#c2410c'],
-    'plited_integrated_order' => ['top' => '#ffffff', 'bottom' => '#fed7aa', 'accent' => '#ea580c'],
-    'material_coating' => ['top' => '#ffffff', 'bottom' => '#fde68a', 'accent' => '#b45309'],
-    'hardware_status' => ['top' => '#ffffff', 'bottom' => '#fdba74', 'accent' => '#c2410c'],
-    'glass_order_intimation' => ['top' => '#ffffff', 'bottom' => '#a5f3fc', 'accent' => '#0891b2'],
-    'glass_type_plant_site' => ['top' => '#ffffff', 'bottom' => '#bfdbfe', 'accent' => '#1d4ed8'],
-    'glass_order' => ['top' => '#ffffff', 'bottom' => '#fdba74', 'accent' => '#ea580c'],
-    'glass_received' => ['top' => '#ffffff', 'bottom' => '#86efac', 'accent' => '#15803d'],
-    'fabrication' => ['top' => '#ffffff', 'bottom' => '#fdba74', 'accent' => '#c2410c'],
-    'expected_completion' => ['top' => '#ffffff', 'bottom' => '#c4b5fd', 'accent' => '#6d28d9'],
-    'quality_check' => ['top' => '#ffffff', 'bottom' => '#93c5fd', 'accent' => '#1d4ed8'],
-    'packing' => ['top' => '#ffffff', 'bottom' => '#fde68a', 'accent' => '#b45309'],
-    'dispatch' => ['top' => '#ffffff', 'bottom' => '#86efac', 'accent' => '#15803d'],
-    'installation' => ['top' => '#ffffff', 'bottom' => '#86efac', 'accent' => '#15803d'],
-];
 $planShort = [
     'raw_material' => 'Raw Material',
     'hardware' => 'Hardware',
@@ -2380,6 +2634,7 @@ $planOwners = [
                     : null;
                 $frame = trim((string) ($o['installation_frame_lifting'] ?? ''));
                 $glass = trim((string) ($o['installation_glass_lifting'] ?? ''));
+                $pendSide = trim((string) ($o['installation_pending_side'] ?? ''));
                 $win = (int) ($o['total_window_qty'] ?? 0);
                 $pend = $comp !== null ? max(0, $win - $comp) : null;
                 $set = $frame !== '' && $glass !== '' && $comp !== null;
@@ -2392,7 +2647,13 @@ $planOwners = [
                 }
                 if ($comp !== null) {
                     $parts[] = 'Completed ' . $comp;
-                    $parts[] = 'Pending ' . (int) $pend;
+                    $pendLabel = 'Pending ' . (int) $pend;
+                    if ($pend > 0 && $pendSide === 'client') {
+                        $pendLabel .= ' (Client side)';
+                    } elseif ($pend > 0 && $pendSide === 'own') {
+                        $pendLabel .= ' (Own side)';
+                    }
+                    $parts[] = $pendLabel;
                 }
                 return [
                     'status' => $set ? 'Entered' : 'Not set',
@@ -2403,6 +2664,7 @@ $planOwners = [
                     'measured_qty' => $comp,
                     'completed_qty' => $comp,
                     'pending_qty' => $pend,
+                    'pending_side' => $pendSide,
                     'frame_lifting' => $frame,
                     'glass_lifting' => $glass,
                     'status_date' => '',
@@ -2455,34 +2717,108 @@ $planOwners = [
     <?php
         // Admin: all collapsed. Staff/user: all expanded.
         $cardExpanded = !$isAdminView;
+        $isSubOrder = !empty($o['_is_sub']);
+        $isParentGroup = !empty($o['_has_children']);
+        $childCount = (int) ($o['_child_count'] ?? 0);
+        // Parent keeps its own stages; subs also have their own
+        $hideStages = false;
+        $headChecklist = [
+            'measurement_inform' => 'Measurements',
+            'final_production_approval' => 'Final Approval',
+            'production_report_cross_check' => 'Cross check',
+            'material_coating' => 'Coating',
+            'glass_order' => 'Glass Order',
+            'expected_completion' => 'Exp. Completion',
+            'installation' => 'Installation',
+        ];
+        // Parent checklist = all subs complete for each key
+        $parentCheckSet = [];
+        $parentInstallPending = false;
+        if ($isParentGroup) {
+            $childIds = $childrenByParent[(int) $o['id']] ?? [];
+            foreach ($headChecklist as $hcType => $_lbl) {
+                $allOn = $childIds !== [];
+                foreach ($childIds as $cidChk) {
+                    $childRow = $ordersById[$cidChk] ?? null;
+                    if (!$childRow) {
+                        $allOn = false;
+                        break;
+                    }
+                    if ($hcType === 'installation') {
+                        $cFrame = trim((string) ($childRow['installation_frame_lifting'] ?? ''));
+                        $cGlass = trim((string) ($childRow['installation_glass_lifting'] ?? ''));
+                        $cComp = isset($childRow['installation_completed_qty']) && $childRow['installation_completed_qty'] !== null && $childRow['installation_completed_qty'] !== ''
+                            ? (int) $childRow['installation_completed_qty']
+                            : null;
+                        $cWin = (int) ($childRow['total_window_qty'] ?? 0);
+                        $cPend = $cComp !== null ? max(0, $cWin - $cComp) : null;
+                        $cSet = $cFrame !== '' && $cGlass !== '' && $cComp !== null;
+                        if ($cPend !== null && $cPend > 0) {
+                            $parentInstallPending = true;
+                        }
+                        if (!$cSet || ($cPend !== null && $cPend > 0)) {
+                            $allOn = false;
+                            break;
+                        }
+                    } else {
+                        $setName = trim((string) ($childRow[$hcType . '_status_name'] ?? ''));
+                        if ($setName === '') {
+                            $allOn = false;
+                            break;
+                        }
+                    }
+                }
+                $parentCheckSet[$hcType] = $allOn;
+            }
+        }
+        $selfInstallPending = false;
+        if (!$isParentGroup) {
+            $selfPendQty = isset($planCellsAll['installation']['pending_qty']) ? (int) $planCellsAll['installation']['pending_qty'] : 0;
+            $selfInstallPending = !empty($planCellsAll['installation']['set']) && $selfPendQty > 0;
+        }
+        // Red blink + move-to-front: admin only
+        $installHeadPending = $isAdminView
+            && ($isParentGroup ? $parentInstallPending : $selfInstallPending);
     ?>
-    <article class="prod-order-card<?= $isPriorityProject ? ' is-priority' : '' ?><?= $dispatchProjectClass ?><?= $cardExpanded ? ' is-expanded' : ' is-collapsed' ?>" data-order-id="<?= (int) $o['id'] ?>" data-window-qty="<?= (int) $o['total_window_qty'] ?>" data-measurement-inform-set="<?= $measurementInformUnlocked ? '1' : '0' ?>" data-fpa-set="<?= $fpaUnlocked ? '1' : '0' ?>" data-dolly-disha-set="<?= $dollyDishaDone ? '1' : '0' ?>" data-cross-check-set="<?= $crossCheckDone ? '1' : '0' ?>" data-dispatch-set="<?= $dispatchUnlocked ? '1' : '0' ?>" data-planned-dispatch="<?= htmlspecialchars($plannedDispatchYmd) ?>" data-actual-dispatch="<?= htmlspecialchars($actualDispatchYmd) ?>">
-        <div class="prod-order-head" role="button" tabindex="0" data-role="order-toggle" aria-expanded="<?= $cardExpanded ? 'true' : 'false' ?>" title="Expand / collapse project">
+    <article class="prod-order-card<?= $isPriorityProject ? ' is-priority' : '' ?><?= $dispatchProjectClass ?><?= $cardExpanded ? ' is-expanded' : ' is-collapsed' ?><?= $isSubOrder ? ' is-sub-order' : '' ?><?= $isParentGroup ? ' is-parent-group' : '' ?><?= (!empty($o['_install_pending_top']) && $isAdminView) ? ' is-install-pending-top' : '' ?>" data-order-id="<?= (int) $o['id'] ?>" data-window-qty="<?= (int) $o['total_window_qty'] ?>" data-parent-id="<?= (int) ($o['parent_order_id'] ?? 0) ?>" data-measurement-inform-set="<?= $measurementInformUnlocked ? '1' : '0' ?>" data-fpa-set="<?= $fpaUnlocked ? '1' : '0' ?>" data-dolly-disha-set="<?= $dollyDishaDone ? '1' : '0' ?>" data-cross-check-set="<?= $crossCheckDone ? '1' : '0' ?>" data-dispatch-set="<?= $dispatchUnlocked ? '1' : '0' ?>" data-planned-dispatch="<?= htmlspecialchars($plannedDispatchYmd) ?>" data-actual-dispatch="<?= htmlspecialchars($actualDispatchYmd) ?>">
+        <div class="prod-order-head<?= $isAdminView ? '' : ' is-static' ?>"<?= $isAdminView ? ' role="button" tabindex="0" data-role="order-toggle" aria-expanded="' . ($cardExpanded ? 'true' : 'false') . '" title="Expand / collapse project"' : '' ?>>
             <div class="prod-order-sr" title="Order No."><?= htmlspecialchars(trim((string) ($o['order_no'] ?? '')) ?: '—') ?></div>
             <div class="prod-order-head-main">
-                <div class="prod-order-no"><?= htmlspecialchars($o['project_no']) ?><?php if ($isPriorityProject): ?> <span class="prod-priority-badge" data-role="priority-badge">Priority</span><?php endif; ?></div>
+                <div class="prod-order-no">
+                    <?= htmlspecialchars($o['project_no']) ?><?php if ($isPriorityProject): ?> <span class="prod-priority-badge" data-role="priority-badge">Priority</span><?php endif; ?>
+                </div>
                 <h5 class="prod-order-title<?= $titleDispatchClass ?>" data-role="order-title"><?= htmlspecialchars($o['project_name']) ?></h5>
                 <div class="prod-order-head-meta">
                     <span>Order Type <strong><?= htmlspecialchars(trim((string) ($o['order_type'] ?? '')) ?: '—') ?></strong></span>
                 </div>
                         </div>
-            <?php
-            $headChecklist = [
-                'measurement_inform' => 'Measurements',
-                'final_production_approval' => 'Final Approval',
-                'production_report_cross_check' => 'Cross check',
-                'material_coating' => 'Coating',
-                'glass_order' => 'Glass Order',
-                'expected_completion' => 'Exp. Completion',
-            ];
-            ?>
-            <div class="prod-head-checklist" data-role="head-checklist" onclick="event.stopPropagation();">
+            <div class="prod-head-checklist" data-role="head-checklist">
                 <?php foreach ($headChecklist as $hcType => $hcLabel):
-                    $hcSet = !empty($planCellsAll[$hcType]['set']);
-                    $hcTitle = ($planningColumns[$hcType] ?? $hcLabel) . ($hcSet ? ' — Entered' : ' — Not entered');
+                    $hcPendingBlink = ($hcType === 'installation' && $installHeadPending);
+                    if ($isParentGroup) {
+                        $hcSet = !empty($parentCheckSet[$hcType]);
+                        if ($hcType === 'installation' && $hcPendingBlink) {
+                            $hcSet = false;
+                            $hcTitle = ($planningColumns[$hcType] ?? $hcLabel) . ' — Pending (blinking)';
+                        } else {
+                            $hcTitle = ($planningColumns[$hcType] ?? $hcLabel) . ($hcSet ? ' — All subs entered' : ' — Pending on subs');
+                        }
+                    } else {
+                        $hcSet = !empty($planCellsAll[$hcType]['set']);
+                        if ($hcType === 'installation' && $hcPendingBlink) {
+                            $hcSet = false;
+                            $pendSideHc = trim((string) ($planCellsAll['installation']['pending_side'] ?? ''));
+                            $pendSideTxt = $pendSideHc === 'client' ? 'Client side' : ($pendSideHc === 'own' ? 'Own side' : 'Pending');
+                            $hcTitle = ($planningColumns[$hcType] ?? $hcLabel) . ' — ' . $pendSideTxt . ' pending';
+                            $hcLabel = 'Installation · ' . $pendSideTxt;
+                        } else {
+                            $hcTitle = ($planningColumns[$hcType] ?? $hcLabel) . ($hcSet ? ' — Entered' : ' — Not entered');
+                        }
+                    }
+                    $hcClass = $hcPendingBlink ? 'is-pending-blink' : ($hcSet ? 'is-on' : 'is-off');
                 ?>
-                <label class="prod-head-check<?= $hcSet ? ' is-on' : ' is-off' ?>" data-check-type="<?= htmlspecialchars($hcType) ?>" title="<?= htmlspecialchars($hcTitle) ?>">
-                    <input type="checkbox" <?= $hcSet ? 'checked' : '' ?> disabled tabindex="-1">
+                <label class="prod-head-check <?= $hcClass ?>" data-check-type="<?= htmlspecialchars($hcType) ?>" title="<?= htmlspecialchars($hcTitle) ?>">
+                    <input type="checkbox" <?= ($hcSet || $hcPendingBlink) ? 'checked' : '' ?> disabled tabindex="-1">
                     <span><?= htmlspecialchars($hcLabel) ?></span>
                 </label>
                 <?php endforeach; ?>
@@ -2490,23 +2826,30 @@ $planOwners = [
             <div class="prod-order-head-side">
                 <span class="prod-status-badge <?= $statusClass ?>"><?= htmlspecialchars($o['status']) ?></span>
                 <div class="prod-order-actions" data-role="order-actions">
+                    <?php if ($canAdd && !$isSubOrder): ?>
+                        <a href="<?= BASE_URL ?>pages/production_order_create.php?parent_id=<?= (int) $o['id'] ?>" class="btn btn-sm btn-light border" title="Add sub order" data-no-toggle="1">
+                            <i class="bi bi-diagram-3"></i>
+                        </a>
+                    <?php endif; ?>
                     <?php if ($canEdit): ?>
-                        <a href="<?= BASE_URL ?>pages/production_order_create.php?id=<?= (int) $o['id'] ?>" class="btn btn-sm btn-light border" title="Edit" onclick="event.stopPropagation();">
+                        <a href="<?= BASE_URL ?>pages/production_order_create.php?id=<?= (int) $o['id'] ?>" class="btn btn-sm btn-light border" title="Edit" data-no-toggle="1">
                             <i class="bi bi-pencil"></i>
                         </a>
                     <?php endif; ?>
                     <?php if ($canDelete): ?>
-                        <form method="POST" class="d-inline" onclick="event.stopPropagation();" onsubmit="return confirm('Delete this production order?');">
+                        <form method="POST" class="d-inline" data-no-toggle="1" onsubmit="return confirm('<?= $isParentGroup ? 'Delete this parent and all its sub-orders?' : 'Delete this production order?' ?>');">
                             <input type="hidden" name="action" value="delete">
                             <input type="hidden" name="id" value="<?= (int) $o['id'] ?>">
-                            <button type="submit" class="btn btn-sm btn-light border text-danger" title="Delete">
+                            <button type="submit" class="btn btn-sm btn-light border text-danger" title="<?= $isParentGroup ? 'Delete parent + sub-orders' : 'Delete' ?>">
                                 <i class="bi bi-trash"></i>
                             </button>
                         </form>
                     <?php endif; ?>
-                    <button type="button" class="btn btn-sm btn-light border prod-expand-btn" data-role="expand-btn" title="Expand / collapse" onclick="event.stopPropagation(); toggleProdOrderCard(this.closest('.prod-order-card'));">
+                    <?php if ($isAdminView): ?>
+                    <button type="button" class="btn btn-sm btn-light border prod-expand-btn" data-role="expand-btn" title="Expand / collapse" aria-label="Expand or collapse">
                         <i class="bi bi-chevron-down"></i>
                     </button>
+                    <?php endif; ?>
                         </div>
                         </div>
                     </div>
@@ -2579,6 +2922,7 @@ $planOwners = [
             <?php endif; ?>
                     </div>
 
+        <?php if (!$hideStages): ?>
         <div class="prod-stage-grid<?= count($planCells) === 1 ? ' is-single' : '' ?>">
             <?php foreach ($planCells as $ptype => $pc):
                 $acc = $planAccent[$ptype] ?? ['top' => '#fff', 'bottom' => '#e2e8f0', 'accent' => '#64748b'];
@@ -2619,7 +2963,7 @@ $planOwners = [
                     }
                 }
             ?>
-            <div class="prod-stage-card<?= !empty($pc['set']) ? ' is-entered' : ' is-pending' ?><?= $isAdminView ? ' is-admin-view' : '' ?><?= $isMyStage ? ' is-my-stage' : '' ?><?= $dispatchTone ?>" data-order-id="<?= (int) $o['id'] ?>" data-planning-type="<?= htmlspecialchars($ptype) ?>" data-show-meta="<?= $showMeta ? '1' : '0' ?>" data-my-stage="<?= $isMyStage ? '1' : '0' ?>" data-needs-measurement-inform="<?= $needsMeasurementInform ? '1' : '0' ?>" data-needs-fpa="<?= $needsFpa ? '1' : '0' ?>" data-needs-dolly-disha="<?= $needsDollyDisha ? '1' : '0' ?>" data-needs-cross-check="<?= $needsCrossCheck ? '1' : '0' ?>" data-needs-dispatch="<?= $needsDispatch ? '1' : '0' ?>"<?php if ($ptype === 'installation'): ?> data-frame-lifting="<?= htmlspecialchars((string) ($pc['frame_lifting'] ?? ''), ENT_QUOTES) ?>" data-glass-lifting="<?= htmlspecialchars((string) ($pc['glass_lifting'] ?? ''), ENT_QUOTES) ?>"<?php endif; ?> style="--stage-top:<?= htmlspecialchars($acc['top']) ?>;--stage-bottom:<?= htmlspecialchars($acc['bottom']) ?>;--stage-accent:<?= htmlspecialchars($acc['accent']) ?>;">
+            <div class="prod-stage-card<?= !empty($pc['set']) ? ' is-entered' : ' is-pending' ?><?= $isAdminView ? ' is-admin-view' : '' ?><?= $isMyStage ? ' is-my-stage' : '' ?><?= $dispatchTone ?>" data-order-id="<?= (int) $o['id'] ?>" data-planning-type="<?= htmlspecialchars($ptype) ?>" data-show-meta="<?= $showMeta ? '1' : '0' ?>" data-my-stage="<?= $isMyStage ? '1' : '0' ?>" data-needs-measurement-inform="<?= $needsMeasurementInform ? '1' : '0' ?>" data-needs-fpa="<?= $needsFpa ? '1' : '0' ?>" data-needs-dolly-disha="<?= $needsDollyDisha ? '1' : '0' ?>" data-needs-cross-check="<?= $needsCrossCheck ? '1' : '0' ?>" data-needs-dispatch="<?= $needsDispatch ? '1' : '0' ?>"<?php if ($ptype === 'installation'): ?> data-frame-lifting="<?= htmlspecialchars((string) ($pc['frame_lifting'] ?? ''), ENT_QUOTES) ?>" data-glass-lifting="<?= htmlspecialchars((string) ($pc['glass_lifting'] ?? ''), ENT_QUOTES) ?>" data-pending-side="<?= htmlspecialchars((string) ($pc['pending_side'] ?? ''), ENT_QUOTES) ?>"<?php endif; ?> style="--stage-top:<?= htmlspecialchars($acc['top']) ?>;--stage-bottom:<?= htmlspecialchars($acc['bottom']) ?>;--stage-accent:<?= htmlspecialchars($acc['accent']) ?>;">
                 <div class="prod-stage-top">
                     <div class="prod-stage-owners">
                         <?= htmlspecialchars($owners !== '' ? $owners : $short) ?>
@@ -2681,6 +3025,8 @@ $planOwners = [
                                 $instComp = ($pc['measured_qty'] ?? null) !== null ? (int) ($pc['completed_qty'] ?? $pc['measured_qty']) : null;
                                 $instPend = isset($pc['pending_qty']) && $pc['pending_qty'] !== null ? (int) $pc['pending_qty'] : null;
                                 $showInstPend = $instPend !== null && $instPend > 0;
+                                $instPendSide = trim((string) ($pc['pending_side'] ?? ''));
+                                $instPendSideLbl = $instPendSide === 'client' ? 'Client side' : ($instPendSide === 'own' ? 'Own side' : '');
                             ?>
                             <table class="prod-install-grid no-datatable" data-role="install-grid" data-no-datatable="1">
                                 <thead>
@@ -2705,7 +3051,7 @@ $planOwners = [
                                         <td>Glass Lifting</td>
                                         <td data-role="glass-lifting"><?= htmlspecialchars((string) ($pc['glass_lifting'] ?? '—')) ?></td>
                                         <?php if ($showInstPend): ?>
-                                            <td class="prod-install-qty-lbl" data-role="pending-lbl">Pending</td>
+                                            <td class="prod-install-qty-lbl" data-role="pending-lbl">Pending<?= $instPendSideLbl !== '' ? ' (' . htmlspecialchars($instPendSideLbl) . ')' : '' ?></td>
                                             <td class="prod-install-qty-val" data-role="pending-qty"><?= (int) $instPend ?></td>
                                         <?php endif; ?>
                                     </tr>
@@ -2768,6 +3114,7 @@ $planOwners = [
             </div>
             <?php endforeach; ?>
         </div>
+        <?php endif; ?>
 
         <?php $remarksList = $orderRemarksMap[(int) $o['id']] ?? []; ?>
         <div class="prod-order-remark" data-role="order-remark-wrap" data-order-id="<?= (int) $o['id'] ?>">
@@ -2817,6 +3164,47 @@ $planOwners = [
     overflow: hidden;
     display: flex;
     flex-direction: column;
+}
+.prod-order-card.is-sub-order {
+    margin-left: 1.5rem;
+    width: calc(100% - 1.5rem);
+    border-left: 3px solid #0d6efd;
+    box-shadow: 0 4px 16px rgba(13, 110, 253, .08);
+}
+.prod-order-card.is-install-pending-top {
+    border-color: #fecaca;
+    box-shadow: 0 0 0 2px rgba(220, 38, 38, .18), 0 10px 28px rgba(220, 38, 38, .12);
+    background: linear-gradient(180deg, #fef2f2 0%, #fff 38%);
+}
+.prod-order-card.is-install-pending-top .prod-order-head {
+    background: linear-gradient(90deg, #fee2e2 0%, #fff5f5 50%, #fff 100%);
+    border-bottom-color: #fecaca;
+}
+html:not([data-theme="light"]) .prod-order-card.is-install-pending-top {
+    border-color: #7f1d1d;
+    background: linear-gradient(180deg, #450a0a 0%, #0f172a 42%);
+    box-shadow: 0 0 0 2px rgba(239, 68, 68, .28), 0 10px 28px rgba(127, 29, 29, .35);
+}
+html:not([data-theme="light"]) .prod-order-card.is-install-pending-top .prod-order-head {
+    background: linear-gradient(90deg, #7f1d1d 0%, #1e293b 55%, #0f172a 100%);
+    border-bottom-color: #991b1b;
+}
+.prod-order-card.is-parent-group {
+    border-color: #cbd5e1;
+    background: linear-gradient(180deg, #f8fafc 0%, #fff 40%);
+}
+html:not([data-theme="light"]) .prod-order-card.is-sub-order {
+    border-left-color: #60a5fa;
+    background: #0f172a;
+}
+html:not([data-theme="light"]) .prod-order-card.is-parent-group {
+    background: linear-gradient(180deg, #1e293b 0%, #0f172a 40%);
+}
+@media (max-width: 768px) {
+    .prod-order-card.is-sub-order {
+        margin-left: .75rem;
+        width: calc(100% - .75rem);
+    }
 }
 .prod-order-card.is-priority {
     border: 2px solid #dc2626;
@@ -2869,10 +3257,15 @@ $planOwners = [
     padding: 1rem 1rem .75rem;
     border-bottom: 1px solid #f1f5f9;
     align-items: flex-start;
-    cursor: pointer;
     user-select: none;
 }
-.prod-order-head:hover {
+.prod-order-head[data-role="order-toggle"] {
+    cursor: pointer;
+}
+.prod-order-head.is-static {
+    cursor: default;
+}
+.prod-order-head[data-role="order-toggle"]:hover {
     background: rgba(37, 99, 235, .03);
 }
 .prod-order-card.is-collapsed .prod-order-head {
@@ -3057,6 +3450,55 @@ html:not([data-theme="light"]) .prod-order-head-meta strong {
 }
 .prod-head-check.is-off input {
     opacity: .45;
+}
+.prod-head-check.is-pending-blink {
+    background: #dc2626;
+    border-color: #b91c1c;
+    color: #ffffff;
+    font-weight: 800;
+    font-size: 12px;
+    padding: 5px 11px 5px 8px;
+    letter-spacing: .01em;
+    box-shadow: 0 0 0 0 rgba(220, 38, 38, .65);
+    transform: scale(1.06);
+    z-index: 2;
+    animation: prod-install-pending-blink 1s ease-in-out infinite;
+}
+.prod-head-check.is-pending-blink input {
+    border-color: #ffffff;
+    background: #7f1d1d;
+    opacity: 1;
+}
+.prod-head-check.is-pending-blink input:checked::after {
+    content: '';
+    position: absolute;
+    left: 3px;
+    top: 0px;
+    width: 4px;
+    height: 8px;
+    border: solid #ffffff;
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+}
+@keyframes prod-install-pending-blink {
+    0%, 100% {
+        opacity: 1;
+        box-shadow: 0 2px 10px rgba(220, 38, 38, .45), 0 0 0 0 rgba(220, 38, 38, .55);
+        filter: brightness(1);
+        transform: scale(1.06);
+    }
+    50% {
+        opacity: .85;
+        box-shadow: 0 2px 14px rgba(220, 38, 38, .55), 0 0 0 7px rgba(220, 38, 38, 0);
+        filter: brightness(1.15);
+        transform: scale(1.1);
+    }
+}
+html:not([data-theme="light"]) .prod-head-check.is-pending-blink {
+    background: #ef4444;
+    border-color: #fca5a5;
+    color: #ffffff;
+    box-shadow: 0 0 0 1px rgba(248, 113, 113, .5), 0 4px 16px rgba(220, 38, 38, .45);
 }
 html:not([data-theme="light"]) .prod-head-check {
     background: rgba(255, 255, 255, .05);
@@ -3867,9 +4309,23 @@ html:not([data-theme="light"]) #planningUpdateModal .alert-warning .text-danger 
                                 <label class="form-label fw-bold small" for="pu_install_completed_qty">Completed QTY <span class="text-danger">*</span></label>
                                 <input type="number" min="0" step="1" name="measured_qty" id="pu_install_completed_qty" class="form-control" placeholder="Enter completed quantity" oninput="syncInstallationPending()">
                             </div>
-                            <div class="mb-0">
+                            <div class="mb-2">
                                 <label class="form-label fw-bold small" for="pu_install_pending_qty">Pending QTY</label>
                                 <input type="number" id="pu_install_pending_qty" class="form-control bg-light" value="0" readonly tabindex="-1">
+                            </div>
+                            <div id="pu_pending_side_wrap" style="display:none;">
+                                <div class="form-label fw-bold small mb-1">Pending from <span class="text-danger">*</span></div>
+                                <div class="d-flex flex-wrap gap-3">
+                                    <div class="form-check">
+                                        <input class="form-check-input" type="checkbox" id="pu_pending_client" value="client">
+                                        <label class="form-check-label" for="pu_pending_client">Client side pending</label>
+                                    </div>
+                                    <div class="form-check">
+                                        <input class="form-check-input" type="checkbox" id="pu_pending_own" value="own">
+                                        <label class="form-check-label" for="pu_pending_own">Own side pending</label>
+                                    </div>
+                                </div>
+                                <input type="hidden" name="pending_side" id="pu_pending_side" value="">
                             </div>
                         </div>
                     </div>
@@ -3972,46 +4428,61 @@ const CURRENT_USER_ID = <?= (int) $currentUserId ?>;
 const IS_ADMIN_VIEW = <?= $isAdminView ? 'true' : 'false' ?>;
 window.CURRENT_WORK_FILTER = <?= json_encode($filterWork, JSON_UNESCAPED_UNICODE) ?>;
 
-/** Admin: accordion (one open). Staff/user: toggle only that card (others stay expanded). */
+/** Admin only: click anywhere on card head → expand; click again → collapse. Staff: always open. */
+function setProdOrderCardOpen(card, open) {
+    if (!card || !IS_ADMIN_VIEW) return;
+    open = !!open;
+    card.classList.toggle('is-expanded', open);
+    card.classList.toggle('is-collapsed', !open);
+    const head = card.querySelector('[data-role="order-toggle"]');
+    if (head) head.setAttribute('aria-expanded', open ? 'true' : 'false');
+    try {
+        const id = card.getAttribute('data-order-id') || '';
+        if (id) {
+            const key = 'prod_card_open_' + id;
+            if (open) sessionStorage.setItem(key, '1');
+            else sessionStorage.removeItem(key);
+        }
+    } catch (e) {}
+}
+
 function toggleProdOrderCard(card, forceOpen) {
-    if (!card) return;
+    if (!card || !IS_ADMIN_VIEW) return;
     const willOpen = typeof forceOpen === 'boolean'
         ? forceOpen
         : !card.classList.contains('is-expanded');
-    if (IS_ADMIN_VIEW) {
-        document.querySelectorAll('.prod-order-card.is-expanded').forEach(function (other) {
-            if (other === card) return;
-            other.classList.remove('is-expanded');
-            other.classList.add('is-collapsed');
-            const t = other.querySelector('[data-role="order-toggle"]');
-            if (t) t.setAttribute('aria-expanded', 'false');
-        });
-    }
-    card.classList.toggle('is-expanded', willOpen);
-    card.classList.toggle('is-collapsed', !willOpen);
-    const toggle = card.querySelector('[data-role="order-toggle"]');
-    if (toggle) toggle.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
-    if (willOpen) {
-        try {
-            card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-        } catch (e) {}
-    }
+    setProdOrderCardOpen(card, willOpen);
 }
 
-document.addEventListener('click', function (e) {
-    const head = e.target.closest('.prod-order-head[data-role="order-toggle"]');
-    if (!head) return;
-    if (e.target.closest('[data-role="order-actions"]')) return;
-    const card = head.closest('.prod-order-card');
-    toggleProdOrderCard(card);
-});
-document.addEventListener('keydown', function (e) {
-    if (e.key !== 'Enter' && e.key !== ' ') return;
-    const head = e.target.closest('.prod-order-head[data-role="order-toggle"]');
-    if (!head) return;
-    e.preventDefault();
-    toggleProdOrderCard(head.closest('.prod-order-card'));
-});
+if (IS_ADMIN_VIEW) {
+    document.addEventListener('click', function (e) {
+        const head = e.target.closest('.prod-order-head[data-role="order-toggle"]');
+        if (!head) return;
+        // Only skip Edit / Delete / Add-sub — checklist + empty area + chevron all toggle
+        if (e.target.closest('[data-no-toggle="1"]')) return;
+        e.preventDefault();
+        toggleProdOrderCard(head.closest('.prod-order-card'));
+    });
+    document.addEventListener('keydown', function (e) {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        const head = e.target.closest('.prod-order-head[data-role="order-toggle"]');
+        if (!head) return;
+        if (e.target.closest('[data-no-toggle="1"]')) return;
+        e.preventDefault();
+        toggleProdOrderCard(head.closest('.prod-order-card'));
+    });
+    document.addEventListener('DOMContentLoaded', function () {
+        document.querySelectorAll('.prod-order-card[data-order-id]').forEach(function (card) {
+            const id = card.getAttribute('data-order-id') || '';
+            if (!id) return;
+            try {
+                if (sessionStorage.getItem('prod_card_open_' + id) === '1') {
+                    setProdOrderCardOpen(card, true);
+                }
+            } catch (e) {}
+        });
+    });
+}
 
 function dayWord(n) {
     n = Math.abs(Number(n) || 0);
@@ -4232,6 +4703,34 @@ function syncGlassPlantSiteExpFields(opts) {
     }
 }
 
+function syncInstallPendingSide(side) {
+    const clientEl = document.getElementById('pu_pending_client');
+    const ownEl = document.getElementById('pu_pending_own');
+    const hiddenEl = document.getElementById('pu_pending_side');
+    if (!clientEl || !ownEl || !hiddenEl) return;
+    if (side === 'client') {
+        clientEl.checked = true;
+        ownEl.checked = false;
+        hiddenEl.value = 'client';
+    } else if (side === 'own') {
+        ownEl.checked = true;
+        clientEl.checked = false;
+        hiddenEl.value = 'own';
+    } else {
+        clientEl.checked = false;
+        ownEl.checked = false;
+        hiddenEl.value = '';
+    }
+}
+
+function setInstallLiftSelect(el, value) {
+    if (!el) return;
+    el.value = value;
+    if (window.jQuery && jQuery.fn.select2 && jQuery(el).hasClass('js-select2')) {
+        try { jQuery(el).val(value).trigger('change.select2'); } catch (e) {}
+    }
+}
+
 function syncInstallationPending() {
     const type = document.getElementById('pu_planning_type')?.value || '';
     const fmWrap = document.getElementById('pu_fm_pending_wrap');
@@ -4239,12 +4738,28 @@ function syncInstallationPending() {
     const pendShow = document.getElementById('pu_install_pending_qty');
     const installQtyEl = document.getElementById('pu_install_completed_qty');
     const fmQtyEl = document.getElementById('pu_measured_qty');
+    const pendSideWrap = document.getElementById('pu_pending_side_wrap');
+    const frameLiftEl = document.getElementById('pu_frame_lifting');
+    const glassLiftEl = document.getElementById('pu_glass_lifting');
     const wq = Number(winEl?.value || 0);
     const cq = Number((type === 'installation' ? installQtyEl : fmQtyEl)?.value || 0);
     const pending = Math.max(0, wq - cq);
 
     if (type === 'installation' && pendShow) {
         pendShow.value = String(pending);
+    }
+    // Full completed qty → Frame/Glass auto Complete (order will save as Completed)
+    if (type === 'installation' && wq > 0 && pending === 0 && String(installQtyEl?.value || '') !== '') {
+        setInstallLiftSelect(frameLiftEl, 'Complete');
+        setInstallLiftSelect(glassLiftEl, 'Complete');
+    }
+    if (pendSideWrap) {
+        if (type === 'installation' && pending > 0) {
+            pendSideWrap.style.display = '';
+        } else {
+            pendSideWrap.style.display = 'none';
+            if (type === 'installation') syncInstallPendingSide('');
+        }
     }
 
     // Final Measurement + Partial → live pending under qty
@@ -4734,6 +5249,7 @@ function openPlanningUpdate(orderId, projectNo, planningType, currentStatusId, m
         const stageCard = document.querySelector('.prod-stage-card[data-order-id="' + orderId + '"][data-planning-type="installation"]');
         const frameVal = stageCard ? (stageCard.getAttribute('data-frame-lifting') || '') : '';
         const glassVal = stageCard ? (stageCard.getAttribute('data-glass-lifting') || '') : '';
+        const pendSideVal = stageCard ? (stageCard.getAttribute('data-pending-side') || '') : '';
         if (frameLiftEl) {
             frameLiftEl.required = false;
             frameLiftEl.value = frameVal;
@@ -4742,9 +5258,14 @@ function openPlanningUpdate(orderId, projectNo, planningType, currentStatusId, m
             glassLiftEl.required = false;
             glassLiftEl.value = glassVal;
         }
+        syncInstallationPending();
+        syncInstallPendingSide(pendSideVal === 'client' || pendSideVal === 'own' ? pendSideVal : '');
     } else {
         if (frameLiftEl) { frameLiftEl.required = false; frameLiftEl.value = ''; }
         if (glassLiftEl) { glassLiftEl.required = false; glassLiftEl.value = ''; }
+        syncInstallPendingSide('');
+        const pendSideWrapOff = document.getElementById('pu_pending_side_wrap');
+        if (pendSideWrapOff) pendSideWrapOff.style.display = 'none';
     }
     if (vendorEl) vendorEl.required = false;
     if (estEl) {
@@ -5099,7 +5620,7 @@ function applyPlanningLiveRow(row) {
     card.classList.toggle('is-entered', isEntered);
     card.classList.toggle('is-pending', !isEntered);
     // Collapsed-row checklist: sync entered / not-entered for key stages
-    const headCheckTypes = ['measurement_inform', 'final_production_approval', 'production_report_cross_check', 'material_coating', 'glass_order', 'expected_completion'];
+    const headCheckTypes = ['measurement_inform', 'final_production_approval', 'production_report_cross_check', 'material_coating', 'glass_order', 'expected_completion', 'installation'];
     if (headCheckTypes.includes(row.planning_type)) {
         const orderCardForCheck = document.querySelector('.prod-order-card[data-order-id="' + row.order_id + '"]');
         const checkLbl = orderCardForCheck
@@ -5107,11 +5628,29 @@ function applyPlanningLiveRow(row) {
             : null;
         if (checkLbl) {
             const cb = checkLbl.querySelector('input[type="checkbox"]');
-            if (cb) cb.checked = !!isEntered;
-            checkLbl.classList.toggle('is-on', !!isEntered);
-            checkLbl.classList.toggle('is-off', !isEntered);
             const baseTitle = checkLbl.querySelector('span') ? checkLbl.querySelector('span').textContent : row.planning_type;
-            checkLbl.title = baseTitle + (isEntered ? ' — Entered' : ' — Not entered');
+            let on = !!isEntered;
+            let blink = false;
+            if (row.planning_type === 'installation') {
+                const pendNum = row.pending_qty != null ? Number(row.pending_qty) : null;
+                blink = IS_ADMIN_VIEW && on && pendNum !== null && pendNum > 0;
+                on = on && !blink;
+                const spanEl = checkLbl.querySelector('span');
+                if (blink) {
+                    const sideTxt = row.pending_side === 'client' ? 'Client side' : (row.pending_side === 'own' ? 'Own side' : 'Pending');
+                    checkLbl.title = 'Installation — ' + sideTxt + ' pending';
+                    if (spanEl) spanEl.textContent = 'Installation · ' + sideTxt;
+                } else {
+                    checkLbl.title = baseTitle + (on ? ' — Entered' : ' — Not entered');
+                    if (spanEl) spanEl.textContent = 'Installation';
+                }
+            } else {
+                checkLbl.title = baseTitle + (on ? ' — Entered' : ' — Not entered');
+            }
+            if (cb) cb.checked = !!(on || blink);
+            checkLbl.classList.toggle('is-on', !!on);
+            checkLbl.classList.toggle('is-off', !on && !blink);
+            checkLbl.classList.toggle('is-pending-blink', !!blink);
         }
     }
     if (row.planning_type === 'production_report_cross_check') {
@@ -5189,6 +5728,8 @@ function applyPlanningLiveRow(row) {
         } else if (row.planning_type === 'installation') {
             if (row.frame_lifting) card.setAttribute('data-frame-lifting', String(row.frame_lifting));
             if (row.glass_lifting) card.setAttribute('data-glass-lifting', String(row.glass_lifting));
+            if (row.pending_side) card.setAttribute('data-pending-side', String(row.pending_side));
+            else card.removeAttribute('data-pending-side');
             const orderCard = card.closest('.prod-order-card');
             const wq = Number(row.window_qty != null ? row.window_qty : (orderCard ? orderCard.getAttribute('data-window-qty') : 0) || 0);
             const frameTxt = row.frame_lifting ? escHtml(row.frame_lifting) : '—';
@@ -5198,13 +5739,15 @@ function applyPlanningLiveRow(row) {
                 ? (row.pending_qty != null ? Number(row.pending_qty) : Math.max(0, wq - Number(qty)))
                 : null;
             const showPend = pendNum !== null && pendNum > 0;
+            const pendSideLbl = row.pending_side === 'client' ? 'Client side' : (row.pending_side === 'own' ? 'Own side' : '');
+            const pendLblTxt = 'Pending' + (showPend && pendSideLbl ? (' (' + pendSideLbl + ')') : '');
             extraEl.style.display = '';
             let installBody = '';
             if (showPend) {
                 installBody = '<tr><td>Frame Lifting</td><td data-role="frame-lifting">' + frameTxt + '</td>'
                     + '<td class="prod-install-qty-lbl">Completed</td><td class="prod-install-qty-val" data-role="qty">' + qtyTxt + '</td></tr>'
                     + '<tr><td>Glass Lifting</td><td data-role="glass-lifting">' + glassTxt + '</td>'
-                    + '<td class="prod-install-qty-lbl" data-role="pending-lbl">Pending</td><td class="prod-install-qty-val" data-role="pending-qty">' + escHtml(pendNum) + '</td></tr>';
+                    + '<td class="prod-install-qty-lbl" data-role="pending-lbl">' + escHtml(pendLblTxt) + '</td><td class="prod-install-qty-val" data-role="pending-qty">' + escHtml(pendNum) + '</td></tr>';
             } else {
                 installBody = '<tr><td>Frame Lifting</td><td data-role="frame-lifting">' + frameTxt + '</td>'
                     + '<td rowspan="2" class="prod-install-qty-lbl">Completed</td><td rowspan="2" class="prod-install-qty-val" data-role="qty">' + qtyTxt + '</td></tr>'
@@ -5383,11 +5926,37 @@ async function refreshPlanningLive(forceHistory) {
         });
     }
 
+    const pendClientEl = document.getElementById('pu_pending_client');
+    const pendOwnEl = document.getElementById('pu_pending_own');
+    if (pendClientEl) {
+        pendClientEl.addEventListener('change', function () {
+            if (pendClientEl.checked) syncInstallPendingSide('client');
+            else if (!pendOwnEl?.checked) syncInstallPendingSide('');
+        });
+    }
+    if (pendOwnEl) {
+        pendOwnEl.addEventListener('change', function () {
+            if (pendOwnEl.checked) syncInstallPendingSide('own');
+            else if (!pendClientEl?.checked) syncInstallPendingSide('');
+        });
+    }
+
     const form = document.querySelector('#planningUpdateModal form');
     if (form) {
         form.addEventListener('submit', async function (e) {
             e.preventDefault();
             if (!validateFinalMeasurementPartialQty()) return;
+            const planType = document.getElementById('pu_planning_type')?.value || '';
+            if (planType === 'installation') {
+                syncInstallationPending();
+                const pendQty = Number(document.getElementById('pu_install_pending_qty')?.value || 0);
+                const pendSide = document.getElementById('pu_pending_side')?.value || '';
+                if (pendQty > 0 && pendSide !== 'client' && pendSide !== 'own') {
+                    if (typeof showToast === 'function') showToast('Please select Client side pending or Own side pending.', 'error', 3000);
+                    else alert('Please select Client side pending or Own side pending.');
+                    return;
+                }
+            }
             const fd = new FormData(form);
             fd.set('ajax', '1');
             const btn = form.querySelector('button[type="submit"]');

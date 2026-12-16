@@ -494,18 +494,19 @@ function ensurePendingProductionEntryNotifications(PDO $pdo, int $userId, bool $
         $ordSt = $pdo->prepare("
             SELECT po.id, po.project_no
             FROM production_orders po
-            WHERE (
+            WHERE COALESCE(po.is_active, 1) = 1
+              AND (
                 EXISTS (SELECT 1 FROM inquiries i WHERE i.id = po.inquiry_id AND i.assigned_to = ?)
                 OR (? <> '' AND UPPER(TRIM(po.lead_name)) = UPPER(?))
                 OR (? <> '' AND UPPER(TRIM(po.lead_name)) = UPPER(?))
-            )
+              )
             ORDER BY po.id DESC
             LIMIT 200
         ");
         $ordSt->execute([$userId, $uName, $uName, $uUser, $uUser]);
         $orders = $ordSt->fetchAll(PDO::FETCH_ASSOC) ?: [];
     } else {
-        $orders = $pdo->query("SELECT id, project_no FROM production_orders ORDER BY id DESC LIMIT 200")->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        $orders = $pdo->query("SELECT id, project_no FROM production_orders WHERE COALESCE(is_active, 1) = 1 ORDER BY id DESC LIMIT 200")->fetchAll(PDO::FETCH_ASSOC) ?: [];
     }
     $clearStmt = $pdo->prepare("
         UPDATE notifications
@@ -886,7 +887,7 @@ function ensureProductionPlanningSchema(PDO $pdo): void {
 /** Extra planning fields: measured qty, dates, plant/site glass qty, vendor, estimation, remark. */
 function ensureProductionPlanningExtraCols(PDO $pdo): void {
     static $ready = false;
-    if ($ready || !empty($_SESSION['_prod_plan_extra_cols_v7'])) {
+    if ($ready || !empty($_SESSION['_prod_plan_extra_cols_v8'])) {
         $ready = true;
         return;
     }
@@ -901,6 +902,7 @@ function ensureProductionPlanningExtraCols(PDO $pdo): void {
         'remark' => "ALTER TABLE production_order_planning ADD COLUMN remark TEXT DEFAULT NULL AFTER estimation_no",
         'frame_lifting' => "ALTER TABLE production_order_planning ADD COLUMN frame_lifting VARCHAR(40) DEFAULT NULL AFTER remark",
         'glass_lifting' => "ALTER TABLE production_order_planning ADD COLUMN glass_lifting VARCHAR(40) DEFAULT NULL AFTER frame_lifting",
+        'pending_side' => "ALTER TABLE production_order_planning ADD COLUMN pending_side VARCHAR(20) DEFAULT NULL AFTER glass_lifting",
     ];
     foreach ($cols as $col => $ddl) {
         try {
@@ -917,9 +919,10 @@ function ensureProductionPlanningExtraCols(PDO $pdo): void {
         $_SESSION['_prod_plan_extra_cols_v3'],
         $_SESSION['_prod_plan_extra_cols_v4'],
         $_SESSION['_prod_plan_extra_cols_v5'],
-        $_SESSION['_prod_plan_extra_cols_v6']
+        $_SESSION['_prod_plan_extra_cols_v6'],
+        $_SESSION['_prod_plan_extra_cols_v7']
     );
-    $_SESSION['_prod_plan_extra_cols_v7'] = 1;
+    $_SESSION['_prod_plan_extra_cols_v8'] = 1;
     $ready = true;
 }
 
@@ -1187,10 +1190,10 @@ function migrateLiftingIntoInstallation(PDO $pdo): void {
     try {
         ensureProductionPlanningExtraCols($pdo);
         $pdo->prepare("INSERT IGNORE INTO planning_master_types (type_key, type_name, display_order, is_active) VALUES (?, ?, ?, 1)")
-            ->execute(['installation', 'Installation / Frame & Glass Lifting', 26]);
+            ->execute(['installation', 'Installation / Frame & Glass Lifting', 22]);
         $pdo->prepare("INSERT IGNORE INTO planning_status_masters (type, status_name, display_order, is_active) VALUES (?, ?, ?, 1)")
             ->execute(['installation', 'Entered', 1]);
-        $pdo->prepare("UPDATE planning_master_types SET type_name = ? WHERE type_key = 'installation'")
+        $pdo->prepare("UPDATE planning_master_types SET type_name = ?, display_order = 22 WHERE type_key = 'installation'")
             ->execute(['Installation / Frame & Glass Lifting']);
 
         $liftRows = $pdo->query("
@@ -1571,14 +1574,27 @@ function ensureRawMaterialPlanners(PDO $pdo): void {
         $typeIns->execute(['glass_order_intimation', 'Glass Order Intimation status', 13]);
         $typeIns->execute(['glass_type_plant_site', 'Glass Type / Ordered Qty / Exp. Delivery', 14]);
         migrateGlassExpDeliveryIntoGlassType($pdo);
-        $typeIns->execute(['glass_order', 'Glass Order Status', 17]);
-        $typeIns->execute(['glass_received', 'Glass received Status', 18]);
-        $typeIns->execute(['fabrication', 'Fabrication', 19]);
-        $typeIns->execute(['expected_completion', 'Expected Completion Date', 20]);
-        $typeIns->execute(['quality_check', 'Quality Check', 21]);
-        $typeIns->execute(['packing', 'Packing', 22]);
-        $typeIns->execute(['dispatch', 'Dispatch Status & Date', 23]);
-        $typeIns->execute(['installation', 'Installation / Frame & Glass Lifting', 26]);
+        $typeIns->execute(['glass_order', 'Glass Order Status', 15]);
+        $typeIns->execute(['glass_received', 'Glass received Status', 16]);
+        $typeIns->execute(['fabrication', 'Fabrication', 17]);
+        $typeIns->execute(['expected_completion', 'Expected Completion Date', 18]);
+        $typeIns->execute(['quality_check', 'Quality Check', 19]);
+        $typeIns->execute(['packing', 'Packing', 20]);
+        $typeIns->execute(['dispatch', 'Dispatch Status & Date', 21]);
+        $typeIns->execute(['installation', 'Installation / Frame & Glass Lifting', 22]);
+        // Keep display_order number-wise 1..22 on existing rows
+        $typeOrdUpd = $pdo->prepare("UPDATE planning_master_types SET display_order = ? WHERE type_key = ?");
+        foreach ([
+            ['raw_material', 1], ['hardware', 2], ['measurement_inform', 3], ['final_measurement', 4],
+            ['final_production_approval', 5], ['final_production_size', 6], ['production_report_print', 7],
+            ['production_report_cross_check', 8], ['production_planning_report', 9], ['plited_integrated_order', 10],
+            ['material_coating', 11], ['hardware_status', 12], ['glass_order_intimation', 13],
+            ['glass_type_plant_site', 14], ['glass_order', 15], ['glass_received', 16],
+            ['fabrication', 17], ['expected_completion', 18], ['quality_check', 19],
+            ['packing', 20], ['dispatch', 21], ['installation', 22],
+        ] as $ordRow) {
+            $typeOrdUpd->execute([$ordRow[1], $ordRow[0]]);
+        }
         migrateLiftingIntoInstallation($pdo);
 
         $statusIns = $pdo->prepare("INSERT IGNORE INTO planning_status_masters (type, status_name, display_order, is_active) VALUES (?, ?, ?, 1)");
@@ -1653,6 +1669,40 @@ function ensureRawMaterialPlanners(PDO $pdo): void {
             $statusIns->execute(['dispatch', $sname, $dispOrder++]);
         }
         $statusIns->execute(['installation', 'Entered', 1]);
+
+        // Keep status display_order number-wise (per type) on existing rows
+        $statusOrdUpd = $pdo->prepare(
+            "UPDATE planning_status_masters SET display_order = ? WHERE type = ? AND status_name = ?"
+        );
+        foreach ([
+            'raw_material' => ['IN STOCK', 'NEED TO ORDER', 'ORDER DONE'],
+            'hardware' => ['IN STOCK', 'NEED TO ORDER', 'ORDER DONE'],
+            'measurement_inform' => ['Take measurement', 'Hold', 'Measurement Done'],
+            'final_measurement' => ['Partial', 'Complete'],
+            'final_production_approval' => ['Go ahead', 'Hold', 'Priority'],
+            'final_production_size' => ['Received', 'Complete'],
+            'production_report_print' => ['Received', 'Complete'],
+            'production_report_cross_check' => ['Received', 'Complete'],
+            'production_planning_report' => ['Taken in Process', 'Received'],
+            'plited_integrated_order' => ['Order Done', 'Received', 'Partial Received', 'In Stock', 'NA', 'CONFIRMATION PENDING'],
+            'material_coating' => ['Sent for coating', 'Material sorting', 'Received'],
+            'hardware_status' => ['Order Done', 'Received', 'Partial Received', 'In Stock', 'NA', 'CONFIRMATION PENDING'],
+            'glass_order_intimation' => ['Please Order', 'Hold', 'NA', 'Customer Scope'],
+            'glass_type_plant_site' => ['Entered'],
+            'glass_order' => ['Hold due to rate', 'Hold by Marshal', 'Hold by Sir', 'Order Done', 'NA', 'Customer Scope'],
+            'glass_received' => ['Partial Receive', 'Receive'],
+            'fabrication' => ['In Process', 'Pending', 'Done'],
+            'expected_completion' => ['Entered'],
+            'quality_check' => ['In process', 'Done'],
+            'packing' => ['In process', 'Done'],
+            'dispatch' => ['Dispatch Done', 'Ready for Dispatch', 'Partial Dispatch'],
+            'installation' => ['Entered'],
+        ] as $stype => $snames) {
+            $sord = 1;
+            foreach ($snames as $sname) {
+                $statusOrdUpd->execute([$sord++, $stype, $sname]);
+            }
+        }
 
         $rmRole = ensurePlanningRole($pdo, 'raw_material_planning', 'Raw Material Planning', 'Raw Material + Material Coating + Fabrication + Expected Completion + Quality Check', 'planning_staff');
         $hwRole = ensurePlanningRole($pdo, 'hardware_planning', 'Hardware Planning', 'Hardware + Hardware Status + Quality Check (Fabrication view-only)', 'hardware_staff');
@@ -1903,7 +1953,7 @@ function getUserPlanningAccess(PDO $pdo, ?int $userId = null): array {
  */
 function ensureProductionOrdersSchema(PDO $pdo): void {
     static $ready = false;
-    if ($ready || !empty($_SESSION['_prod_orders_schema_v7'])) {
+    if ($ready || !empty($_SESSION['_prod_orders_schema_v9'])) {
         $ready = true;
         return;
     }
@@ -1915,6 +1965,7 @@ function ensureProductionOrdersSchema(PDO $pdo): void {
             `site_type_id` int(11) DEFAULT NULL,
             `order_no` varchar(80) DEFAULT NULL,
             `order_type` varchar(20) DEFAULT NULL,
+            `parent_order_id` int(11) DEFAULT NULL,
             `total_window_qty` int(11) NOT NULL DEFAULT 0,
             `inquiry_id` int(11) DEFAULT NULL,
             `customer_id` int(11) DEFAULT NULL,
@@ -1925,6 +1976,7 @@ function ensureProductionOrdersSchema(PDO $pdo): void {
             `status` enum('Pending','In Production','Completed') NOT NULL DEFAULT 'Pending',
             `site_clearance` tinyint(1) NOT NULL DEFAULT 0,
             `remark` text DEFAULT NULL,
+            `is_active` tinyint(1) NOT NULL DEFAULT 1,
             `created_by` int(11) DEFAULT NULL,
             `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
             `updated_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -1935,7 +1987,9 @@ function ensureProductionOrdersSchema(PDO $pdo): void {
             KEY `idx_po_status` (`status`),
             KEY `idx_po_shade` (`coating_shade_id`),
             KEY `idx_po_site_type` (`site_type_id`),
-            KEY `idx_po_order_type` (`order_type`)
+            KEY `idx_po_order_type` (`order_type`),
+            KEY `idx_po_parent` (`parent_order_id`),
+            KEY `idx_po_active` (`is_active`)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     ");
 
@@ -1949,6 +2003,8 @@ function ensureProductionOrdersSchema(PDO $pdo): void {
         'remark' => "ALTER TABLE production_orders ADD COLUMN remark TEXT DEFAULT NULL AFTER site_clearance",
         'order_no' => "ALTER TABLE production_orders ADD COLUMN order_no VARCHAR(80) DEFAULT NULL AFTER site_type_id",
         'order_type' => "ALTER TABLE production_orders ADD COLUMN order_type VARCHAR(20) DEFAULT NULL AFTER order_no",
+        'parent_order_id' => "ALTER TABLE production_orders ADD COLUMN parent_order_id INT(11) DEFAULT NULL AFTER order_type",
+        'is_active' => "ALTER TABLE production_orders ADD COLUMN is_active TINYINT(1) NOT NULL DEFAULT 1 AFTER remark",
     ];
     foreach ($cols as $col => $sql) {
         try {
@@ -1974,15 +2030,25 @@ function ensureProductionOrdersSchema(PDO $pdo): void {
         $pdo->exec("ALTER TABLE production_orders ADD KEY `idx_po_order_type` (`order_type`)");
     } catch (Throwable $e) {
     }
+    try {
+        $pdo->exec("ALTER TABLE production_orders ADD KEY `idx_po_parent` (`parent_order_id`)");
+    } catch (Throwable $e) {
+    }
+    try {
+        $pdo->exec("ALTER TABLE production_orders ADD KEY `idx_po_active` (`is_active`)");
+    } catch (Throwable $e) {
+    }
     unset(
         $_SESSION['_prod_orders_schema'],
         $_SESSION['_prod_orders_schema_v2'],
         $_SESSION['_prod_orders_schema_v3'],
         $_SESSION['_prod_orders_schema_v4'],
         $_SESSION['_prod_orders_schema_v5'],
-        $_SESSION['_prod_orders_schema_v6']
+        $_SESSION['_prod_orders_schema_v6'],
+        $_SESSION['_prod_orders_schema_v7'],
+        $_SESSION['_prod_orders_schema_v8']
     );
-    $_SESSION['_prod_orders_schema_v7'] = 1;
+    $_SESSION['_prod_orders_schema_v9'] = 1;
     $ready = true;
 }
 
@@ -1998,7 +2064,8 @@ function nextProductionOrderNo(PDO $pdo): string {
         $raw = $pdo->query("
             SELECT MAX(CAST(order_no AS UNSIGNED))
             FROM production_orders
-            WHERE order_no IS NOT NULL
+            WHERE COALESCE(is_active, 1) = 1
+              AND order_no IS NOT NULL
               AND TRIM(order_no) <> ''
               AND order_no REGEXP '^[0-9]+$'
         ")->fetchColumn();
@@ -2007,6 +2074,38 @@ function nextProductionOrderNo(PDO $pdo): string {
         $max = 0;
     }
     return (string) ($max + 1);
+}
+
+/**
+ * Suggested Order No. for a sub-order under a parent (e.g. 14-1, 14-2).
+ * Falls back to global nextProductionOrderNo when parent has no order_no.
+ */
+function nextSubProductionOrderNo(PDO $pdo, int $parentId): string {
+    ensureProductionOrdersSchema($pdo);
+    if ($parentId <= 0) {
+        return nextProductionOrderNo($pdo);
+    }
+    $st = $pdo->prepare("SELECT order_no FROM production_orders WHERE id = ? LIMIT 1");
+    $st->execute([$parentId]);
+    $parentNo = trim((string) ($st->fetchColumn() ?: ''));
+    if ($parentNo === '') {
+        return nextProductionOrderNo($pdo);
+    }
+    $maxSuffix = 0;
+    try {
+        $stC = $pdo->prepare("
+            SELECT COALESCE(MAX(CAST(SUBSTRING_INDEX(order_no, '-', -1) AS UNSIGNED)), 0)
+            FROM production_orders
+            WHERE parent_order_id = ?
+              AND COALESCE(is_active, 1) = 1
+              AND order_no LIKE ?
+        ");
+        $stC->execute([$parentId, $parentNo . '-%']);
+        $maxSuffix = (int) ($stC->fetchColumn() ?: 0);
+    } catch (Throwable $e) {
+        $maxSuffix = 0;
+    }
+    return $parentNo . '-' . ($maxSuffix + 1);
 }
 
 /**
@@ -2114,7 +2213,7 @@ function getProductionOrderIdByInquiry(PDO $pdo, int $inquiryId): ?int {
         return null;
     }
     ensureProductionOrdersSchema($pdo);
-    $st = $pdo->prepare("SELECT id FROM production_orders WHERE inquiry_id = ? LIMIT 1");
+    $st = $pdo->prepare("SELECT id FROM production_orders WHERE inquiry_id = ? AND COALESCE(is_active, 1) = 1 LIMIT 1");
     $st->execute([$inquiryId]);
     $id = $st->fetchColumn();
     return $id ? (int) $id : null;

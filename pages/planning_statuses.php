@@ -9,6 +9,44 @@ $activeNav = 'planning_statuses';
 
 requireAuth();
 
+// Save card color early (before heavy seeds) → flash toast
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'save_card_color') {
+    $typeKey = trim((string) ($_POST['type'] ?? ''));
+    $cardColor = trim((string) ($_POST['card_color'] ?? ''));
+    $ok = false;
+    $msg = 'Save failed.';
+    try {
+        if (!can('planning_statuses', 'edit')) {
+            throw new RuntimeException('No permission to edit.');
+        }
+        if ($typeKey === '') {
+            throw new RuntimeException('Invalid master type.');
+        }
+        if ($cardColor === '' || !preg_match('/^#[0-9A-Fa-f]{6}$/', $cardColor)) {
+            $cardColor = '#e2e8f0';
+        }
+        try {
+            $pdo->query('SELECT card_color FROM planning_master_types LIMIT 1');
+        } catch (Throwable $e) {
+            $pdo->exec('ALTER TABLE planning_master_types ADD COLUMN card_color VARCHAR(20) DEFAULT NULL');
+        }
+        $chk = $pdo->prepare('SELECT id FROM planning_master_types WHERE type_key = ? LIMIT 1');
+        $chk->execute([$typeKey]);
+        if (!(int) $chk->fetchColumn()) {
+            throw new RuntimeException('Master type not found.');
+        }
+        $pdo->prepare('UPDATE planning_master_types SET card_color = ? WHERE type_key = ?')
+            ->execute([$cardColor, $typeKey]);
+        $ok = true;
+        $msg = 'Card color saved.';
+    } catch (Throwable $e) {
+        $ok = false;
+        $msg = $e->getMessage() !== '' ? $e->getMessage() : 'Save failed.';
+    }
+    setFlash($ok ? 'success' : 'danger', $msg);
+    redirect('pages/planning_statuses.php?type=' . urlencode($typeKey !== '' ? $typeKey : ''));
+}
+
 $defaultTypes = [
     ['raw_material', 'Raw Material Planning', 1],
     ['hardware', 'Hardware Planning', 2],
@@ -24,14 +62,14 @@ $defaultTypes = [
     ['hardware_status', 'Hardware Status', 12],
     ['glass_order_intimation', 'Glass Order Intimation status', 13],
     ['glass_type_plant_site', 'Glass Type / Ordered Qty / Exp. Delivery', 14],
-    ['glass_order', 'Glass Order Status', 17],
-    ['glass_received', 'Glass received Status', 18],
-    ['fabrication', 'Fabrication', 19],
-    ['expected_completion', 'Expected Completion Date', 20],
-    ['quality_check', 'Quality Check', 21],
-    ['packing', 'Packing', 22],
-    ['dispatch', 'Dispatch Status & Date', 23],
-    ['installation', 'Installation / Frame & Glass Lifting', 26],
+    ['glass_order', 'Glass Order Status', 15],
+    ['glass_received', 'Glass received Status', 16],
+    ['fabrication', 'Fabrication', 17],
+    ['expected_completion', 'Expected Completion Date', 18],
+    ['quality_check', 'Quality Check', 19],
+    ['packing', 'Packing', 20],
+    ['dispatch', 'Dispatch Status & Date', 21],
+    ['installation', 'Installation / Frame & Glass Lifting', 22],
 ];
 
 $defaultStatuses = [
@@ -143,7 +181,62 @@ foreach ([
     try { $pdo->query("SELECT `$col` FROM `planning_status_masters` LIMIT 1"); }
     catch (Throwable $e) { try { $pdo->exec($ddl); } catch (Throwable $e2) {} }
 }
-
+// Production stage card colors (same as previous static $planAccent)
+foreach ([
+    'card_color'  => "ALTER TABLE `planning_master_types` ADD COLUMN `card_color` varchar(20) DEFAULT NULL AFTER `display_order`",
+    'card_accent' => "ALTER TABLE `planning_master_types` ADD COLUMN `card_accent` varchar(20) DEFAULT NULL AFTER `card_color`",
+] as $col => $ddl) {
+    try {
+        $pdo->query("SELECT `$col` FROM `planning_master_types` LIMIT 1");
+    } catch (Throwable $e) {
+        try {
+            $pdo->exec($ddl);
+        } catch (Throwable $e2) {
+        }
+    }
+}
+$defaultStageCardColors = [
+    'raw_material' => ['#fecdd3', '#e11d48'],
+    'hardware' => ['#fdba74', '#c2410c'],
+    'measurement_inform' => ['#93c5fd', '#1d4ed8'],
+    'final_measurement' => ['#86efac', '#15803d'],
+    'final_production_approval' => ['#fdba74', '#c2410c'],
+    'final_production_size' => ['#f9a8d4', '#be185d'],
+    'production_report_print' => ['#c4b5fd', '#6d28d9'],
+    'production_report_cross_check' => ['#67e8f9', '#0e7490'],
+    'production_planning_report' => ['#fdba74', '#c2410c'],
+    'plited_integrated_order' => ['#fed7aa', '#ea580c'],
+    'material_coating' => ['#fde68a', '#b45309'],
+    'hardware_status' => ['#fdba74', '#c2410c'],
+    'glass_order_intimation' => ['#a5f3fc', '#0891b2'],
+    'glass_type_plant_site' => ['#bfdbfe', '#1d4ed8'],
+    'glass_order' => ['#fdba74', '#ea580c'],
+    'glass_received' => ['#86efac', '#15803d'],
+    'fabrication' => ['#fdba74', '#c2410c'],
+    'expected_completion' => ['#c4b5fd', '#6d28d9'],
+    'quality_check' => ['#93c5fd', '#1d4ed8'],
+    'packing' => ['#fde68a', '#b45309'],
+    'dispatch' => ['#86efac', '#15803d'],
+    'installation' => ['#86efac', '#15803d'],
+];
+if (empty($_SESSION['_plan_card_color_seeded'])) {
+    try {
+        $stSeed = $pdo->query("SELECT id, type_key, card_color, card_accent FROM planning_master_types WHERE card_color IS NULL OR card_accent IS NULL OR TRIM(card_color) = '' OR TRIM(card_accent) = ''");
+        $updSeed = $pdo->prepare("UPDATE planning_master_types SET card_color = ?, card_accent = ? WHERE id = ?");
+        foreach ($stSeed->fetchAll(PDO::FETCH_ASSOC) ?: [] as $sr) {
+            $pair = $defaultStageCardColors[(string) ($sr['type_key'] ?? '')] ?? ['#e2e8f0', '#64748b'];
+            $c = trim((string) ($sr['card_color'] ?? ''));
+            $a = trim((string) ($sr['card_accent'] ?? ''));
+            $updSeed->execute([
+                $c !== '' ? $c : $pair[0],
+                $a !== '' ? $a : $pair[1],
+                (int) $sr['id'],
+            ]);
+        }
+    } catch (Throwable $e) {
+    }
+    $_SESSION['_plan_card_color_seeded'] = 1;
+}
 $planningColorPalette = [
     ['#1d4ed8', '#1e3a8a'],
     ['#059669', '#064e3b'],
@@ -159,124 +252,139 @@ $planningColorPalette = [
     ['#65a30d', '#365314'],
 ];
 
-// Seed default master types (INSERT IGNORE keeps new stages like Jay's in sync)
-$typeIns = $pdo->prepare("INSERT IGNORE INTO planning_master_types (type_key, type_name, display_order, is_active) VALUES (?, ?, ?, 1)");
-$typeUpd = $pdo->prepare("UPDATE planning_master_types SET type_name = ?, display_order = ? WHERE type_key = ?");
-foreach ($defaultTypes as $t) {
-    $typeIns->execute($t);
-    $typeUpd->execute([$t[1], $t[2], $t[0]]);
-}
+// Heavy seed / sync — once per session (was running on every Save Card Color)
+if (empty($_SESSION['_plan_statuses_seeded_v3'])) {
+    // Seed default master types (INSERT IGNORE keeps new stages like Jay's in sync)
+    $typeIns = $pdo->prepare("INSERT IGNORE INTO planning_master_types (type_key, type_name, display_order, is_active) VALUES (?, ?, ?, 1)");
+    $typeUpd = $pdo->prepare("UPDATE planning_master_types SET type_name = ?, display_order = ? WHERE type_key = ?");
+    foreach ($defaultTypes as $t) {
+        $typeIns->execute($t);
+        $typeUpd->execute([$t[1], $t[2], $t[0]]);
+    }
 
-// Seed default statuses for known types if empty (also ensure Received/Complete split)
-$cntStmt = $pdo->prepare("SELECT COUNT(*) FROM planning_status_masters WHERE type = ?");
-$seedIns = $pdo->prepare("INSERT IGNORE INTO planning_status_masters (type, status_name, display_order, is_active) VALUES (?, ?, ?, 1)");
-foreach ($defaultStatuses as $type => $names) {
-    $cntStmt->execute([$type]);
-    if ((int) $cntStmt->fetchColumn() === 0) {
-        $order = 1;
+    // Seed default statuses for known types if empty (also ensure Received/Complete split)
+    $cntStmt = $pdo->prepare("SELECT COUNT(*) FROM planning_status_masters WHERE type = ?");
+    $seedIns = $pdo->prepare("INSERT IGNORE INTO planning_status_masters (type, status_name, display_order, is_active) VALUES (?, ?, ?, 1)");
+    foreach ($defaultStatuses as $type => $names) {
+        $cntStmt->execute([$type]);
+        if ((int) $cntStmt->fetchColumn() === 0) {
+            $order = 1;
+            foreach ($names as $name) {
+                $seedIns->execute([$type, $name, $order++]);
+            }
+        } elseif (in_array($type, ['final_production_size', 'production_report_print', 'production_report_cross_check'], true)) {
+            // Only Received + Complete (remove legacy "Received Complete" etc.)
+            $pdo->prepare("DELETE FROM planning_status_masters WHERE type = ? AND status_name NOT IN ('Received', 'Complete')")
+                ->execute([$type]);
+            $seedIns->execute([$type, 'Received', 1]);
+            $seedIns->execute([$type, 'Complete', 2]);
+            $pdo->prepare("UPDATE planning_status_masters SET is_active = 1, display_order = 1 WHERE type = ? AND status_name = 'Received'")
+                ->execute([$type]);
+            $pdo->prepare("UPDATE planning_status_masters SET is_active = 1, display_order = 2 WHERE type = ? AND status_name = 'Complete'")
+                ->execute([$type]);
+        } elseif ($type === 'production_planning_report') {
+            $seedIns->execute([$type, 'Taken in Process', 1]);
+            $seedIns->execute([$type, 'Received', 2]);
+        } elseif ($type === 'plited_integrated_order') {
+            $order = 1;
+            foreach (['Order Done', 'Received', 'Partial Received', 'In Stock', 'NA', 'CONFIRMATION PENDING'] as $name) {
+                $seedIns->execute([$type, $name, $order++]);
+            }
+        } elseif ($type === 'material_coating') {
+            $order = 1;
+            foreach (['Sent for coating', 'Material sorting', 'Received'] as $name) {
+                $seedIns->execute([$type, $name, $order++]);
+            }
+        } elseif ($type === 'hardware_status') {
+            $order = 1;
+            foreach (['Order Done', 'Received', 'Partial Received', 'In Stock', 'NA', 'CONFIRMATION PENDING'] as $name) {
+                $seedIns->execute([$type, $name, $order++]);
+            }
+        } elseif ($type === 'glass_order_intimation') {
+            $order = 1;
+            foreach (['Please Order', 'Hold', 'NA', 'Customer Scope'] as $name) {
+                $seedIns->execute([$type, $name, $order++]);
+            }
+        } elseif ($type === 'glass_type_plant_site') {
+            $seedIns->execute([$type, 'Entered', 1]);
+        } elseif ($type === 'glass_order') {
+            $order = 1;
+            foreach (['Hold due to rate', 'Hold by Marshal', 'Hold by Sir', 'Order Done', 'NA', 'Customer Scope'] as $name) {
+                $seedIns->execute([$type, $name, $order++]);
+            }
+        } elseif ($type === 'glass_received') {
+            // Only Partial Receive + Receive
+            $pdo->prepare("DELETE FROM planning_status_masters WHERE type = ? AND status_name NOT IN ('Partial Receive', 'Receive')")
+                ->execute([$type]);
+            $seedIns->execute([$type, 'Partial Receive', 1]);
+            $seedIns->execute([$type, 'Receive', 2]);
+            $pdo->prepare("UPDATE planning_status_masters SET is_active = 1, display_order = 1 WHERE type = ? AND status_name = 'Partial Receive'")
+                ->execute([$type]);
+            $pdo->prepare("UPDATE planning_status_masters SET is_active = 1, display_order = 2 WHERE type = ? AND status_name = 'Receive'")
+                ->execute([$type]);
+        } elseif ($type === 'fabrication') {
+            $order = 1;
+            foreach (['In Process', 'Pending', 'Done'] as $name) {
+                $seedIns->execute([$type, $name, $order++]);
+            }
+        } elseif ($type === 'expected_completion') {
+            $seedIns->execute([$type, 'Entered', 1]);
+        } elseif ($type === 'quality_check') {
+            $seedIns->execute([$type, 'In process', 1]);
+            $seedIns->execute([$type, 'Done', 2]);
+        } elseif ($type === 'packing') {
+            $seedIns->execute([$type, 'In process', 1]);
+            $seedIns->execute([$type, 'Done', 2]);
+        } elseif ($type === 'dispatch') {
+            $order = 1;
+            foreach (['Dispatch Done', 'Ready for Dispatch', 'Partial Dispatch'] as $name) {
+                $seedIns->execute([$type, $name, $order++]);
+            }
+        } elseif ($type === 'installation') {
+            $seedIns->execute([$type, 'Entered', 1]);
+        }
+    }
+
+    // Keep status display_order number-wise (per type) on existing rows
+    $statusOrdUpd = $pdo->prepare(
+        "UPDATE planning_status_masters SET display_order = ? WHERE type = ? AND status_name = ?"
+    );
+    foreach ($defaultStatuses as $type => $names) {
+        $ord = 1;
         foreach ($names as $name) {
-            $seedIns->execute([$type, $name, $order++]);
+            $statusOrdUpd->execute([$ord++, $type, $name]);
         }
-    } elseif (in_array($type, ['final_production_size', 'production_report_print', 'production_report_cross_check'], true)) {
-        // Only Received + Complete (remove legacy "Received Complete" etc.)
-        $pdo->prepare("DELETE FROM planning_status_masters WHERE type = ? AND status_name NOT IN ('Received', 'Complete')")
-            ->execute([$type]);
-        $seedIns->execute([$type, 'Received', 1]);
-        $seedIns->execute([$type, 'Complete', 2]);
-        $pdo->prepare("UPDATE planning_status_masters SET is_active = 1, display_order = 1 WHERE type = ? AND status_name = 'Received'")
-            ->execute([$type]);
-        $pdo->prepare("UPDATE planning_status_masters SET is_active = 1, display_order = 2 WHERE type = ? AND status_name = 'Complete'")
-            ->execute([$type]);
-    } elseif ($type === 'production_planning_report') {
-        $seedIns->execute([$type, 'Taken in Process', 1]);
-        $seedIns->execute([$type, 'Received', 2]);
-    } elseif ($type === 'plited_integrated_order') {
-        $order = 1;
-        foreach (['Order Done', 'Received', 'Partial Received', 'In Stock', 'NA', 'CONFIRMATION PENDING'] as $name) {
-            $seedIns->execute([$type, $name, $order++]);
-        }
-    } elseif ($type === 'material_coating') {
-        $order = 1;
-        foreach (['Sent for coating', 'Material sorting', 'Received'] as $name) {
-            $seedIns->execute([$type, $name, $order++]);
-        }
-    } elseif ($type === 'hardware_status') {
-        $order = 1;
-        foreach (['Order Done', 'Received', 'Partial Received', 'In Stock', 'NA', 'CONFIRMATION PENDING'] as $name) {
-            $seedIns->execute([$type, $name, $order++]);
-        }
-    } elseif ($type === 'glass_order_intimation') {
-        $order = 1;
-        foreach (['Please Order', 'Hold', 'NA', 'Customer Scope'] as $name) {
-            $seedIns->execute([$type, $name, $order++]);
-        }
-    } elseif ($type === 'glass_type_plant_site') {
-        $seedIns->execute([$type, 'Entered', 1]);
-    } elseif ($type === 'glass_order') {
-        $order = 1;
-        foreach (['Hold due to rate', 'Hold by Marshal', 'Hold by Sir', 'Order Done', 'NA', 'Customer Scope'] as $name) {
-            $seedIns->execute([$type, $name, $order++]);
-        }
-    } elseif ($type === 'glass_received') {
-        // Only Partial Receive + Receive
-        $pdo->prepare("DELETE FROM planning_status_masters WHERE type = ? AND status_name NOT IN ('Partial Receive', 'Receive')")
-            ->execute([$type]);
-        $seedIns->execute([$type, 'Partial Receive', 1]);
-        $seedIns->execute([$type, 'Receive', 2]);
-        $pdo->prepare("UPDATE planning_status_masters SET is_active = 1, display_order = 1 WHERE type = ? AND status_name = 'Partial Receive'")
-            ->execute([$type]);
-        $pdo->prepare("UPDATE planning_status_masters SET is_active = 1, display_order = 2 WHERE type = ? AND status_name = 'Receive'")
-            ->execute([$type]);
-    } elseif ($type === 'fabrication') {
-        $order = 1;
-        foreach (['In Process', 'Pending', 'Done'] as $name) {
-            $seedIns->execute([$type, $name, $order++]);
-        }
-    } elseif ($type === 'expected_completion') {
-        $seedIns->execute([$type, 'Entered', 1]);
-    } elseif ($type === 'quality_check') {
-        $seedIns->execute([$type, 'In process', 1]);
-        $seedIns->execute([$type, 'Done', 2]);
-    } elseif ($type === 'packing') {
-        $seedIns->execute([$type, 'In process', 1]);
-        $seedIns->execute([$type, 'Done', 2]);
-    } elseif ($type === 'dispatch') {
-        $order = 1;
-        foreach (['Dispatch Done', 'Ready for Dispatch', 'Partial Dispatch'] as $name) {
-            $seedIns->execute([$type, $name, $order++]);
-        }
-    } elseif ($type === 'installation') {
-        $seedIns->execute([$type, 'Entered', 1]);
     }
-}
 
-// Assign distinct palette colors to any master whose statuses still all have default/empty colors
-try {
-    $allPsm = $pdo->query("SELECT id, type, color1, color2 FROM planning_status_masters ORDER BY type, display_order ASC, id ASC")->fetchAll(PDO::FETCH_ASSOC);
-    $byTypePsm = [];
-    foreach ($allPsm as $psmRow) {
-        $byTypePsm[$psmRow['type']][] = $psmRow;
-    }
-    $updColor = $pdo->prepare("UPDATE planning_status_masters SET color1 = ?, color2 = ?, text_color = '#ffffff' WHERE id = ?");
-    foreach ($byTypePsm as $tKey => $tRows) {
-        $allDefault = true;
-        foreach ($tRows as $tr) {
-            $c1 = strtolower((string) ($tr['color1'] ?? ''));
-            $c2 = strtolower((string) ($tr['color2'] ?? ''));
-            if ($c1 !== '' && $c2 !== '' && !($c1 === '#3b82f6' && $c2 === '#1d4ed8')) {
-                $allDefault = false;
-                break;
+    // Assign distinct palette colors to any master whose statuses still all have default/empty colors
+    try {
+        $allPsm = $pdo->query("SELECT id, type, color1, color2 FROM planning_status_masters ORDER BY type, display_order ASC, id ASC")->fetchAll(PDO::FETCH_ASSOC);
+        $byTypePsm = [];
+        foreach ($allPsm as $psmRow) {
+            $byTypePsm[$psmRow['type']][] = $psmRow;
+        }
+        $updColor = $pdo->prepare("UPDATE planning_status_masters SET color1 = ?, color2 = ?, text_color = '#ffffff' WHERE id = ?");
+        foreach ($byTypePsm as $tKey => $tRows) {
+            $allDefault = true;
+            foreach ($tRows as $tr) {
+                $c1 = strtolower((string) ($tr['color1'] ?? ''));
+                $c2 = strtolower((string) ($tr['color2'] ?? ''));
+                if ($c1 !== '' && $c2 !== '' && !($c1 === '#3b82f6' && $c2 === '#1d4ed8')) {
+                    $allDefault = false;
+                    break;
+                }
+            }
+            if ($allDefault) {
+                $offset = abs(crc32($tKey)) % count($planningColorPalette);
+                foreach ($tRows as $idx => $tr) {
+                    $pair = $planningColorPalette[($offset + $idx) % count($planningColorPalette)];
+                    $updColor->execute([$pair[0], $pair[1], (int) $tr['id']]);
+                }
             }
         }
-        if ($allDefault) {
-            $offset = abs(crc32($tKey)) % count($planningColorPalette);
-            foreach ($tRows as $idx => $tr) {
-                $pair = $planningColorPalette[($offset + $idx) % count($planningColorPalette)];
-                $updColor->execute([$pair[0], $pair[1], (int) $tr['id']]);
-            }
-        }
+    } catch (Throwable $e) {
     }
-} catch (Throwable $e) {
+    $_SESSION['_plan_statuses_seeded_v3'] = 1;
 }
 
 function slugifyPlanningType(string $name): string {
@@ -314,8 +422,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 setFlash('danger', 'Master name already exists');
                 redirect('pages/planning_statuses.php?manage=1&edit_type=' . $id);
             }
-            $pdo->prepare("UPDATE planning_master_types SET type_name=?, display_order=?, is_active=? WHERE id=?")
-                ->execute([sanitize($typeName), $order, !empty($_POST['type_is_active']) ? 1 : 0, $id]);
+            $cardColor = trim((string) ($_POST['card_color'] ?? ''));
+            if ($cardColor === '' || !preg_match('/^#[0-9A-Fa-f]{6}$/', $cardColor)) {
+                $cardColor = '#e2e8f0';
+            }
+            $pdo->prepare("UPDATE planning_master_types SET type_name=?, display_order=?, card_color=?, is_active=? WHERE id=?")
+                ->execute([sanitize($typeName), $order, $cardColor, !empty($_POST['type_is_active']) ? 1 : 0, $id]);
             setFlash('success', 'Master updated');
             $keyRow = $pdo->prepare("SELECT type_key FROM planning_master_types WHERE id=?");
             $keyRow->execute([$id]);
@@ -345,8 +457,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             redirect('pages/planning_statuses.php?manage=1');
         }
 
-        $pdo->prepare("INSERT INTO planning_master_types (type_key, type_name, display_order, is_active, created_by) VALUES (?, ?, ?, 1, ?)")
-            ->execute([$typeKey, sanitize($typeName), $order, (int) ($_SESSION['user_id'] ?? 0) ?: null]);
+        $cardColor = trim((string) ($_POST['card_color'] ?? '#e2e8f0'));
+        if ($cardColor === '' || !preg_match('/^#[0-9A-Fa-f]{6}$/', $cardColor)) {
+            $cardColor = '#e2e8f0';
+        }
+        $pdo->prepare("INSERT INTO planning_master_types (type_key, type_name, display_order, card_color, is_active, created_by) VALUES (?, ?, ?, ?, 1, ?)")
+            ->execute([$typeKey, sanitize($typeName), $order, $cardColor, (int) ($_SESSION['user_id'] ?? 0) ?: null]);
         setFlash('success', 'Master added');
         redirect('pages/planning_statuses.php?type=' . urlencode($typeKey));
     }
@@ -502,6 +618,15 @@ if ($activeType !== '') {
 }
 
 $activeTypeName = $typeLabels[$activeType] ?? 'Master';
+$activeTypeRow = null;
+if ($activeType !== '') {
+    foreach ($allMasterTypes as $mtRow) {
+        if (($mtRow['type_key'] ?? '') === $activeType) {
+            $activeTypeRow = $mtRow;
+            break;
+        }
+    }
+}
 $nextTypeOrder = ((int) ($pdo->query("SELECT COALESCE(MAX(display_order),0) FROM planning_master_types")->fetchColumn())) + 1;
 
 ensureProductionPlanningSchema($pdo);
@@ -551,6 +676,12 @@ require_once __DIR__ . '/../includes/header.php';
                             <input class="lms-control" type="number" name="type_display_order" min="1"
                                    value="<?= (int) ($editTypeRow['display_order'] ?? $nextTypeOrder) ?>">
                         </div>
+                        <div class="mb-2">
+                            <label class="lms-label">Card Strip Color</label>
+                            <input type="color" name="card_color" class="form-control form-control-color w-100"
+                                   value="<?= htmlspecialchars((string) ($editTypeRow['card_color'] ?? '#fecdd3')) ?>">
+                            <div class="form-text">Production stage card bottom strip (same as old static colors by default).</div>
+                        </div>
                         <?php if ($editTypeRow): ?>
                         <div class="form-check mb-3">
                             <input class="form-check-input" type="checkbox" id="type_is_active" name="type_is_active"
@@ -575,6 +706,7 @@ require_once __DIR__ . '/../includes/header.php';
                                 <tr>
                                     <th>#</th>
                                     <th>Master Name</th>
+                                    <th>Card</th>
                                     <th>Order</th>
                                     <th>Status</th>
                                     <th>Action</th>
@@ -582,12 +714,16 @@ require_once __DIR__ . '/../includes/header.php';
                             </thead>
                             <tbody>
                             <?php if (!$allMasterTypes): ?>
-                                <tr><td colspan="5" class="text-center text-muted py-4">No masters yet.</td></tr>
+                                <tr><td colspan="6" class="text-center text-muted py-4">No masters yet.</td></tr>
                             <?php else: ?>
                                 <?php foreach ($allMasterTypes as $i => $mt): ?>
                                     <tr>
                                         <td><?= $i + 1 ?></td>
                                         <td class="fw-medium"><?= htmlspecialchars($mt['type_name']) ?></td>
+                                        <td>
+                                            <?php $cc = trim((string) ($mt['card_color'] ?? '')) ?: '#e2e8f0'; ?>
+                                            <span class="d-inline-block rounded border" style="width:28px;height:18px;background:<?= htmlspecialchars($cc) ?>;" title="<?= htmlspecialchars($cc) ?>"></span>
+                                        </td>
                                         <td><?= (int) $mt['display_order'] ?></td>
                                         <td>
                                             <span class="badge <?= !empty($mt['is_active']) ? 'bg-success' : 'bg-secondary' ?>">
@@ -782,6 +918,32 @@ require_once __DIR__ . '/../includes/header.php';
             </div>
 
             <?php if ($canEdit): ?>
+            <div class="card p-3 mt-3 border-primary border-opacity-25">
+                <h6 class="mb-2"><i class="bi bi-palette2 me-1"></i>Production Card Color — <?= htmlspecialchars($activeTypeName) ?></h6>
+                <p class="text-muted small mb-3">
+                    Tejas &amp; Jyoti / stage card ni <strong>strip color</strong> (Production Orders page).
+                    Status Color 1 / Color 2 alag che (status badge mate).
+                </p>
+                <form method="post" id="psCardColorForm" class="row g-3 align-items-end">
+                    <input type="hidden" name="action" value="save_card_color">
+                    <input type="hidden" name="type" value="<?= htmlspecialchars($activeType) ?>">
+                    <div class="col-sm-6">
+                        <label class="form-label small fw-bold">Card Strip Color</label>
+                        <input type="color" name="card_color" id="ps_card_color" class="form-control form-control-color w-100"
+                               value="<?= htmlspecialchars(trim((string) ($activeTypeRow['card_color'] ?? '')) ?: '#fecdd3') ?>">
+                    </div>
+                    <div class="col-sm-6">
+                        <button type="submit" class="btn btn-danger w-100" id="psCardColorBtn">Save Card Color</button>
+                    </div>
+                </form>
+                <div class="mt-3 rounded border overflow-hidden" style="max-width:220px;">
+                    <div class="px-3 py-2 bg-white small text-muted">Preview</div>
+                    <div class="px-3 py-3 fw-semibold" id="psCardColorPreview"
+                         style="background:<?= htmlspecialchars(trim((string) ($activeTypeRow['card_color'] ?? '')) ?: '#fecdd3') ?>;color:#1e293b;">
+                        <?= htmlspecialchars($activeTypeName) ?>
+                    </div>
+                </div>
+            </div>
             <div class="card p-3 mt-3">
                 <h6 class="mb-2">Who can update on Production? (Role-wise)</h6>
                 <p class="text-muted small mb-3">Selected roles (with Update Planning permission) can change this master status on Production Orders.</p>
@@ -832,6 +994,15 @@ function updatePsPreview() {
     badge.style.color = tc;
     badge.textContent = txt;
 }
+
+(function () {
+    const preview = document.getElementById('psCardColorPreview');
+    const strip = document.getElementById('ps_card_color');
+    if (!preview || !strip) return;
+    strip.addEventListener('input', function () {
+        preview.style.background = strip.value;
+    });
+})();
 </script>
 
 <?php require_once __DIR__ . '/../includes/footer.php'; ?>

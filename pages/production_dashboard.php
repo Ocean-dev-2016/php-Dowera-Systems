@@ -45,29 +45,33 @@ $planningLabels = [
     'installation' => 'Installation / Lifting',
 ];
 
-$totalOrders = (int) $pdo->query("SELECT COUNT(*) FROM production_orders")->fetchColumn();
-$pendingOrders = (int) $pdo->query("SELECT COUNT(*) FROM production_orders WHERE status = 'Pending'")->fetchColumn();
-$inProdOrders = (int) $pdo->query("SELECT COUNT(*) FROM production_orders WHERE status = 'In Production'")->fetchColumn();
-$completedOrders = (int) $pdo->query("SELECT COUNT(*) FROM production_orders WHERE status = 'Completed'")->fetchColumn();
-$totalWindows = (int) $pdo->query("SELECT COALESCE(SUM(total_window_qty), 0) FROM production_orders")->fetchColumn();
-$siteClearancePending = (int) $pdo->query("SELECT COUNT(*) FROM production_orders WHERE COALESCE(site_clearance, 0) = 0 AND status <> 'Completed'")->fetchColumn();
+$poActive = "COALESCE(is_active, 1) = 1";
+$totalOrders = (int) $pdo->query("SELECT COUNT(*) FROM production_orders WHERE $poActive")->fetchColumn();
+$pendingOrders = (int) $pdo->query("SELECT COUNT(*) FROM production_orders WHERE $poActive AND status = 'Pending'")->fetchColumn();
+$inProdOrders = (int) $pdo->query("SELECT COUNT(*) FROM production_orders WHERE $poActive AND status = 'In Production'")->fetchColumn();
+$completedOrders = (int) $pdo->query("SELECT COUNT(*) FROM production_orders WHERE $poActive AND status = 'Completed'")->fetchColumn();
+$totalWindows = (int) $pdo->query("SELECT COALESCE(SUM(total_window_qty), 0) FROM production_orders WHERE $poActive")->fetchColumn();
+$siteClearancePending = (int) $pdo->query("SELECT COUNT(*) FROM production_orders WHERE $poActive AND COALESCE(site_clearance, 0) = 0 AND status <> 'Completed'")->fetchColumn();
 
 $today = date('Y-m-d');
 $monthStart = date('Y-m-01');
 $monthEnd = date('Y-m-t');
 $dispatchThisMonth = (int) $pdo->query("
     SELECT COUNT(*) FROM production_orders
-    WHERE dispatch_date BETWEEN " . $pdo->quote($monthStart) . " AND " . $pdo->quote($monthEnd) . "
+    WHERE $poActive
+      AND dispatch_date BETWEEN " . $pdo->quote($monthStart) . " AND " . $pdo->quote($monthEnd) . "
 ")->fetchColumn();
 $dispatchOverdue = (int) $pdo->query("
     SELECT COUNT(*) FROM production_orders
-    WHERE status <> 'Completed'
+    WHERE $poActive
+      AND status <> 'Completed'
       AND dispatch_date IS NOT NULL
       AND dispatch_date < " . $pdo->quote($today) . "
 ")->fetchColumn();
 $dispatchUpcoming = (int) $pdo->query("
     SELECT COUNT(*) FROM production_orders
-    WHERE status <> 'Completed'
+    WHERE $poActive
+      AND status <> 'Completed'
       AND dispatch_date IS NOT NULL
       AND dispatch_date BETWEEN " . $pdo->quote($today) . " AND DATE_ADD(" . $pdo->quote($today) . ", INTERVAL 7 DAY)
 ")->fetchColumn();
@@ -76,14 +80,15 @@ $dispatchUpcoming = (int) $pdo->query("
 $stagePending = [];
 $typeKeys = array_keys($planningLabels);
 $ph = implode(',', array_map(static fn($t) => $pdo->quote($t), $typeKeys));
-$activeOrderCount = (int) $pdo->query("SELECT COUNT(*) FROM production_orders WHERE status <> 'Completed'")->fetchColumn();
+$activeOrderCount = (int) $pdo->query("SELECT COUNT(*) FROM production_orders WHERE $poActive AND status <> 'Completed'")->fetchColumn();
 $enteredByType = [];
 try {
     $rows = $pdo->query("
         SELECT pop.planning_type, COUNT(DISTINCT pop.production_order_id) AS cnt
         FROM production_order_planning pop
         INNER JOIN production_orders po ON po.id = pop.production_order_id
-        WHERE po.status <> 'Completed'
+        WHERE COALESCE(po.is_active, 1) = 1
+          AND po.status <> 'Completed'
           AND pop.planning_type IN ($ph)
           AND pop.status_id IS NOT NULL
         GROUP BY pop.planning_type
@@ -112,7 +117,8 @@ $upcomingList = $pdo->query("
            st.site_type_name
     FROM production_orders po
     LEFT JOIN site_types st ON st.id = po.site_type_id
-    WHERE po.status <> 'Completed'
+    WHERE COALESCE(po.is_active, 1) = 1
+      AND po.status <> 'Completed'
       AND po.dispatch_date IS NOT NULL
       AND po.dispatch_date BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 14 DAY)
     ORDER BY po.dispatch_date ASC
@@ -123,7 +129,8 @@ $upcomingList = $pdo->query("
 $overdueList = $pdo->query("
     SELECT po.id, po.project_no, po.project_name, po.lead_name, po.dispatch_date, po.status, po.total_window_qty
     FROM production_orders po
-    WHERE po.status <> 'Completed'
+    WHERE COALESCE(po.is_active, 1) = 1
+      AND po.status <> 'Completed'
       AND po.dispatch_date IS NOT NULL
       AND po.dispatch_date < CURDATE()
     ORDER BY po.dispatch_date ASC
@@ -136,6 +143,7 @@ $recentOrders = $pdo->query("
            po.total_window_qty, po.created_at, st.site_type_name
     FROM production_orders po
     LEFT JOIN site_types st ON st.id = po.site_type_id
+    WHERE COALESCE(po.is_active, 1) = 1
     ORDER BY po.id DESC
     LIMIT 10
 ")->fetchAll(PDO::FETCH_ASSOC) ?: [];

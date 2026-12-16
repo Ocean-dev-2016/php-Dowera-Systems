@@ -20,10 +20,13 @@ $pageTitle = 'Create Production Order';
 $activeNav = 'production';
 $editId = (int) ($_GET['id'] ?? 0);
 $inquiryId = (int) ($_GET['inquiry_id'] ?? 0);
+$parentIdPrefill = (int) ($_GET['parent_id'] ?? 0);
 $editRow = null;
 $inquiryRow = null;
+$parentRow = null;
 $leadNameAuto = '';
 $isWonMode = false;
+$isSubMode = false;
 
 if ($editId > 0) {
     requirePermission('production', 'edit');
@@ -47,7 +50,7 @@ CREATE TABLE IF NOT EXISTS `coating_shades` (
 ");
 
 if ($editId > 0) {
-    $st = $pdo->prepare("SELECT * FROM production_orders WHERE id = ? LIMIT 1");
+    $st = $pdo->prepare("SELECT * FROM production_orders WHERE id = ? AND COALESCE(is_active, 1) = 1 LIMIT 1");
     $st->execute([$editId]);
     $editRow = $st->fetch(PDO::FETCH_ASSOC) ?: null;
     if (!$editRow) {
@@ -55,7 +58,31 @@ if ($editId > 0) {
         redirect('pages/production.php');
     }
     $inquiryId = (int) ($editRow['inquiry_id'] ?? 0);
+    $parentIdPrefill = (int) ($editRow['parent_order_id'] ?? 0);
     $pageTitle = 'Edit Production Order';
+}
+
+// Prefill from parent when creating a sub-order
+if ($parentIdPrefill > 0 && !$editRow) {
+    $stP = $pdo->prepare("SELECT * FROM production_orders WHERE id = ? AND COALESCE(is_active, 1) = 1 LIMIT 1");
+    $stP->execute([$parentIdPrefill]);
+    $parentRow = $stP->fetch(PDO::FETCH_ASSOC) ?: null;
+    if (!$parentRow) {
+        setFlash('danger', 'Parent production order not found.');
+        redirect('pages/production.php');
+    }
+    if (!empty($parentRow['parent_order_id'])) {
+        setFlash('danger', 'Cannot nest under a sub-order. Choose a main (parent) order.');
+        redirect('pages/production.php');
+    }
+    $isSubMode = true;
+    $pageTitle = 'Create Sub Order';
+} elseif ($editRow && (int) ($editRow['parent_order_id'] ?? 0) > 0) {
+    $isSubMode = true;
+    $stP = $pdo->prepare("SELECT * FROM production_orders WHERE id = ? AND COALESCE(is_active, 1) = 1 LIMIT 1");
+    $stP->execute([(int) $editRow['parent_order_id']]);
+    $parentRow = $stP->fetch(PDO::FETCH_ASSOC) ?: null;
+    $pageTitle = 'Edit Sub Order';
 }
 
 if ($inquiryId > 0) {
@@ -110,8 +137,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             throw new Exception('Invalid Order Type.');
         }
         $saveIdEarly = (int) ($_POST['id'] ?? 0);
+        $parentOrderId = (int) ($_POST['parent_order_id'] ?? 0);
+        $parentOrderIdDb = null;
+        $parentOrderRow = null;
+        if ($parentOrderId > 0) {
+            if ($saveIdEarly > 0 && $parentOrderId === $saveIdEarly) {
+                throw new Exception('Order cannot be its own parent.');
+            }
+            $stPar = $pdo->prepare("SELECT * FROM production_orders WHERE id = ? AND COALESCE(is_active, 1) = 1 LIMIT 1");
+            $stPar->execute([$parentOrderId]);
+            $parentOrderRow = $stPar->fetch(PDO::FETCH_ASSOC) ?: null;
+            if (!$parentOrderRow) {
+                throw new Exception('Parent order not found.');
+            }
+            if (!empty($parentOrderRow['parent_order_id'])) {
+                throw new Exception('Cannot nest under a sub-order. Choose a main order.');
+            }
+            // Editing: block attaching a parent that already has children (would create 3 levels)
+            if ($saveIdEarly > 0) {
+                $stHasKids = $pdo->prepare("SELECT COUNT(*) FROM production_orders WHERE parent_order_id = ? AND COALESCE(is_active, 1) = 1");
+                $stHasKids->execute([$saveIdEarly]);
+                if ((int) $stHasKids->fetchColumn() > 0) {
+                    throw new Exception('This order has sub-orders — cannot make it a sub-order itself.');
+                }
+            }
+            $parentOrderIdDb = $parentOrderId;
+        }
         $orderNoDb = $orderNo;
-        $orderTypeDb = $orderType;
+        $orderTypeDb = $orderType === '' ? null : $orderType;
         $totalWindowQty = (int) ($_POST['total_window_qty'] ?? 0);
         $coatingShadeId = (int) ($_POST['coating_shade_id'] ?? 0) ?: null;
         $startDate = trim((string) ($_POST['start_date'] ?? ''));
@@ -129,13 +182,94 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             throw new Exception('Invalid Site Type.');
         }
         $postInquiryId = (int) ($_POST['inquiry_id'] ?? 0) ?: null;
+        // Sub-orders do not share parent's inquiry (unique constraint)
+        if ($parentOrderIdDb) {
+            $postInquiryId = null;
+        }
         $customerId = (int) ($_POST['customer_id'] ?? 0) ?: null;
         $leadName = trim((string) ($_POST['lead_name'] ?? ''));
         $saveId = (int) ($_POST['id'] ?? 0);
+        // Inherit customer / lead / order type from parent when creating sub
+        if ($parentOrderRow) {
+            if (!$customerId && !empty($parentOrderRow['customer_id'])) {
+                $customerId = (int) $parentOrderRow['customer_id'];
+            }
+            if ($leadName === '' && trim((string) ($parentOrderRow['lead_name'] ?? '')) !== '') {
+                $leadName = trim((string) $parentOrderRow['lead_name']);
+            }
+            if ($orderTypeDb === null && trim((string) ($parentOrderRow['order_type'] ?? '')) !== '') {
+                $orderTypeDb = trim((string) $parentOrderRow['order_type']);
+            }
+        }
 
         if ($projectName === '' || $projectNo === '') {
             throw new Exception('Project Name and Project No. are required.');
         }
+
+        // Project No. must be unique (main + sub)
+        $stDupPn = $pdo->prepare("
+            SELECT id, order_no
+            FROM production_orders
+            WHERE project_no = ?
+              AND COALESCE(is_active, 1) = 1
+              AND id <> ?
+            LIMIT 1
+        ");
+        $stDupPn->execute([$projectNo, $saveId > 0 ? $saveId : 0]);
+        $dupPn = $stDupPn->fetch(PDO::FETCH_ASSOC) ?: null;
+        if ($dupPn) {
+            $dupOrderNo = trim((string) ($dupPn['order_no'] ?? ''));
+            if ($dupOrderNo === '') {
+                $dupOrderNo = '#' . (int) $dupPn['id'];
+            }
+            throw new Exception('Project No. already exists (Order No. ' . $dupOrderNo . '). Please use a different Project No.');
+        }
+
+        // New main order: if this customer already has a main order → must create as sub-order
+        if ($saveId <= 0 && !$parentOrderIdDb && $customerId) {
+            $stExist = $pdo->prepare("
+                SELECT id, order_no, project_no, project_name
+                FROM production_orders
+                WHERE customer_id = ?
+                  AND COALESCE(parent_order_id, 0) = 0
+                  AND COALESCE(is_active, 1) = 1
+                ORDER BY id ASC
+                LIMIT 1
+            ");
+            $stExist->execute([(int) $customerId]);
+            $existingMain = $stExist->fetch(PDO::FETCH_ASSOC) ?: null;
+            if ($existingMain) {
+                $existId = (int) $existingMain['id'];
+                $parentNo = trim((string) ($existingMain['order_no'] ?? ''));
+                if ($parentNo === '') {
+                    $parentNo = '#' . $existId;
+                }
+                $suggestedSub = nextSubProductionOrderNo($pdo, $existId);
+                // Keep filled form data for sub-order create screen
+                $_SESSION['_po_create_draft'] = [
+                    'project_name' => $projectName,
+                    'project_no' => $projectNo,
+                    'site_type_id' => $siteTypeId,
+                    'order_type' => $orderType,
+                    'total_window_qty' => $totalWindowQty,
+                    'customer_id' => (int) $customerId,
+                    'coating_shade_id' => (int) ($coatingShadeId ?: 0),
+                    'start_date' => $startDate,
+                    'dispatch_date' => $dispatchDate,
+                    'status' => $status,
+                    'site_clearance' => !empty($_POST['site_clearance']) ? 1 : 0,
+                    'remark' => trim((string) ($_POST['remark'] ?? '')),
+                    'order_no' => $suggestedSub,
+                ];
+                setFlash(
+                    'danger',
+                    'This customer already has Order No. ' . $parentNo
+                    . '. Please create as sub-order ' . $suggestedSub . '.'
+                );
+                redirect('pages/production_order_create.php?parent_id=' . $existId);
+            }
+        }
+
         if ($totalWindowQty <= 0) {
             throw new Exception('Total Window Qty must be greater than 0.');
         }
@@ -179,20 +313,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (!$customerId && !empty($inq['customer_id'])) {
                 $customerId = (int) $inq['customer_id'];
             }
-            // Project Name = customer name; Project No = customer code
-            if ($customerId) {
-                $cst = $pdo->prepare("SELECT customer_name, customer_code FROM customers WHERE id = ? LIMIT 1");
-                $cst->execute([$customerId]);
-                $custRow = $cst->fetch(PDO::FETCH_ASSOC) ?: [];
-                $custName = trim((string) ($custRow['customer_name'] ?? ''));
-                $custCode = trim((string) ($custRow['customer_code'] ?? ''));
-                if ($custName !== '') {
-                    $projectName = $custName;
-                }
-                if ($custCode !== '') {
-                    $projectNo = $custCode;
-                }
-            }
+            // Keep posted Project Name / Project No. (user can update on edit)
         } else {
             if (!$customerId) {
                 throw new Exception('Please select a customer.');
@@ -200,16 +321,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $cst = $pdo->prepare("SELECT customer_name, customer_code FROM customers WHERE id = ? LIMIT 1");
             $cst->execute([$customerId]);
             $custRow = $cst->fetch(PDO::FETCH_ASSOC) ?: [];
-            $custName = trim((string) ($custRow['customer_name'] ?? ''));
-            $custCode = trim((string) ($custRow['customer_code'] ?? ''));
+            $custName = trim(html_entity_decode((string) ($custRow['customer_name'] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
             if ($custName === '') {
                 throw new Exception('Selected customer not found.');
             }
-            $leadName = $custName;
-            $projectName = $custName; // Project Name = customer name
-            if ($custCode !== '') {
-                $projectNo = $custCode; // Project No = customer code
+            if ($leadName === '') {
+                $leadName = $custName;
             }
+            // Keep posted Project Name / Project No. (JS fills from customer on select; user may edit)
         }
 
         $canSiteClearance = canManageSiteClearance($pdo);
@@ -329,13 +448,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $pdo->prepare("INSERT INTO production_order_remarks (production_order_id, remark, created_by) VALUES (?, ?, ?)")
                     ->execute([$saveId, $orderRemarkDb, $createdBy]);
             }
-            setFlash('success', 'Production order updated.');
+            // Keep existing parent link unless this edit is a sub (hidden parent_order_id posted)
+            if (array_key_exists('parent_order_id', $_POST)) {
+                $pdo->prepare("UPDATE production_orders SET parent_order_id = ? WHERE id = ?")
+                    ->execute([$parentOrderIdDb, $saveId]);
+            }
+            $wasSub = $parentOrderIdDb || ((int) ($editRow['parent_order_id'] ?? 0) > 0);
+            setFlash('success', $wasSub ? 'Sub order updated.' : 'Production order updated.');
         } else {
             $stmt = $pdo->prepare("
                 INSERT INTO production_orders
-                    (project_no, project_name, site_type_id, order_no, order_type, total_window_qty, inquiry_id, customer_id, lead_name,
-                     coating_shade_id, start_date, dispatch_date, status, site_clearance, remark, created_by)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    (project_no, project_name, site_type_id, order_no, order_type, parent_order_id, total_window_qty, inquiry_id, customer_id, lead_name,
+                     coating_shade_id, start_date, dispatch_date, status, site_clearance, remark, is_active, created_by)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
             ");
             $stmt->execute([
                 $projectNo,
@@ -343,6 +468,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $siteTypeId,
                 $orderNoDb,
                 $orderTypeDb,
+                $parentOrderIdDb,
                 $totalWindowQty,
                 $postInquiryId,
                 $customerId,
@@ -385,16 +511,38 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     }
                 }
             }
-            setFlash('success', 'Production order created.');
+            setFlash('success', $parentOrderIdDb ? 'Sub order created.' : 'Production order created.');
         }
         redirect('pages/production.php');
     } catch (Throwable $e) {
         if (dbIsDuplicateKey($e)) {
-            setFlash('danger', 'Project No. already exists, or this inquiry already has a production order.');
+            setFlash('danger', 'Project No. already exists. Please use a different Project No.');
         } else {
-            setFlash('danger', 'Error: ' . $e->getMessage());
+            setFlash('danger', $e->getMessage());
         }
-        $qs = $saveId > 0 ? ('?id=' . $saveId) : ($postInquiryId ? ('?inquiry_id=' . $postInquiryId) : '');
+        // Keep filled form when create fails (sub / main)
+        if ($saveId <= 0) {
+            $_SESSION['_po_create_draft'] = [
+                'project_name' => $projectName ?? '',
+                'project_no' => $projectNo ?? '',
+                'site_type_id' => $siteTypeId ?? 0,
+                'order_type' => $orderType ?? '',
+                'total_window_qty' => $totalWindowQty ?? 0,
+                'customer_id' => (int) ($customerId ?? 0),
+                'coating_shade_id' => (int) ($coatingShadeId ?? 0),
+                'start_date' => $startDate ?? '',
+                'dispatch_date' => $dispatchDate ?? '',
+                'status' => $status ?? 'Pending',
+                'site_clearance' => !empty($_POST['site_clearance']) ? 1 : 0,
+                'remark' => trim((string) ($_POST['remark'] ?? '')),
+                'order_no' => $orderNo ?? '',
+            ];
+        }
+        $qs = $saveId > 0
+            ? ('?id=' . $saveId)
+            : ($parentOrderIdDb
+                ? ('?parent_id=' . (int) $parentOrderIdDb)
+                : ($postInquiryId ? ('?inquiry_id=' . $postInquiryId) : ''));
         redirect('pages/production_order_create.php' . $qs);
     }
 }
@@ -404,9 +552,22 @@ $coatingShades = $pdo->query("SELECT id, shade_name FROM coating_shades WHERE is
 $siteTypes = $pdo->query("SELECT id, site_type_name FROM site_types WHERE is_active = 1 ORDER BY site_type_name")->fetchAll(PDO::FETCH_ASSOC);
 
 $defaultProjectNo = $editRow['project_no'] ?? '';
-$formCustomerId = (int) ($editRow['customer_id'] ?? ($inquiryRow['customer_id'] ?? 0));
+$isSubCreate = ($editId <= 0 && $isSubMode);
+// Draft preserved when redirected: customer already has main order → sub create
+$poDraft = [];
+if ($isSubCreate && !empty($_SESSION['_po_create_draft']) && is_array($_SESSION['_po_create_draft'])) {
+    $poDraft = $_SESSION['_po_create_draft'];
+    unset($_SESSION['_po_create_draft']);
+}
+// Sub-order create: customer from parent (or draft if redirected from main create)
+$formCustomerId = $isSubCreate
+    ? (int) ($poDraft['customer_id'] ?? ($parentRow['customer_id'] ?? 0))
+    : (int) ($editRow['customer_id'] ?? ($inquiryRow['customer_id'] ?? 0));
 // Prefer assigned person; fall back to saved lead_name on edit
 $formLeadName = $leadNameAuto !== '' ? $leadNameAuto : (string) ($editRow['lead_name'] ?? '');
+if ($formLeadName === '' && $isSubCreate && $parentRow) {
+    $formLeadName = trim((string) ($parentRow['lead_name'] ?? ''));
+}
 // Project Name = customer name; Project No = customer code
 $customerNameForProject = '';
 $customerCodeForProject = '';
@@ -414,35 +575,93 @@ if ($formCustomerId > 0) {
     $cstPn = $pdo->prepare("SELECT customer_name, customer_code FROM customers WHERE id = ? LIMIT 1");
     $cstPn->execute([$formCustomerId]);
     $custPnRow = $cstPn->fetch(PDO::FETCH_ASSOC) ?: [];
-    $customerNameForProject = trim((string) ($custPnRow['customer_name'] ?? ''));
-    $customerCodeForProject = trim((string) ($custPnRow['customer_code'] ?? ''));
+    $customerNameForProject = trim(html_entity_decode((string) ($custPnRow['customer_name'] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+    $customerCodeForProject = trim(html_entity_decode((string) ($custPnRow['customer_code'] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
 }
 $formProjectName = $editRow['project_name'] ?? '';
-if ($formProjectName === '' && $customerNameForProject !== '') {
-    $formProjectName = $customerNameForProject;
+// Sub create: Project Name / No. from customer (e.g. "1845-R3 & R7"), else parent
+if ($isSubCreate && !$poDraft) {
+    if ($customerNameForProject !== '') {
+        $formProjectName = $customerNameForProject;
+    } elseif ($parentRow) {
+        $formProjectName = trim(html_entity_decode((string) ($parentRow['project_name'] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+    }
+    if ($customerCodeForProject !== '') {
+        $defaultProjectNo = $customerCodeForProject;
+    } elseif ($parentRow) {
+        $defaultProjectNo = trim(html_entity_decode((string) ($parentRow['project_no'] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+    }
+} else {
+    if ($formProjectName === '' && $customerNameForProject !== '') {
+        $formProjectName = $customerNameForProject;
+    }
+    if ($defaultProjectNo === '' && $customerCodeForProject !== '') {
+        $defaultProjectNo = $customerCodeForProject;
+    }
 }
-if ($defaultProjectNo === '' && $customerCodeForProject !== '') {
-    $defaultProjectNo = $customerCodeForProject;
+if ($poDraft) {
+    if (isset($poDraft['project_name']) && trim((string) $poDraft['project_name']) !== '') {
+        $formProjectName = trim((string) $poDraft['project_name']);
+    }
+    if (isset($poDraft['project_no']) && trim((string) $poDraft['project_no']) !== '') {
+        $defaultProjectNo = trim((string) $poDraft['project_no']);
+    }
 }
-$formQty = (int) ($editRow['total_window_qty'] ?? 0);
-$formStatus = $editRow['status'] ?? 'Pending';
+$formQty = $poDraft
+    ? (int) ($poDraft['total_window_qty'] ?? 0)
+    : (int) ($editRow['total_window_qty'] ?? 0);
+$formStatus = $poDraft['status'] ?? ($editRow['status'] ?? 'Pending');
 if ($formStatus === 'In Production') {
     $formStatus = 'Pending';
 }
 $formInquiryId = (int) ($editRow['inquiry_id'] ?? $inquiryId);
-$formShadeId = (int) ($editRow['coating_shade_id'] ?? 0);
-$formStartDate = $editRow['start_date'] ?? '';
-$formDispatchDate = $editRow['dispatch_date'] ?? '';
-$formSiteClearance = (int) ($editRow['site_clearance'] ?? 0) === 1;
-$formRemark = ''; // always add new; history shows on production page
+$formShadeId = $poDraft
+    ? (int) ($poDraft['coating_shade_id'] ?? 0)
+    : ($isSubCreate ? 0 : (int) ($editRow['coating_shade_id'] ?? 0));
+$formStartDate = $poDraft
+    ? (string) ($poDraft['start_date'] ?? '')
+    : ($isSubCreate ? '' : (string) ($editRow['start_date'] ?? ''));
+$formDispatchDate = $poDraft
+    ? (string) ($poDraft['dispatch_date'] ?? '')
+    : ($isSubCreate ? '' : (string) ($editRow['dispatch_date'] ?? ''));
+$formSiteClearance = $poDraft
+    ? (!empty($poDraft['site_clearance']))
+    : ((int) ($editRow['site_clearance'] ?? 0) === 1);
+$formRemark = $poDraft ? trim((string) ($poDraft['remark'] ?? '')) : ''; // draft keeps remark; else add-new blank
 $canSiteClearance = canManageSiteClearance($pdo);
-$formSiteTypeId = (int) ($editRow['site_type_id'] ?? ($inquiryRow['site_type_id'] ?? 0));
+$formSiteTypeId = $poDraft
+    ? (int) ($poDraft['site_type_id'] ?? 0)
+    : ($isSubCreate
+        ? 0
+        : (int) ($editRow['site_type_id'] ?? ($inquiryRow['site_type_id'] ?? 0)));
+$formParentId = (int) ($editRow['parent_order_id'] ?? $parentIdPrefill);
 $formOrderNo = trim((string) ($editRow['order_no'] ?? ''));
 if ($editId <= 0 && $formOrderNo === '') {
-    $formOrderNo = nextProductionOrderNo($pdo);
+    if ($poDraft && trim((string) ($poDraft['order_no'] ?? '')) !== '') {
+        $formOrderNo = trim((string) $poDraft['order_no']);
+    } else {
+        $formOrderNo = $formParentId > 0
+            ? nextSubProductionOrderNo($pdo, $formParentId)
+            : nextProductionOrderNo($pdo);
+    }
 }
-$formOrderType = trim((string) ($editRow['order_type'] ?? ''));
+$formOrderType = $poDraft
+    ? trim((string) ($poDraft['order_type'] ?? ''))
+    : ($isSubCreate
+        ? trim((string) ($parentRow['order_type'] ?? ''))
+        : trim((string) ($editRow['order_type'] ?? '')));
 $orderTypeOptions = ['Project', 'Retail'];
+// If editing an order that already has children, lock parent field (must stay top-level)
+$hasChildren = false;
+if ($editId > 0) {
+    try {
+        $stKids = $pdo->prepare("SELECT COUNT(*) FROM production_orders WHERE parent_order_id = ? AND COALESCE(is_active, 1) = 1");
+        $stKids->execute([$editId]);
+        $hasChildren = (int) $stKids->fetchColumn() > 0;
+    } catch (Throwable $e) {
+        $hasChildren = false;
+    }
+}
 
 include dirname(__DIR__) . '/includes/header.php';
 ?>
@@ -457,6 +676,12 @@ include dirname(__DIR__) . '/includes/header.php';
                         From Won inquiry
                         <strong><?= htmlspecialchars(normalizeInquiryNo((string) $inquiryRow['inquiry_no'], (int) $inquiryRow['id'])) ?></strong>
                     </p>
+                <?php elseif ($isSubMode && $parentRow): ?>
+                    <p class="text-muted mb-0 small">
+                        Under parent
+                        <strong><?= htmlspecialchars(trim(html_entity_decode((string) ($parentRow['project_no'] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8')) ?: ('#' . (int) $parentRow['id'])) ?></strong>
+                        — <?= htmlspecialchars(html_entity_decode((string) ($parentRow['project_name'] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8')) ?>
+                    </p>
                 <?php endif; ?>
             </div>
             <a href="<?= BASE_URL ?>pages/production.php" class="btn btn-secondary">Back to List</a>
@@ -469,6 +694,9 @@ include dirname(__DIR__) . '/includes/header.php';
                 <?php endif; ?>
                 <?php if ($isWonMode): ?>
                     <input type="hidden" name="inquiry_id" value="<?= (int) $formInquiryId ?>">
+                <?php endif; ?>
+                <?php if ($formParentId > 0 && !$hasChildren): ?>
+                    <input type="hidden" name="parent_order_id" value="<?= (int) $formParentId ?>">
                 <?php endif; ?>
 
                 <div class="row g-3">
@@ -604,7 +832,13 @@ include dirname(__DIR__) . '/includes/header.php';
             </div>
             <div class="card-footer text-end pb-4 pe-4">
                 <button type="submit" class="btn btn-primary px-4">
-                    <?= $editId ? 'Update Order' : 'Create Production Order' ?>
+                    <?php
+                    if ($editId) {
+                        echo $isSubMode ? 'Update Sub Order' : 'Update Order';
+                    } else {
+                        echo $isSubMode ? 'Create Sub Order' : 'Create Production Order';
+                    }
+                    ?>
                 </button>
             </div>
         </form>
@@ -619,11 +853,18 @@ include dirname(__DIR__) . '/includes/header.php';
         const projNo = document.getElementById('project_no');
         if (!cust) return;
         const opt = cust.options[cust.selectedIndex];
-        if (!opt || !opt.value) return;
+        if (!opt || !opt.value) {
+            if (projName) projName.value = '';
+            if (projNo) projNo.value = '';
+            return;
+        }
         const name = String(opt.textContent || '').trim();
-        const code = String(opt.getAttribute('data-code') || '').trim();
-        if (projName && name) projName.value = name;
-        if (projNo && code) projNo.value = code;
+        // Decode &amp; etc. so Project No shows "R3 & R7" not "R3 &amp; R7"
+        const ta = document.createElement('textarea');
+        ta.innerHTML = String(opt.getAttribute('data-code') || '');
+        const code = String(ta.value || '').trim();
+        if (projName) projName.value = name;
+        if (projNo) projNo.value = code;
     }
     document.addEventListener('DOMContentLoaded', function () {
         const cust = document.getElementById('customer_id');
@@ -632,6 +873,16 @@ include dirname(__DIR__) . '/includes/header.php';
             jQuery(cust).on('change select2:select', syncProjectFieldsFromCustomer);
         } else {
             cust.addEventListener('change', syncProjectFieldsFromCustomer);
+        }
+        // Create only: if customer selected and project fields empty, fill once.
+        // Edit: keep saved Project Name / Project No. (do not overwrite).
+        const isEdit = !!(document.querySelector('input[name="id"]') || {}).value;
+        const projNo = document.getElementById('project_no');
+        const projName = document.getElementById('project_name');
+        const hasProj = (projNo && String(projNo.value || '').trim() !== '')
+            || (projName && String(projName.value || '').trim() !== '');
+        if (!isEdit && cust.value && !hasProj) {
+            syncProjectFieldsFromCustomer();
         }
     });
 })();

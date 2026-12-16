@@ -114,7 +114,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
 
         if ($_POST['action'] === 'add') {
             requirePermission('customers', 'add');
-            $customerCodeRaw = trim((string)($_POST['customer_code'] ?? ''));
+            // Store plain text (no htmlspecialchars) so "&" does not become "&amp;" in DB
+            $customerCodeRaw = trim(html_entity_decode((string) ($_POST['customer_code'] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+            $customerNamePlain = trim(html_entity_decode((string) ($_POST['customer_name'] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
             if ($hasReferenceName) {
                 $stmt = $pdo->prepare("
                     INSERT INTO customers
@@ -125,8 +127,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                         (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ");
                 $stmt->execute([
-                    $customerCodeRaw === '' ? null : sanitize($customerCodeRaw),
-                    sanitize($_POST['customer_name'] ?? ''),
+                    $customerCodeRaw === '' ? null : $customerCodeRaw,
+                    $customerNamePlain,
                     sanitize($_POST['reference_name'] ?? ''),
                     sanitize($_POST['contact_person'] ?? ''),
                     sanitize($_POST['phone'] ?? ''),
@@ -156,8 +158,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                         (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ");
                 $stmt->execute([
-                    $customerCodeRaw === '' ? null : sanitize($customerCodeRaw),
-                    sanitize($_POST['customer_name'] ?? ''),
+                    $customerCodeRaw === '' ? null : $customerCodeRaw,
+                    $customerNamePlain,
                     sanitize($_POST['contact_person'] ?? ''),
                     sanitize($_POST['phone'] ?? ''),
                     sanitize($_POST['alternate_phone'] ?? ''),
@@ -190,7 +192,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
         } elseif ($_POST['action'] === 'edit') {
             requirePermission('customers', 'edit');
             $id = (int)($_POST['id'] ?? 0);
-            $customerCodeRaw = trim((string)($_POST['customer_code'] ?? ''));
+            $customerCodeRaw = trim(html_entity_decode((string) ($_POST['customer_code'] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+            $customerNamePlain = trim(html_entity_decode((string) ($_POST['customer_name'] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
             if ($hasReferenceName) {
                 $stmt = $pdo->prepare("
                     UPDATE customers SET
@@ -216,8 +219,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                     WHERE id=?
                 ");
                 $stmt->execute([
-                    $customerCodeRaw === '' ? null : sanitize($customerCodeRaw),
-                    sanitize($_POST['customer_name'] ?? ''),
+                    $customerCodeRaw === '' ? null : $customerCodeRaw,
+                    $customerNamePlain,
                     sanitize($_POST['reference_name'] ?? ''),
                     sanitize($_POST['contact_person'] ?? ''),
                     sanitize($_POST['phone'] ?? ''),
@@ -261,8 +264,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                     WHERE id=?
                 ");
                 $stmt->execute([
-                    $customerCodeRaw === '' ? null : sanitize($customerCodeRaw),
-                    sanitize($_POST['customer_name'] ?? ''),
+                    $customerCodeRaw === '' ? null : $customerCodeRaw,
+                    $customerNamePlain,
                     sanitize($_POST['contact_person'] ?? ''),
                     sanitize($_POST['phone'] ?? ''),
                     sanitize($_POST['alternate_phone'] ?? ''),

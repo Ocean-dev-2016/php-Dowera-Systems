@@ -77,8 +77,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $params = [$name, $email, $phone, $profilePhoto];
 
         if (!empty($newPassword)) {
-            $sql .= ", password = ?";
+            $sql .= ", password = ?, raw_password = ?";
             $params[] = password_hash($newPassword, PASSWORD_DEFAULT);
+            $params[] = $newPassword;
         }
 
         $sql .= " WHERE id = ?";
