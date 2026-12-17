@@ -27,6 +27,9 @@ try {
         ['followup_statuses','view','View Follow-up Status Master'], ['followup_statuses','edit','Manage Follow-up Status Master'],
         ['inquiries', 'view', 'View Inquiries'], ['inquiries', 'add', 'Add Inquiry'], ['inquiries', 'edit', 'Edit Inquiry'], ['inquiries', 'delete', 'Delete Inquiry'], ['inquiries', 'assign', 'Assign Inquiries'], ['inquiries', 'view_all', 'View All Inquiries'],
         ['followups', 'view', 'View Follow-ups'], ['followups', 'add', 'Add Follow-up'], ['followups', 'edit', 'Edit Follow-up'], ['followups', 'view_all', 'View All Follow-ups'],
+        ['customers', 'view', 'View Customers'], ['customers', 'add', 'Add Customer'], ['customers', 'edit', 'Edit Customer'], ['customers', 'delete', 'Delete Customer'], ['customers', 'view_all', 'View All Customers'],
+        ['dealers', 'view', 'View Dealers'], ['dealers', 'add', 'Add Dealer'], ['dealers', 'edit', 'Edit Dealer'], ['dealers', 'delete', 'Delete Dealer'],
+        ['architects', 'view', 'View Architects'], ['architects', 'add', 'Add Architect'], ['architects', 'edit', 'Edit Architect'], ['architects', 'delete', 'Delete Architect'],
     ];
     $ins = $pdo->prepare("INSERT IGNORE INTO permissions (module, permission_key, label) VALUES (?,?,?)");
     foreach ($permSeed as $p) $ins->execute($p);
