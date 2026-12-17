@@ -302,8 +302,11 @@ $roleSlug = $_SESSION['role_slug'] ?? ($_SESSION['role'] ?? '');
 $isManager = ($roleSlug === 'super_admin');
 $userId = (int)$_SESSION['user_id'];
 $currentUser = getCurrentUser($pdo);
+$canViewAllCustomers = $isManager
+    || $roleSlug === 'admin'
+    || can('customers', 'view_all');
 
-if ($isManager) {
+if ($canViewAllCustomers) {
     $customers = $pdo->query("SELECT * FROM customers ORDER BY id DESC")->fetchAll();
 } else {
     $stmt = $pdo->prepare("SELECT * FROM customers WHERE (assigned_to = ? OR created_by = ?) ORDER BY id DESC");
