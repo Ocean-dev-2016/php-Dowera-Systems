@@ -863,8 +863,8 @@ include dirname(__DIR__) . '/includes/header.php';
         const ta = document.createElement('textarea');
         ta.innerHTML = String(opt.getAttribute('data-code') || '');
         const code = String(ta.value || '').trim();
-        if (projName) projName.value = name;
-        if (projNo) projNo.value = code;
+        if (projName) projName.value = name.toUpperCase();
+        if (projNo) projNo.value = code.toUpperCase();
     }
     document.addEventListener('DOMContentLoaded', function () {
         const cust = document.getElementById('customer_id');

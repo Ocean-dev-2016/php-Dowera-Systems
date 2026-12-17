@@ -23,13 +23,44 @@ $activeNav = $activeNav ?? '';
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=Poppins:wght@500;600;700;800;900&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="<?= BASE_URL ?>assets/css/style.css">
     <style>
-    .select2-container--bootstrap-5 .select2-selection { min-height: 38px; }
-    .select2-container--bootstrap-5 .select2-selection--single .select2-selection__rendered { line-height: 36px; color: var(--text-primary) !important; }
-    .select2-container--bootstrap-5 .select2-selection,
+    /* Select2 — same height + vertical center as Bootstrap .form-control / .form-select */
+    .select2-container--bootstrap-5 { width: 100% !important; }
     .select2-container--bootstrap-5 .select2-selection--single {
+        min-height: 38px !important;
+        height: 38px !important;
+        display: flex !important;
+        align-items: center !important;
+        padding: 0 2.25rem 0 0.75rem !important;
         background-color: var(--bg-input) !important;
         border-color: var(--border) !important;
         color: var(--text-primary) !important;
+    }
+    .select2-container--bootstrap-5 .select2-selection--single .select2-selection__rendered {
+        line-height: 1.5 !important;
+        padding: 0 !important;
+        margin: 0 !important;
+        color: var(--text-primary) !important;
+        display: flex !important;
+        align-items: center !important;
+        width: 100%;
+    }
+    .select2-container--bootstrap-5 .select2-selection--single .select2-selection__placeholder {
+        line-height: 1.5 !important;
+        color: var(--text-muted) !important;
+    }
+    .select2-container--bootstrap-5 .select2-selection--single .select2-selection__arrow {
+        height: 100% !important;
+        top: 0 !important;
+        right: 0.35rem !important;
+        display: flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+    }
+    .select2-container--bootstrap-5 .select2-selection--single .select2-selection__clear {
+        height: auto !important;
+        margin-right: 1.35rem;
+        display: flex;
+        align-items: center;
     }
     .select2-container--bootstrap-5 .select2-dropdown {
         z-index: 2100 !important;
@@ -37,7 +68,10 @@ $activeNav = $activeNav ?? '';
         border-color: var(--border) !important;
         color: var(--text-primary) !important;
     }
-    .select2-container--bootstrap-5 .select2-results__option { color: var(--text-primary) !important; }
+    .select2-container--bootstrap-5 .select2-results__option {
+        color: var(--text-primary) !important;
+        padding: 0.45rem 0.75rem !important;
+    }
     .select2-container--bootstrap-5 .select2-results__option--highlighted,
     .select2-container--bootstrap-5 .select2-results__option--selected {
         background-color: var(--red-primary) !important;
@@ -47,8 +81,16 @@ $activeNav = $activeNav ?? '';
         background-color: var(--bg-input) !important;
         color: var(--text-primary) !important;
         border-color: var(--border) !important;
+        min-height: 38px;
+        padding: 0.375rem 0.75rem;
     }
     .modal .select2-container { width: 100% !important; }
+    /* Native selects — match Select2 / form-control height */
+    .form-select {
+        min-height: 38px;
+        padding-top: 0.375rem;
+        padding-bottom: 0.375rem;
+    }
     </style>
     <style>
     /* DataTable theme styling */

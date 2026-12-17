@@ -80,8 +80,11 @@ try {
     $countStmt->execute([$userId]);
     $unread = (int)$countStmt->fetchColumn();
 
+    // UNIX_TIMESTAMP = true UTC epoch (fixes live "5h ago" when topbar is IST)
     $listStmt = $pdo->prepare("
-        SELECT id, title, message, type, reference_type, reference_id, link_url, is_read, created_at
+        SELECT
+            id, title, message, type, reference_type, reference_id, link_url, is_read, created_at,
+            UNIX_TIMESTAMP(created_at) AS created_unix
         FROM notifications
         WHERE user_id=?
         ORDER BY id DESC
@@ -94,7 +97,10 @@ try {
     foreach ($rows as $r) {
         $url = trim((string)($r['link_url'] ?? ''));
         if ($url === '') $url = fallbackNotificationUrl($r);
-        $ts = strtotime((string)$r['created_at']);
+        $unix = (int) ($r['created_unix'] ?? 0);
+        if ($unix <= 0) {
+            $unix = (int) (strtotime((string) ($r['created_at'] ?? '')) ?: 0);
+        }
         $items[] = [
             'id' => (int)$r['id'],
             'title' => (string)$r['title'],
@@ -105,8 +111,8 @@ try {
             'url' => $url,
             'is_read' => (int)$r['is_read'] === 1,
             'created_at' => (string)$r['created_at'],
-            'created_at_formatted' => $ts ? date('d M Y, h:i A', $ts) : (string)$r['created_at'],
-            'time_ago' => timeAgo((string)$r['created_at']),
+            'created_at_formatted' => $unix > 0 ? formatIstDateTime($unix, 'd M Y, h:i A') : (string)$r['created_at'],
+            'time_ago' => $unix > 0 ? timeAgoFromTimestamp($unix) : timeAgo((string)$r['created_at']),
         ];
     }
 

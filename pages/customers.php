@@ -115,8 +115,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
         if ($_POST['action'] === 'add') {
             requirePermission('customers', 'add');
             // Store plain text (no htmlspecialchars) so "&" does not become "&amp;" in DB
-            $customerCodeRaw = trim(html_entity_decode((string) ($_POST['customer_code'] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
-            $customerNamePlain = trim(html_entity_decode((string) ($_POST['customer_name'] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+            $customerCodeRaw = mb_strtoupper(trim(html_entity_decode((string) ($_POST['customer_code'] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8')), 'UTF-8');
+            $customerNamePlain = mb_strtoupper(trim(html_entity_decode((string) ($_POST['customer_name'] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8')), 'UTF-8');
             if ($hasReferenceName) {
                 $stmt = $pdo->prepare("
                     INSERT INTO customers
@@ -192,8 +192,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
         } elseif ($_POST['action'] === 'edit') {
             requirePermission('customers', 'edit');
             $id = (int)($_POST['id'] ?? 0);
-            $customerCodeRaw = trim(html_entity_decode((string) ($_POST['customer_code'] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
-            $customerNamePlain = trim(html_entity_decode((string) ($_POST['customer_name'] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+            $customerCodeRaw = mb_strtoupper(trim(html_entity_decode((string) ($_POST['customer_code'] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8')), 'UTF-8');
+            $customerNamePlain = mb_strtoupper(trim(html_entity_decode((string) ($_POST['customer_name'] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8')), 'UTF-8');
             if ($hasReferenceName) {
                 $stmt = $pdo->prepare("
                     UPDATE customers SET
@@ -412,7 +412,7 @@ include '../includes/header.php';
                 <div class="row">
                     <div class="col-md-4 mb-3">
                         <label class="form-label text-muted small fw-bold">Customer Code <span class="text-danger">*</span></label>
-                        <input type="text" name="customer_code" id="customer_code" class="form-control" required>
+                        <input type="text" name="customer_code" id="customer_code" class="form-control text-uppercase" style="text-transform:uppercase;" autocomplete="off" required>
                     </div>
                     <div class="col-md-4 mb-3">
                         <label class="form-label text-muted small fw-bold">GST No / PAN No</label>
@@ -430,7 +430,7 @@ include '../includes/header.php';
                 <div class="row">
                     <div class="col-md-6 mb-3">
                         <label class="form-label text-muted small fw-bold">Customer Name <span class="text-danger">*</span></label>
-                        <input type="text" name="customer_name" id="customer_name" class="form-control" required>
+                        <input type="text" name="customer_name" id="customer_name" class="form-control text-uppercase" style="text-transform:uppercase;" autocomplete="off" required>
                     </div>
                     <div class="col-md-6 mb-3">
                         <label class="form-label text-muted small fw-bold">Contact Person</label>
@@ -546,6 +546,17 @@ include '../includes/header.php';
 
 <script>
 const CURRENT_USER_ID = '<?= $_SESSION['user_id'] ?? ''; ?>';
+
+// Customer Code + Customer Name — always UPPERCASE while typing
+['customer_code', 'customer_name'].forEach(function (id) {
+    var el = document.getElementById(id);
+    if (!el) return;
+    el.addEventListener('input', function () {
+        var start = el.selectionStart, end = el.selectionEnd;
+        el.value = String(el.value || '').toUpperCase();
+        try { el.setSelectionRange(start, end); } catch (e) {}
+    });
+});
 
 function resetCustomerForm() {
     document.getElementById('customerModalTitle').innerText = 'Add Customer';

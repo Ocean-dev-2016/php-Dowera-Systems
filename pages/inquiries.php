@@ -495,7 +495,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_action'])) {
             $arch_id = (int) $pdo->lastInsertId();
         }
         if ($lead_type === 'Customer' && !$cust_id) {
-            $name = trim((string) ($_POST['customer_name_new'] ?? ''));
+            $name = mb_strtoupper(trim((string) ($_POST['customer_name_new'] ?? '')), 'UTF-8');
             if ($name === '') {
                 echo json_encode(['ok' => false, 'msg' => 'Customer Name is required']);
                 exit;
@@ -833,8 +833,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_action'])) {
             exit;
         }
 
-        // Prepare data for customer creation
-        $name = $inq['basic_customer_name'] ?: 'Converted Customer';
+        // Prepare data for customer creation (name always UPPERCASE)
+        $name = mb_strtoupper(trim((string) ($inq['basic_customer_name'] ?: 'Converted Customer')), 'UTF-8');
         $contact = $inq['basic_contact_person'] ?: '';
         $phone = $inq['basic_mobile'] ?: '';
         $email = $inq['basic_email'] ?: '';

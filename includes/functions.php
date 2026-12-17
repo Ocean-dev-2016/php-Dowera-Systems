@@ -218,16 +218,53 @@ function normalizeInquiryNo(string $inquiryNo, ?int $fallbackId = null): string 
 }
 
 // ─── Time-ago helper ─────────────────────────────────────────
+/**
+ * Relative time from unix epoch (timezone-safe).
+ * Prefer this over parsing datetime strings when UTC vs IST mismatch exists.
+ */
+function timeAgoFromTimestamp(int $timestamp): string {
+    $sec = time() - $timestamp;
+    if ($sec < 0) {
+        $sec = 0;
+    }
+    if ($sec < 60) {
+        return 'Just now';
+    }
+    if ($sec < 3600) {
+        return (int) floor($sec / 60) . 'm ago';
+    }
+    if ($sec < 86400) {
+        return (int) floor($sec / 3600) . 'h ago';
+    }
+    if ($sec < 86400 * 30) {
+        return (int) floor($sec / 86400) . 'd ago';
+    }
+    if ($sec < 86400 * 365) {
+        return (int) floor($sec / (86400 * 30)) . 'mo ago';
+    }
+    return (int) floor($sec / (86400 * 365)) . 'y ago';
+}
+
+/** Format unix timestamp in Asia/Kolkata for web UI. */
+function formatIstDateTime(int $timestamp, string $format = 'd M Y, h:i A'): string {
+    if ($timestamp <= 0) {
+        return '';
+    }
+    try {
+        $dt = new DateTime('@' . $timestamp);
+        $dt->setTimezone(new DateTimeZone('Asia/Kolkata'));
+        return $dt->format($format);
+    } catch (Throwable $e) {
+        return date($format, $timestamp);
+    }
+}
+
 function timeAgo(string $datetime): string {
-    $now  = new DateTime();
-    $past = new DateTime($datetime);
-    $diff = $now->diff($past);
-    if ($diff->y > 0) return $diff->y . 'y ago';
-    if ($diff->m > 0) return $diff->m . 'mo ago';
-    if ($diff->d > 0) return $diff->d . 'd ago';
-    if ($diff->h > 0) return $diff->h . 'h ago';
-    if ($diff->i > 0) return $diff->i . 'm ago';
-    return 'Just now';
+    $ts = strtotime(trim($datetime));
+    if ($ts === false) {
+        return '';
+    }
+    return timeAgoFromTimestamp($ts);
 }
 
 // ─── Format Indian Currency ──────────────────────────────────
