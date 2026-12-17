@@ -337,7 +337,7 @@ include '../includes/header.php';
 <div class="card border-0 shadow-sm">
     <div class="card-body p-0">
         <div class="table-responsive" style="min-height: 420px;">
-            <table class="table table-hover align-middle mb-0">
+            <table class="table table-hover align-middle mb-0" data-dt-page-length="100">
                 <thead class="bg-light text-secondary">
                     <tr>
                         <th class="ps-4">Customer</th>

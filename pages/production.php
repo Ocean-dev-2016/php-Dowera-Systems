@@ -578,6 +578,7 @@ if (!function_exists('productionDispatchTiming')) {
 $pageTitle = 'Production Orders';
 $activeNav = 'production';
 $isAdminRole = in_array((string) ($_SESSION['role_slug'] ?? ''), ['super_admin', 'admin'], true);
+unset($_SESSION['_po_order_created'], $_SESSION['_sub_order_created']);
 $isSalesLead = ((string) ($_SESSION['role_slug'] ?? '') === 'sales_executive');
 $canAdd = $isAdminRole && can('production', 'add');
 $canEdit = $isAdminRole && can('production', 'edit');
@@ -1561,9 +1562,37 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-$filterWork = trim((string) ($_GET['work'] ?? ($_GET['status'] ?? '')));
+$isSiteClearancePendingView = strcasecmp(trim((string) ($_GET['site_clearance'] ?? '')), 'pending') === 0;
+// Admin-only list: Site Clearance Pending
+if ($isSiteClearancePendingView) {
+    $roleSlugSc = (string) ($_SESSION['role_slug'] ?? '');
+    if (!in_array($roleSlugSc, ['super_admin', 'admin'], true)) {
+        setFlash('danger', 'Only Admin can view Site Clearance Pending.');
+        redirect('pages/production.php');
+    }
+}
+
+$filterWork = trim((string) ($_GET['work'] ?? ''));
 if ($filterWork === '' || strcasecmp($filterWork, 'All') === 0) {
     $filterWork = 'All';
+}
+// Legacy: old Site Type "Completed Work" → Status Completed
+if ($filterWork === 'Completed Work' || $filterWork === 'Completed') {
+    if (!isset($_GET['status']) || trim((string) $_GET['status']) === '') {
+        $_GET['status'] = 'Completed';
+    }
+    $filterWork = 'All';
+}
+// Default: Pending orders (Site Clearance Pending view shows all active statuses)
+$filterStatus = trim((string) ($_GET['status'] ?? ($isSiteClearancePendingView ? 'All' : 'Pending')));
+if (strcasecmp($filterStatus, 'All') === 0) {
+    $filterStatus = 'All';
+} elseif ($filterStatus === '' || strcasecmp($filterStatus, 'Pending') === 0) {
+    $filterStatus = 'Pending';
+} elseif (in_array(strtolower($filterStatus), ['completed', 'complete'], true)) {
+    $filterStatus = 'Completed';
+} else {
+    $filterStatus = $isSiteClearancePendingView ? 'All' : 'Pending';
 }
 $q = trim((string) ($_GET['q'] ?? ''));
 $filterOrderType = trim((string) ($_GET['order_type'] ?? ''));
@@ -1579,6 +1608,10 @@ if (!in_array($sortBy, $allowedSorts, true)) {
     $sortBy = 'order_no_desc';
 }
 $orderNoSortDir = $sortBy === 'order_no_asc' ? 'ASC' : 'DESC';
+$filterDate = trim((string) ($_GET['date'] ?? ''));
+if ($filterDate !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $filterDate)) {
+    $filterDate = '';
+}
 
 $siteTypesFilter = [];
 try {
@@ -1593,11 +1626,8 @@ foreach ($siteTypesFilter as $stRow) {
 
 $where = ['COALESCE(is_active, 1) = 1'];
 $params = [];
-// Site Type filter (active orders) / Completed Work
-if ($filterWork === 'Completed Work' || $filterWork === 'Completed') {
-    $where[] = "status = 'Completed'";
-    $filterWork = 'Completed Work';
-} elseif ($filterWork !== 'All') {
+// Site Type filter
+if ($filterWork !== 'All') {
     $filterSiteTypeId = 0;
     if (ctype_digit($filterWork)) {
         $filterSiteTypeId = (int) $filterWork;
@@ -1612,16 +1642,33 @@ if ($filterWork === 'Completed Work' || $filterWork === 'Completed') {
     if ($filterSiteTypeId > 0 && isset($siteTypeFilterMap[$filterSiteTypeId])) {
         $where[] = 'site_type_id = ?';
         $params[] = $filterSiteTypeId;
-        $where[] = "status <> 'Completed'";
         $filterWork = (string) $filterSiteTypeId;
     } else {
         $filterWork = 'All';
+    }
+}
+// Status filter: Pending / Completed
+if ($filterStatus === 'Pending') {
+    $where[] = "status = 'Pending'";
+} elseif ($filterStatus === 'Completed') {
+    $where[] = "status = 'Completed'";
+}
+// Site Clearance Pending (Admin menu)
+if ($isSiteClearancePendingView) {
+    $where[] = 'COALESCE(site_clearance, 0) = 0';
+    if ($filterStatus === 'All') {
+        $where[] = "status <> 'Completed'";
     }
 }
 // Order Type All = no filter
 if ($filterOrderType !== '' && $filterOrderType !== 'All') {
     $where[] = 'order_type = ?';
     $params[] = $filterOrderType;
+}
+// Date filter: Dispatch Date (fallback Start Date) — exact day
+if ($filterDate !== '') {
+    $where[] = 'COALESCE(dispatch_date, start_date) = ?';
+    $params[] = $filterDate;
 }
 if ($q !== '') {
     $where[] = '(project_no LIKE ? OR project_name LIKE ? OR lead_name LIKE ? OR order_no LIKE ?
@@ -2200,15 +2247,19 @@ if ($orders) {
     }
 }
 
+if (!empty($isSiteClearancePendingView)) {
+    $pageTitle = 'Site Clearance Pending';
+    $activeNav = 'production_site_clearance';
+}
 include dirname(__DIR__) . '/includes/header.php';
 ?>
 
 <div class="d-flex justify-content-between align-items-center mb-4 fade-in flex-wrap gap-2">
     <div>
-        <h4 class="fw-bold mb-1" style="color: var(--text-primary);">Production Orders</h4>
-        <p class="mb-0" style="color: var(--text-muted);">Won inquiries and manual projects for production.</p>
+        <h4 class="fw-bold mb-1" style="color: var(--text-primary);"><?= !empty($isSiteClearancePendingView) ? 'Site Clearance Pending' : 'Production Orders' ?></h4>
+        <p class="mb-0" style="color: var(--text-muted);"><?= !empty($isSiteClearancePendingView) ? 'Active production orders waiting for site clearance.' : 'Won inquiries and manual projects for production.' ?></p>
     </div>
-    <?php if ($canAdd): ?>
+    <?php if ($canAdd && empty($isSiteClearancePendingView)): ?>
     <div class="d-flex gap-2 flex-wrap">
         <?php if ($wonAvailable): ?>
             <div class="dropdown">
@@ -2235,14 +2286,17 @@ include dirname(__DIR__) . '/includes/header.php';
 
 <div class="card border-0 shadow-sm fade-in mb-4">
     <div class="card-body">
-        <form method="GET" class="row g-2 align-items-end">
-            <div class="col-md-3">
+        <form method="GET" id="prodFilterForm" class="row g-2 align-items-end">
+            <?php if (!empty($isSiteClearancePendingView)): ?>
+                <input type="hidden" name="site_clearance" value="pending">
+            <?php endif; ?>
+            <div class="col-md-3 col-12 prod-filter-search">
                 <label class="form-label text-muted small fw-bold mb-1">Search</label>
-                <input type="text" name="q" value="<?= htmlspecialchars($q) ?>" class="form-control" placeholder="Search by project no, name, lead or inquiry">
+                <input type="text" name="q" id="prodFilterQ" value="<?= htmlspecialchars($q) ?>" class="form-control" placeholder="Search by project no, name">
             </div>
-            <div class="col-md-2">
+            <div class="col-md-1 col-6 prod-filter-ordertype">
                 <label class="form-label text-muted small fw-bold mb-1">Order Type</label>
-                <select name="order_type" class="form-select js-select2" data-placeholder="Select order type">
+                <select name="order_type" id="prodFilterOrderType" class="form-select js-select2" data-placeholder="Select order type" data-search="off" data-allow-clear="off">
                     <option value="All" <?= $filterOrderType === 'All' ? 'selected' : '' ?>>All</option>
                     <?php foreach ($orderTypeFilterOptions as $otOpt): ?>
                         <option value="<?= htmlspecialchars($otOpt) ?>" <?= $filterOrderType === $otOpt ? 'selected' : '' ?>>
@@ -2251,30 +2305,182 @@ include dirname(__DIR__) . '/includes/header.php';
                     <?php endforeach; ?>
                 </select>
             </div>
-            <div class="col-md-2">
+            <div class="col-md-2 col-6 prod-filter-sitetype">
                 <label class="form-label text-muted small fw-bold mb-1">Site Type</label>
-                <select name="work" class="form-select js-select2" data-placeholder="Select site type">
+                <select name="work" id="prodFilterWork" class="form-select js-select2" data-placeholder="Select site type" data-allow-clear="off">
                     <option value="All" <?= $filterWork === 'All' ? 'selected' : '' ?>>All</option>
                     <?php foreach ($siteTypesFilter as $stOpt): ?>
                         <option value="<?= (int) $stOpt['id'] ?>" <?= (string) $filterWork === (string) (int) $stOpt['id'] ? 'selected' : '' ?>>
                             <?= htmlspecialchars($stOpt['site_type_name']) ?>
                         </option>
                     <?php endforeach; ?>
-                    <option value="Completed Work" <?= $filterWork === 'Completed Work' ? 'selected' : '' ?>>Completed Work</option>
+                </select>
+            </div>
+            <div class="col-md-1 col-6 prod-filter-status">
+                <label class="form-label text-muted small fw-bold mb-1">Status</label>
+                <select name="status" id="prodFilterStatus" class="form-select js-select2" data-placeholder="Status" data-search="off" data-allow-clear="off">
+                    <option value="All" <?= $filterStatus === 'All' ? 'selected' : '' ?>>All</option>
+                    <option value="Pending" <?= $filterStatus === 'Pending' ? 'selected' : '' ?>>Pending</option>
+                    <option value="Completed" <?= $filterStatus === 'Completed' ? 'selected' : '' ?>>Completed</option>
                 </select>
             </div>
             <div class="col-md-2">
                 <label class="form-label text-muted small fw-bold mb-1">Sort by Order No.</label>
-                <select name="sort" class="form-select js-select2" data-placeholder="Sort">
-                    <option value="order_no_desc" <?= $sortBy === 'order_no_desc' ? 'selected' : '' ?>>Order No. High → Low</option>
-                    <option value="order_no_asc" <?= $sortBy === 'order_no_asc' ? 'selected' : '' ?>>Order No. Low → High</option>
+                <select name="sort" id="prodFilterSort" class="form-select js-select2" data-placeholder="Sort" data-search="off" data-allow-clear="off">
+                    <option value="order_no_desc" <?= $sortBy === 'order_no_desc' ? 'selected' : '' ?>>Order No Recent</option>
+                    <option value="order_no_asc" <?= $sortBy === 'order_no_asc' ? 'selected' : '' ?>>Order No Older</option>
                 </select>
             </div>
-            <div class="col-md-3 d-flex gap-2">
-                <button type="submit" class="btn btn-primary">Filter</button>
-                <a href="<?= BASE_URL ?>pages/production.php" class="btn btn-outline-secondary">Reset</a>
+            <div class="col-md-2 col-6 prod-filter-date">
+                <label class="form-label text-muted small fw-bold mb-1">Date</label>
+                <input type="date" name="date" id="prodFilterDate" class="form-control"
+                       value="<?= htmlspecialchars($filterDate) ?>" title="Filter by date" aria-label="Date">
+            </div>
+            <div class="col-md-1 col-6 d-flex gap-2 align-items-end">
+                <a href="<?= BASE_URL ?>pages/production.php<?= !empty($isSiteClearancePendingView) ? '?site_clearance=pending' : '?status=Pending' ?>" id="prodFilterReset" class="btn btn-outline-secondary prod-filter-reset is-idle" aria-disabled="true">Reset</a>
             </div>
         </form>
+        <style>
+        /* Production page: hide Select2 clear (X) icons */
+        .lms-main .select2-selection__clear {
+            display: none !important;
+        }
+        .prod-filter-reset.is-idle {
+            cursor: default !important;
+            opacity: .55;
+            pointer-events: none;
+        }
+        .prod-filter-reset.is-active {
+            cursor: pointer !important;
+            opacity: 1;
+            pointer-events: auto;
+        }
+        /* Search — slightly compact */
+        .prod-filter-search {
+            max-width: 260px;
+        }
+        /* Order Type / Site Type — compact widths */
+        .prod-filter-ordertype {
+            max-width: 140px;
+        }
+        .prod-filter-ordertype .select2-container {
+            width: 100% !important;
+            max-width: 140px;
+        }
+        .prod-filter-sitetype {
+            max-width: 180px;
+        }
+        .prod-filter-sitetype .select2-container {
+            width: 100% !important;
+            max-width: 180px;
+        }
+        .prod-filter-status {
+            max-width: 140px;
+        }
+        .prod-filter-status .select2-container {
+            width: 100% !important;
+            max-width: 140px;
+        }
+        .prod-filter-date {
+            max-width: 170px;
+        }
+        @media (max-width: 767px) {
+            .prod-filter-search,
+            .prod-filter-ordertype,
+            .prod-filter-sitetype,
+            .prod-filter-status,
+            .prod-filter-date { max-width: none; }
+            .prod-filter-ordertype .select2-container,
+            .prod-filter-sitetype .select2-container,
+            .prod-filter-status .select2-container { max-width: none; }
+        }
+        </style>
+        <script>
+        (function () {
+            var DEFAULTS = { q: '', order_type: 'All', work: 'All', status: <?= !empty($isSiteClearancePendingView) ? "'All'" : "'Pending'" ?>, sort: 'order_no_desc', date: '' };
+            var searchTimer = null;
+            function val(el) {
+                if (!el) return '';
+                return String(el.value || '').trim();
+            }
+            function isDirty() {
+                var q = val(document.getElementById('prodFilterQ'));
+                var ot = val(document.getElementById('prodFilterOrderType')) || 'All';
+                var work = val(document.getElementById('prodFilterWork')) || 'All';
+                var status = val(document.getElementById('prodFilterStatus')) || 'All';
+                var sort = val(document.getElementById('prodFilterSort')) || 'order_no_desc';
+                var d = val(document.getElementById('prodFilterDate'));
+                if (ot === '') ot = 'All';
+                if (work === '') work = 'All';
+                if (status === '') status = 'All';
+                return q !== DEFAULTS.q
+                    || ot !== DEFAULTS.order_type
+                    || work !== DEFAULTS.work
+                    || status !== DEFAULTS.status
+                    || sort !== DEFAULTS.sort
+                    || d !== DEFAULTS.date;
+            }
+            function syncReset() {
+                var btn = document.getElementById('prodFilterReset');
+                if (!btn) return;
+                var dirty = isDirty();
+                btn.classList.toggle('is-idle', !dirty);
+                btn.classList.toggle('is-active', dirty);
+                btn.setAttribute('aria-disabled', dirty ? 'false' : 'true');
+                if (dirty) {
+                    btn.removeAttribute('tabindex');
+                } else {
+                    btn.setAttribute('tabindex', '-1');
+                }
+            }
+            function submitForm() {
+                var form = document.getElementById('prodFilterForm');
+                if (form) form.submit();
+            }
+            function bind() {
+                var form = document.getElementById('prodFilterForm');
+                if (!form) return;
+                var q = document.getElementById('prodFilterQ');
+                if (q) {
+                    q.addEventListener('input', function () {
+                        syncReset();
+                        if (searchTimer) clearTimeout(searchTimer);
+                        searchTimer = setTimeout(submitForm, 500);
+                    });
+                    q.addEventListener('keydown', function (e) {
+                        if (e.key === 'Enter') {
+                            e.preventDefault();
+                            if (searchTimer) clearTimeout(searchTimer);
+                            submitForm();
+                        }
+                    });
+                }
+                ['prodFilterOrderType', 'prodFilterWork', 'prodFilterStatus', 'prodFilterSort', 'prodFilterDate'].forEach(function (id) {
+                    var el = document.getElementById(id);
+                    if (!el) return;
+                    el.addEventListener('change', function () {
+                        syncReset();
+                        submitForm();
+                    });
+                });
+                if (window.jQuery) {
+                    jQuery('#prodFilterOrderType, #prodFilterWork, #prodFilterStatus, #prodFilterSort')
+                        .on('change select2:select select2:clear', function () {
+                            syncReset();
+                            submitForm();
+                        });
+                }
+                syncReset();
+            }
+            if (document.readyState === 'loading') {
+                document.addEventListener('DOMContentLoaded', function () {
+                    setTimeout(bind, 50);
+                });
+            } else {
+                setTimeout(bind, 50);
+            }
+        })();
+        </script>
     </div>
                     </div>
 
@@ -2348,6 +2554,71 @@ $planOwners = [
         $startTxt = !empty($o['start_date']) ? date('d M Y', strtotime($o['start_date'])) : '—';
         $dispatchTxt = !empty($o['dispatch_date']) ? date('d M Y', strtotime($o['dispatch_date'])) : '—';
         $inqNo = !empty($o['inquiry_no']) ? normalizeInquiryNo((string) $o['inquiry_no'], (int) ($o['inquiry_id'] ?? 0)) : '';
+
+        // Site Clearance Pending module: brief card only (no stage checklist / planning grid)
+        if (!empty($isSiteClearancePendingView)) {
+            $plannedDispatchYmdSc = !empty($o['dispatch_date']) ? date('Y-m-d', strtotime((string) $o['dispatch_date'])) : '';
+            $dispatchTimingSc = ($plannedDispatchYmdSc !== '')
+                ? productionDispatchTiming($plannedDispatchYmdSc, null)
+                : null;
+            $scOnBrief = (int) ($o['site_clearance'] ?? 0) === 1;
+            ?>
+    <article class="prod-order-card prod-sc-brief is-expanded" data-order-id="<?= (int) $o['id'] ?>">
+        <div class="prod-order-head is-static">
+            <div class="prod-order-sr" title="Order No."><?= htmlspecialchars(trim((string) ($o['order_no'] ?? '')) ?: '—') ?></div>
+            <div class="prod-order-head-main">
+                <div class="prod-order-no"><?= htmlspecialchars((string) $o['project_no']) ?></div>
+                <h5 class="prod-order-title"><?= htmlspecialchars((string) $o['project_name']) ?></h5>
+                <div class="prod-order-head-meta">
+                    <span>Order Type <strong><?= htmlspecialchars(trim((string) ($o['order_type'] ?? '')) ?: '—') ?></strong></span>
+                </div>
+            </div>
+            <div class="prod-order-head-side">
+                <span class="prod-status-badge <?= $statusClass ?>"><?= htmlspecialchars((string) $o['status']) ?></span>
+                <?php if ($canEdit): ?>
+                    <a href="<?= BASE_URL ?>pages/production_order_create.php?id=<?= (int) $o['id'] ?>" class="btn btn-sm btn-light border" title="Edit">
+                        <i class="bi bi-pencil"></i>
+                    </a>
+                <?php endif; ?>
+            </div>
+        </div>
+        <div class="prod-order-body" data-role="order-body" style="display:block;">
+            <div class="prod-order-meta">
+                <div><span>Order No.</span><strong><?= htmlspecialchars(trim((string) ($o['order_no'] ?? '')) ?: '—') ?></strong></div>
+                <div><span>Order Type</span><strong><?= htmlspecialchars(trim((string) ($o['order_type'] ?? '')) ?: '—') ?></strong></div>
+                <div><span>Site Type</span><strong><?= htmlspecialchars(trim((string) ($o['site_type_name'] ?? '')) ?: '—') ?></strong></div>
+                <div><span>Windows</span><strong><?= (int) $o['total_window_qty'] ?></strong></div>
+                <div><span>Shade</span><strong><?= htmlspecialchars(trim((string) ($o['coating_shade_name'] ?? '')) ?: '—') ?></strong></div>
+                <div><span>Start</span><strong><?= htmlspecialchars($startTxt) ?></strong></div>
+                <div data-role="dispatch-meta">
+                    <span>Dispatch</span>
+                    <strong><?= htmlspecialchars($dispatchTxt) ?></strong>
+                    <?php if ($dispatchTimingSc): ?>
+                        <span class="prod-dispatch-timing is-<?= htmlspecialchars($dispatchTimingSc['tone']) ?>"><?= htmlspecialchars($dispatchTimingSc['label']) ?></span>
+                    <?php endif; ?>
+                </div>
+                <div><span>Created</span><strong><?= htmlspecialchars($createdBy) ?></strong></div>
+                <?php if ($canSiteClearance): ?>
+                <div class="prod-site-clearance" data-role="site-clearance-wrap">
+                    <span>Site Clearance</span>
+                    <label class="prod-sc-check">
+                        <input type="checkbox" class="form-check-input"
+                               data-role="site-clearance"
+                               data-order-id="<?= (int) $o['id'] ?>"
+                               <?= $scOnBrief ? 'checked' : '' ?>
+                               onchange="toggleSiteClearance(this)">
+                        <strong data-role="site-clearance-label"><?= $scOnBrief ? 'Yes' : 'No' ?></strong>
+                    </label>
+                </div>
+                <?php else: ?>
+                <div><span>Site Clearance</span><strong><?= $scOnBrief ? 'Yes' : 'No' ?></strong></div>
+                <?php endif; ?>
+            </div>
+        </div>
+    </article>
+            <?php
+            continue;
+        }
 
         $planCellsAll = [
             'raw_material' => [
@@ -2826,7 +3097,7 @@ $planOwners = [
             <div class="prod-order-head-side">
                 <span class="prod-status-badge <?= $statusClass ?>"><?= htmlspecialchars($o['status']) ?></span>
                 <div class="prod-order-actions" data-role="order-actions">
-                    <?php if (false && $canAdd && !$isSubOrder): /* temporarily hidden */ ?>
+                    <?php if ($canAdd && !$isSubOrder): ?>
                         <a href="<?= BASE_URL ?>pages/production_order_create.php?parent_id=<?= (int) $o['id'] ?>" class="btn btn-sm btn-light border" title="Add sub order" data-no-toggle="1">
                             <i class="bi bi-diagram-3"></i>
                         </a>
@@ -3148,6 +3419,17 @@ $planOwners = [
 <?php endif; ?>
 
 <style>
+.prod-sc-brief .prod-order-head {
+    cursor: default;
+}
+.prod-sc-brief .prod-head-checklist,
+.prod-sc-brief .prod-stage-grid,
+.prod-sc-brief .prod-order-remarks {
+    display: none !important;
+}
+.prod-sc-brief .prod-order-body {
+    display: block !important;
+}
 .prod-card-grid {
     display: grid;
     grid-template-columns: 1fr;
@@ -4654,6 +4936,14 @@ async function toggleSiteClearance(el) {
             label.classList.toggle('text-success', Number(data.site_clearance) === 1);
             label.classList.toggle('text-muted', Number(data.site_clearance) !== 1);
         }
+        // Site Clearance Pending list: remove card once cleared
+        if (Number(data.site_clearance) === 1) {
+            const params = new URLSearchParams(window.location.search || '');
+            if (String(params.get('site_clearance') || '').toLowerCase() === 'pending') {
+                const card = el.closest('article.prod-order-card');
+                if (card) card.remove();
+            }
+        }
         if (typeof showToast === 'function') showToast(data.msg || 'Updated', 'success', 2000);
     } catch (err) {
         el.checked = !checked;
@@ -5363,7 +5653,7 @@ function openPlanningUpdate(orderId, projectNo, planningType, currentStatusId, m
                 theme: 'bootstrap-5',
                 width: '100%',
                 placeholder: sel.getAttribute('data-placeholder') || 'Select status',
-                allowClear: true,
+                allowClear: false,
                 dropdownParent: jQuery('#planningUpdateModal')
             });
             $sel.off('change.fmSync select2:select.fmSync select2:clear.fmSync')
@@ -5384,7 +5674,7 @@ function openPlanningUpdate(orderId, projectNo, planningType, currentStatusId, m
                     theme: 'bootstrap-5',
                     width: '100%',
                     placeholder: 'Select glass vendor',
-                    allowClear: true,
+                    allowClear: false,
                     dropdownParent: jQuery('#planningUpdateModal')
                 });
                 $vendor.val(vendorEl.value || null).trigger('change');

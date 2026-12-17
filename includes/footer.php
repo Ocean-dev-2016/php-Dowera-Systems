@@ -771,11 +771,14 @@ function showToast(message, type = 'success', duration = 3500) {
             const $el = jQuery(this);
             if ($el.hasClass('select2-hidden-accessible')) return;
             const $modal = $el.closest('.modal');
+            const searchOff = String($el.data('search') || '') === 'off';
+            const clearOff = String($el.data('allow-clear') || '') === 'off';
             $el.select2({
                 theme: 'bootstrap-5',
                 width: '100%',
                 placeholder: $el.data('placeholder') || 'Select',
-                allowClear: !$el.prop('required'),
+                allowClear: clearOff ? false : !$el.prop('required'),
+                minimumResultsForSearch: searchOff ? Infinity : 0,
                 dropdownParent: $modal.length ? $modal : jQuery(document.body)
             });
         });

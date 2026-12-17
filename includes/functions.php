@@ -144,10 +144,15 @@ function can(string $module, string $action): bool {
 
     $module = strtolower(trim($module));
     $action = strtolower(trim($action));
-    if (!isset($_SESSION['permissions']) || (int)($_SESSION['permissions_version'] ?? 0) !== 1) {
-        global $pdo;
+    // Reload from DB once per request so newly granted role rights apply without re-login
+    static $permsLoadedThisRequest = false;
+    global $pdo;
+    if (!$permsLoadedThisRequest && $pdo instanceof PDO) {
+        loadUserPermissions($pdo, (int) $_SESSION['user_id']);
+        $permsLoadedThisRequest = true;
+    } elseif (!isset($_SESSION['permissions']) || (int) ($_SESSION['permissions_version'] ?? 0) !== 1) {
         if ($pdo instanceof PDO) {
-            loadUserPermissions($pdo, $_SESSION['user_id']);
+            loadUserPermissions($pdo, (int) $_SESSION['user_id']);
         }
     }
     return isset($_SESSION['permissions'][$module][$action]);

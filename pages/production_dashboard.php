@@ -368,11 +368,11 @@ html[data-theme="light"] .pd-badge.other { background: #f1f5f9; color: #475569; 
     </div>
 
     <div class="pd-kpi-grid">
-        <div class="pd-kpi info">
+        <a href="<?= BASE_URL ?>pages/production.php" class="pd-kpi info" style="display:block;color:inherit;text-decoration:none;cursor:pointer;">
             <div class="label">Total Orders</div>
             <div class="value"><?= number_format($totalOrders) ?></div>
             <div class="sub"><?= number_format($totalWindows) ?> windows</div>
-        </div>
+        </a>
         <div class="pd-kpi warn">
             <div class="label">Pending</div>
             <div class="value"><?= number_format($pendingOrders) ?></div>
