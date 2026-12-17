@@ -2826,7 +2826,7 @@ $planOwners = [
             <div class="prod-order-head-side">
                 <span class="prod-status-badge <?= $statusClass ?>"><?= htmlspecialchars($o['status']) ?></span>
                 <div class="prod-order-actions" data-role="order-actions">
-                    <?php if ($canAdd && !$isSubOrder): ?>
+                    <?php if (false && $canAdd && !$isSubOrder): /* temporarily hidden */ ?>
                         <a href="<?= BASE_URL ?>pages/production_order_create.php?parent_id=<?= (int) $o['id'] ?>" class="btn btn-sm btn-light border" title="Add sub order" data-no-toggle="1">
                             <i class="bi bi-diagram-3"></i>
                         </a>
