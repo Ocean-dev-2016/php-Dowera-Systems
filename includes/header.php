@@ -215,8 +215,11 @@ $activeNav = $activeNav ?? '';
         <?php if (can('production','view')): ?>
         <div class="nav-section-label mt-3">Production</div>
         <?php
-        $isProdAdminNav = in_array((string) ($_SESSION['role_slug'] ?? ''), ['super_admin', 'admin'], true);
-        if ($isProdAdminNav):
+        $prodNavRole = (string) ($_SESSION['role_slug'] ?? '');
+        $isProdAdminNav = in_array($prodNavRole, ['super_admin', 'admin'], true);
+        $isProdLeadNav = ($prodNavRole === 'sales_executive');
+        $isProdPlanningNav = str_ends_with($prodNavRole, '_planning');
+        if ($isProdAdminNav || $isProdLeadNav || $isProdPlanningNav):
         ?>
         <a href="<?= BASE_URL ?>pages/production_dashboard.php" class="nav-item <?= ($activeNav==='production_dashboard') ? 'active' : '' ?>">
             <div class="nav-icon"><i class="bi bi-speedometer2"></i></div>
@@ -227,6 +230,12 @@ $activeNav = $activeNav ?? '';
             <div class="nav-icon"><i class="bi bi-hammer"></i></div>
             Production Orders
         </a>
+        <?php if ($isProdAdminNav): ?>
+        <a href="<?= BASE_URL ?>pages/production.php?site_clearance=pending" class="nav-item <?= ($activeNav==='production_site_clearance') ? 'active' : '' ?>">
+            <div class="nav-icon"><i class="bi bi-clipboard2-check"></i></div>
+            Site Clearance Pending
+        </a>
+        <?php endif; ?>
         <?php endif; ?>
 
         <?php if (can('inquiries','view') || can('followups','view') || can('visits','view')): ?>

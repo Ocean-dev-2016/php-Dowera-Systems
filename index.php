@@ -68,10 +68,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             // keep flag so production/API can retry once
         }
 
-        // Lead / Production team → Production Orders; others → Dashboard
+        // Lead Person → main Dashboard; Production planning (Tejas etc.) → Production Dashboard; others → Dashboard
         $slug = (string) ($user['role_slug'] ?? '');
-        if ($slug === 'sales_executive' || str_ends_with($slug, '_planning')) {
-            redirect('pages/production.php');
+        if (str_ends_with($slug, '_planning')) {
+            redirect('pages/production_dashboard.php');
         }
         redirect('pages/dashboard.php');
     } else {

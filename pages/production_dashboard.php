@@ -11,9 +11,12 @@ if (!empty($_SESSION['user_id'])) {
     loadUserPermissions($pdo, (int) $_SESSION['user_id']);
 }
 
-$isAdminRole = in_array((string) ($_SESSION['role_slug'] ?? ''), ['super_admin', 'admin'], true);
-if (!$isAdminRole || !can('production', 'view')) {
-    setFlash('danger', 'Access denied. Only admin can view the Production Dashboard.');
+$roleSlug = (string) ($_SESSION['role_slug'] ?? '');
+$isAdminRole = in_array($roleSlug, ['super_admin', 'admin'], true);
+$isSalesLead = ($roleSlug === 'sales_executive');
+$isPlanningStaff = str_ends_with($roleSlug, '_planning');
+if ((!$isAdminRole && !$isSalesLead && !$isPlanningStaff) || !can('production', 'view')) {
+    setFlash('danger', 'Access denied.');
     redirect('pages/production.php');
 }
 
@@ -45,54 +48,83 @@ $planningLabels = [
     'installation' => 'Installation / Lifting',
 ];
 
-$poActive = "COALESCE(is_active, 1) = 1";
-$totalOrders = (int) $pdo->query("SELECT COUNT(*) FROM production_orders WHERE $poActive")->fetchColumn();
-$pendingOrders = (int) $pdo->query("SELECT COUNT(*) FROM production_orders WHERE $poActive AND status = 'Pending'")->fetchColumn();
-$inProdOrders = (int) $pdo->query("SELECT COUNT(*) FROM production_orders WHERE $poActive AND status = 'In Production'")->fetchColumn();
-$completedOrders = (int) $pdo->query("SELECT COUNT(*) FROM production_orders WHERE $poActive AND status = 'Completed'")->fetchColumn();
-$totalWindows = (int) $pdo->query("SELECT COALESCE(SUM(total_window_qty), 0) FROM production_orders WHERE $poActive")->fetchColumn();
-$siteClearancePending = (int) $pdo->query("SELECT COUNT(*) FROM production_orders WHERE $poActive AND COALESCE(site_clearance, 0) = 0 AND status <> 'Completed'")->fetchColumn();
+// Lead Person: only own assigned / lead projects
+$poAlias = 'po';
+$scopeSql = '1=1';
+$scopeParams = [];
+if ($isSalesLead) {
+    $salesUid = (int) ($_SESSION['user_id'] ?? 0);
+    $salesName = trim((string) ($_SESSION['name'] ?? ''));
+    $salesUser = trim((string) ($_SESSION['username'] ?? ''));
+    $scopeSql = "(
+        EXISTS (SELECT 1 FROM inquiries i WHERE i.id = {$poAlias}.inquiry_id AND i.assigned_to = ?)
+        OR (? <> '' AND UPPER(TRIM({$poAlias}.lead_name)) = UPPER(?))
+        OR (? <> '' AND UPPER(TRIM({$poAlias}.lead_name)) = UPPER(?))
+    )";
+    $scopeParams = [$salesUid, $salesName, $salesName, $salesUser, $salesUser];
+}
+
+$pdCount = static function (PDO $pdo, string $sql, array $params = []): int {
+    $st = $pdo->prepare($sql);
+    $st->execute($params);
+    return (int) $st->fetchColumn();
+};
+$pdFetch = static function (PDO $pdo, string $sql, array $params = []): array {
+    $st = $pdo->prepare($sql);
+    $st->execute($params);
+    return $st->fetchAll(PDO::FETCH_ASSOC) ?: [];
+};
+
+$poActive = "COALESCE({$poAlias}.is_active, 1) = 1";
+$baseWhere = "$poActive AND $scopeSql";
+
+$totalOrders = $pdCount($pdo, "SELECT COUNT(*) FROM production_orders {$poAlias} WHERE $baseWhere", $scopeParams);
+$pendingOrders = $pdCount($pdo, "SELECT COUNT(*) FROM production_orders {$poAlias} WHERE $baseWhere AND {$poAlias}.status = 'Pending'", $scopeParams);
+$inProdOrders = $pdCount($pdo, "SELECT COUNT(*) FROM production_orders {$poAlias} WHERE $baseWhere AND {$poAlias}.status = 'In Production'", $scopeParams);
+$completedOrders = $pdCount($pdo, "SELECT COUNT(*) FROM production_orders {$poAlias} WHERE $baseWhere AND {$poAlias}.status = 'Completed'", $scopeParams);
+$totalWindows = $pdCount($pdo, "SELECT COALESCE(SUM({$poAlias}.total_window_qty), 0) FROM production_orders {$poAlias} WHERE $baseWhere", $scopeParams);
+$siteClearancePending = $pdCount($pdo, "SELECT COUNT(*) FROM production_orders {$poAlias} WHERE $baseWhere AND COALESCE({$poAlias}.site_clearance, 0) = 0 AND {$poAlias}.status <> 'Completed'", $scopeParams);
 
 $today = date('Y-m-d');
 $monthStart = date('Y-m-01');
 $monthEnd = date('Y-m-t');
-$dispatchThisMonth = (int) $pdo->query("
-    SELECT COUNT(*) FROM production_orders
-    WHERE $poActive
-      AND dispatch_date BETWEEN " . $pdo->quote($monthStart) . " AND " . $pdo->quote($monthEnd) . "
-")->fetchColumn();
-$dispatchOverdue = (int) $pdo->query("
-    SELECT COUNT(*) FROM production_orders
-    WHERE $poActive
-      AND status <> 'Completed'
-      AND dispatch_date IS NOT NULL
-      AND dispatch_date < " . $pdo->quote($today) . "
-")->fetchColumn();
-$dispatchUpcoming = (int) $pdo->query("
-    SELECT COUNT(*) FROM production_orders
-    WHERE $poActive
-      AND status <> 'Completed'
-      AND dispatch_date IS NOT NULL
-      AND dispatch_date BETWEEN " . $pdo->quote($today) . " AND DATE_ADD(" . $pdo->quote($today) . ", INTERVAL 7 DAY)
-")->fetchColumn();
+$dispatchThisMonth = $pdCount($pdo, "
+    SELECT COUNT(*) FROM production_orders {$poAlias}
+    WHERE $baseWhere
+      AND {$poAlias}.dispatch_date BETWEEN ? AND ?
+", array_merge($scopeParams, [$monthStart, $monthEnd]));
+$dispatchOverdue = $pdCount($pdo, "
+    SELECT COUNT(*) FROM production_orders {$poAlias}
+    WHERE $baseWhere
+      AND {$poAlias}.status <> 'Completed'
+      AND {$poAlias}.dispatch_date IS NOT NULL
+      AND {$poAlias}.dispatch_date < ?
+", array_merge($scopeParams, [$today]));
+$dispatchUpcoming = $pdCount($pdo, "
+    SELECT COUNT(*) FROM production_orders {$poAlias}
+    WHERE $baseWhere
+      AND {$poAlias}.status <> 'Completed'
+      AND {$poAlias}.dispatch_date IS NOT NULL
+      AND {$poAlias}.dispatch_date BETWEEN ? AND DATE_ADD(?, INTERVAL 7 DAY)
+", array_merge($scopeParams, [$today, $today]));
 
 // Stage-wise: orders missing entry
 $stagePending = [];
 $typeKeys = array_keys($planningLabels);
 $ph = implode(',', array_map(static fn($t) => $pdo->quote($t), $typeKeys));
-$activeOrderCount = (int) $pdo->query("SELECT COUNT(*) FROM production_orders WHERE $poActive AND status <> 'Completed'")->fetchColumn();
+$activeOrderCount = $pdCount($pdo, "SELECT COUNT(*) FROM production_orders {$poAlias} WHERE $baseWhere AND {$poAlias}.status <> 'Completed'", $scopeParams);
 $enteredByType = [];
 try {
-    $rows = $pdo->query("
+    $rows = $pdFetch($pdo, "
         SELECT pop.planning_type, COUNT(DISTINCT pop.production_order_id) AS cnt
         FROM production_order_planning pop
-        INNER JOIN production_orders po ON po.id = pop.production_order_id
-        WHERE COALESCE(po.is_active, 1) = 1
-          AND po.status <> 'Completed'
+        INNER JOIN production_orders {$poAlias} ON {$poAlias}.id = pop.production_order_id
+        WHERE $baseWhere
+          AND {$poAlias}.status <> 'Completed'
           AND pop.planning_type IN ($ph)
           AND pop.status_id IS NOT NULL
         GROUP BY pop.planning_type
-    ")->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    ", $scopeParams);
     foreach ($rows as $r) {
         $enteredByType[(string) $r['planning_type']] = (int) $r['cnt'];
     }
@@ -112,41 +144,41 @@ foreach ($planningLabels as $key => $label) {
 }
 
 // Upcoming dispatches (next 14 days)
-$upcomingList = $pdo->query("
-    SELECT po.id, po.project_no, po.project_name, po.lead_name, po.dispatch_date, po.status, po.total_window_qty,
+$upcomingList = $pdFetch($pdo, "
+    SELECT {$poAlias}.id, {$poAlias}.project_no, {$poAlias}.project_name, {$poAlias}.lead_name, {$poAlias}.dispatch_date, {$poAlias}.status, {$poAlias}.total_window_qty,
            st.site_type_name
-    FROM production_orders po
-    LEFT JOIN site_types st ON st.id = po.site_type_id
-    WHERE COALESCE(po.is_active, 1) = 1
-      AND po.status <> 'Completed'
-      AND po.dispatch_date IS NOT NULL
-      AND po.dispatch_date BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 14 DAY)
-    ORDER BY po.dispatch_date ASC
+    FROM production_orders {$poAlias}
+    LEFT JOIN site_types st ON st.id = {$poAlias}.site_type_id
+    WHERE $baseWhere
+      AND {$poAlias}.status <> 'Completed'
+      AND {$poAlias}.dispatch_date IS NOT NULL
+      AND {$poAlias}.dispatch_date BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 14 DAY)
+    ORDER BY {$poAlias}.dispatch_date ASC
     LIMIT 12
-")->fetchAll(PDO::FETCH_ASSOC) ?: [];
+", $scopeParams);
 
 // Overdue dispatches
-$overdueList = $pdo->query("
-    SELECT po.id, po.project_no, po.project_name, po.lead_name, po.dispatch_date, po.status, po.total_window_qty
-    FROM production_orders po
-    WHERE COALESCE(po.is_active, 1) = 1
-      AND po.status <> 'Completed'
-      AND po.dispatch_date IS NOT NULL
-      AND po.dispatch_date < CURDATE()
-    ORDER BY po.dispatch_date ASC
+$overdueList = $pdFetch($pdo, "
+    SELECT {$poAlias}.id, {$poAlias}.project_no, {$poAlias}.project_name, {$poAlias}.lead_name, {$poAlias}.dispatch_date, {$poAlias}.status, {$poAlias}.total_window_qty
+    FROM production_orders {$poAlias}
+    WHERE $baseWhere
+      AND {$poAlias}.status <> 'Completed'
+      AND {$poAlias}.dispatch_date IS NOT NULL
+      AND {$poAlias}.dispatch_date < CURDATE()
+    ORDER BY {$poAlias}.dispatch_date ASC
     LIMIT 10
-")->fetchAll(PDO::FETCH_ASSOC) ?: [];
+", $scopeParams);
 
 // Recent orders
-$recentOrders = $pdo->query("
-    SELECT po.id, po.project_no, po.project_name, po.lead_name, po.status, po.start_date, po.dispatch_date,
-           po.total_window_qty, po.created_at, st.site_type_name
-    FROM production_orders po
-    LEFT JOIN site_types st ON st.id = po.site_type_id
-    WHERE COALESCE(po.is_active, 1) = 1
-    ORDER BY po.id DESC
+$recentOrders = $pdFetch($pdo, "
+    SELECT {$poAlias}.id, {$poAlias}.project_no, {$poAlias}.project_name, {$poAlias}.lead_name, {$poAlias}.status, {$poAlias}.start_date, {$poAlias}.dispatch_date,
+           {$poAlias}.total_window_qty, {$poAlias}.created_at, st.site_type_name
+    FROM production_orders {$poAlias}
+    LEFT JOIN site_types st ON st.id = {$poAlias}.site_type_id
+    WHERE $baseWhere
+    ORDER BY {$poAlias}.id DESC
     LIMIT 10
-")->fetchAll(PDO::FETCH_ASSOC) ?: [];
+", $scopeParams);
 
 // Status distribution for simple bars
 $statusDist = [
@@ -159,17 +191,27 @@ include dirname(__DIR__) . '/includes/header.php';
 ?>
 
 <style>
-.pd-wrap { max-width: 1400px; }
+.pd-wrap { max-width: 1400px; color: var(--text-primary); }
 .pd-hero {
     border-radius: 18px;
     padding: 1.35rem 1.5rem;
     margin-bottom: 1.25rem;
-    background: linear-gradient(135deg, #0f172a 0%, #1e3a5f 48%, #0ea5e9 140%);
-    border: 1px solid rgba(255,255,255,.08);
+    background: linear-gradient(135deg, #1a0000 0%, #3b0a0a 45%, #7f1d1d 120%);
+    border: 1px solid rgba(255,255,255,.1);
     color: #fff;
+    box-shadow: var(--shadow-card);
 }
-.pd-hero h4 { margin: 0; font-weight: 700; letter-spacing: -.02em; }
-.pd-hero p { margin: .35rem 0 0; opacity: .78; font-size: .92rem; }
+.pd-hero h4 { margin: 0; font-weight: 700; letter-spacing: -.02em; color: #fff; }
+.pd-hero p { margin: .35rem 0 0; opacity: .78; font-size: .92rem; color: rgba(255,255,255,.85); }
+.pd-hero .btn-light {
+    background: rgba(255,255,255,.95);
+    border-color: transparent;
+    color: #1a1a2e;
+}
+.pd-hero .btn-light:hover {
+    background: #fff;
+    color: #CC0000;
+}
 .pd-kpi-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
@@ -179,32 +221,51 @@ include dirname(__DIR__) . '/includes/header.php';
 .pd-kpi {
     border-radius: 14px;
     padding: 1rem 1.05rem;
-    background: var(--lms-card-bg, #fff);
-    border: 1px solid rgba(15,23,42,.08);
-    box-shadow: 0 8px 24px rgba(15,23,42,.05);
-    transition: transform .2s ease, box-shadow .2s ease;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow-card);
+    transition: transform .2s ease, box-shadow .2s ease, border-color .2s ease;
 }
-.pd-kpi:hover { transform: translateY(-3px); box-shadow: 0 14px 28px rgba(15,23,42,.1); }
-.pd-kpi .label { font-size: .72rem; text-transform: uppercase; letter-spacing: .06em; color: #64748b; font-weight: 700; }
-.pd-kpi .value { font-size: 1.75rem; font-weight: 750; line-height: 1.15; margin-top: .2rem; color: #0f172a; }
-.pd-kpi .sub { font-size: .78rem; color: #64748b; margin-top: .25rem; }
-.pd-kpi.warn .value { color: #b45309; }
-.pd-kpi.danger .value { color: #dc2626; }
-.pd-kpi.ok .value { color: #059669; }
-.pd-kpi.info .value { color: #0369a1; }
+.pd-kpi:hover {
+    transform: translateY(-3px);
+    box-shadow: var(--shadow-hover);
+    border-color: var(--border-hover);
+}
+.pd-kpi .label {
+    font-size: .72rem;
+    text-transform: uppercase;
+    letter-spacing: .06em;
+    color: var(--text-muted);
+    font-weight: 700;
+}
+.pd-kpi .value {
+    font-size: 1.75rem;
+    font-weight: 750;
+    line-height: 1.15;
+    margin-top: .2rem;
+    color: var(--text-primary);
+}
+.pd-kpi .sub { font-size: .78rem; color: var(--text-muted); margin-top: .25rem; }
+.pd-kpi.warn .value { color: #f59e0b; }
+.pd-kpi.danger .value { color: #f87171; }
+.pd-kpi.ok .value { color: #4ade80; }
+.pd-kpi.info .value { color: #38bdf8; }
 .pd-panel {
     border-radius: 16px;
-    background: var(--lms-card-bg, #fff);
-    border: 1px solid rgba(15,23,42,.08);
-    box-shadow: 0 8px 24px rgba(15,23,42,.05);
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow-card);
     margin-bottom: 1.15rem;
     overflow: hidden;
+    color: var(--text-primary);
 }
 .pd-panel-h {
     display: flex; align-items: center; justify-content: space-between; gap: .75rem;
-    padding: .9rem 1.1rem; border-bottom: 1px solid rgba(15,23,42,.06);
+    padding: .9rem 1.1rem;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg-card-alt);
 }
-.pd-panel-h h6 { margin: 0; font-weight: 700; color: #0f172a; }
+.pd-panel-h h6 { margin: 0; font-weight: 700; color: var(--text-primary); }
 .pd-panel-b { padding: 1rem 1.1rem; }
 .pd-stage-row {
     display: grid;
@@ -212,42 +273,69 @@ include dirname(__DIR__) . '/includes/header.php';
     gap: .65rem;
     align-items: center;
     padding: .45rem 0;
-    border-bottom: 1px solid rgba(15,23,42,.05);
+    border-bottom: 1px solid var(--border);
     font-size: .88rem;
+    color: var(--text-primary);
 }
 .pd-stage-row:last-child { border-bottom: 0; }
+.pd-stage-row .text-muted { color: var(--text-muted) !important; }
 .pd-bar {
-    height: 8px; border-radius: 99px; background: #e2e8f0; overflow: hidden;
+    height: 8px; border-radius: 99px; background: var(--bg-hover); overflow: hidden;
+    border: 1px solid var(--border);
 }
 .pd-bar > span {
     display: block; height: 100%; border-radius: 99px;
     background: linear-gradient(90deg, #0ea5e9, #0369a1);
 }
 .pd-bar.is-low > span { background: linear-gradient(90deg, #f59e0b, #dc2626); }
-.pd-table { width: 100%; font-size: .88rem; }
+.pd-table { width: 100%; font-size: .88rem; color: var(--text-primary); }
 .pd-table th {
     font-size: .7rem; text-transform: uppercase; letter-spacing: .05em;
-    color: #64748b; font-weight: 700; border-bottom: 1px solid rgba(15,23,42,.08);
+    color: var(--text-muted); font-weight: 700;
+    border-bottom: 1px solid var(--border);
     padding: .45rem .35rem; white-space: nowrap;
 }
-.pd-table td { padding: .55rem .35rem; border-bottom: 1px solid rgba(15,23,42,.05); vertical-align: middle; }
+.pd-table td {
+    padding: .55rem .35rem;
+    border-bottom: 1px solid var(--border);
+    vertical-align: middle;
+    color: var(--text-primary);
+}
 .pd-badge {
     display: inline-flex; align-items: center; border-radius: 999px;
     padding: .15rem .55rem; font-size: .72rem; font-weight: 700;
 }
-.pd-badge.pending { background: #fef3c7; color: #92400e; }
-.pd-badge.progress { background: #dbeafe; color: #1e40af; }
-.pd-badge.done { background: #d1fae5; color: #065f46; }
-.pd-badge.other { background: #f1f5f9; color: #475569; }
+.pd-badge.pending { background: rgba(245, 158, 11, .18); color: #fbbf24; }
+.pd-badge.progress { background: rgba(59, 130, 246, .2); color: #93c5fd; }
+.pd-badge.done { background: rgba(16, 185, 129, .18); color: #6ee7b7; }
+.pd-badge.other { background: var(--bg-hover); color: var(--text-muted); }
 .pd-dist {
-    display: flex; height: 12px; border-radius: 99px; overflow: hidden; background: #e2e8f0; margin: .75rem 0 1rem;
+    display: flex; height: 12px; border-radius: 99px; overflow: hidden;
+    background: var(--bg-hover); margin: .75rem 0 1rem;
+    border: 1px solid var(--border);
 }
 .pd-dist span { display: block; height: 100%; }
 .pd-dist .p { background: #f59e0b; }
 .pd-dist .i { background: #3b82f6; }
 .pd-dist .c { background: #10b981; }
-.pd-legend { display: flex; flex-wrap: wrap; gap: .75rem 1.25rem; font-size: .8rem; color: #64748b; }
+.pd-legend { display: flex; flex-wrap: wrap; gap: .75rem 1.25rem; font-size: .8rem; color: var(--text-muted); }
 .pd-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: .35rem; }
+
+/* Light mode */
+html[data-theme="light"] .pd-hero {
+    background: linear-gradient(135deg, #7f1d1d 0%, #CC0000 48%, #ef4444 140%);
+    border-color: rgba(204, 0, 0, .2);
+    box-shadow: 0 10px 28px rgba(204, 0, 0, .18);
+}
+html[data-theme="light"] .pd-kpi.warn .value { color: #b45309; }
+html[data-theme="light"] .pd-kpi.danger .value { color: #dc2626; }
+html[data-theme="light"] .pd-kpi.ok .value { color: #059669; }
+html[data-theme="light"] .pd-kpi.info .value { color: #0369a1; }
+html[data-theme="light"] .pd-badge.pending { background: #fef3c7; color: #92400e; }
+html[data-theme="light"] .pd-badge.progress { background: #dbeafe; color: #1e40af; }
+html[data-theme="light"] .pd-badge.done { background: #d1fae5; color: #065f46; }
+html[data-theme="light"] .pd-badge.other { background: #f1f5f9; color: #475569; }
+
 @media (max-width: 768px) {
     .pd-stage-row { grid-template-columns: 1fr; gap: .25rem; }
 }
@@ -257,7 +345,15 @@ include dirname(__DIR__) . '/includes/header.php';
     <div class="pd-hero d-flex flex-wrap justify-content-between align-items-center gap-3">
         <div>
             <h4><i class="bi bi-speedometer2 me-2"></i>Production Dashboard</h4>
-            <p>Admin overview — orders, stage entry, dispatch & site clearance</p>
+            <p><?php
+                if ($isSalesLead) {
+                    echo 'Your projects — orders, stage entry, dispatch & site clearance';
+                } elseif ($isPlanningStaff) {
+                    echo 'Production overview — orders, stage entry, dispatch & site clearance';
+                } else {
+                    echo 'Admin overview — orders, stage entry, dispatch & site clearance';
+                }
+            ?></p>
         </div>
         <div class="d-flex flex-wrap gap-2">
             <a href="<?= BASE_URL ?>pages/production.php" class="btn btn-light btn-sm">
@@ -287,11 +383,11 @@ include dirname(__DIR__) . '/includes/header.php';
             <div class="value"><?= number_format($completedOrders) ?></div>
             <div class="sub">Closed orders</div>
         </div>
-        <div class="pd-kpi warn">
+        <a href="<?= BASE_URL ?>pages/production.php?site_clearance=pending" class="pd-kpi warn text-decoration-none" style="color:inherit;">
             <div class="label">Site Clearance Pending</div>
             <div class="value"><?= number_format($siteClearancePending) ?></div>
-            <div class="sub">Active orders</div>
-        </div>
+            <div class="sub">Active orders · View list</div>
+        </a>
         <div class="pd-kpi info">
             <div class="label">Dispatch This Month</div>
             <div class="value"><?= number_format($dispatchThisMonth) ?></div>

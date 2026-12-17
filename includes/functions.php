@@ -1497,6 +1497,7 @@ function ensureRawMaterialPlanners(PDO $pdo): void {
         if ($salesRoleId > 0) {
             $linkSales = $pdo->prepare("INSERT IGNORE INTO role_permissions (role_id, permission_id) VALUES (?, ?)");
             foreach ([
+                ['dashboard', 'view', 'View Dashboard'],
                 ['production', 'view', 'View Production Orders'],
                 ['production', 'update_planning', 'Update Production Planning Status'],
             ] as [$mod, $key, $label]) {
