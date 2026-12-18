@@ -534,7 +534,7 @@ function ensurePendingProductionEntryNotifications(PDO $pdo, int $userId, bool $
         $uName = trim((string) ($uRow['name'] ?? ''));
         $uUser = trim((string) ($uRow['username'] ?? ''));
         $ordSt = $pdo->prepare("
-            SELECT po.id, po.project_no
+            SELECT po.id, po.project_no, po.project_name
             FROM production_orders po
             WHERE COALESCE(po.is_active, 1) = 1
               AND (
@@ -548,7 +548,7 @@ function ensurePendingProductionEntryNotifications(PDO $pdo, int $userId, bool $
         $ordSt->execute([$userId, $uName, $uName, $uUser, $uUser]);
         $orders = $ordSt->fetchAll(PDO::FETCH_ASSOC) ?: [];
     } else {
-        $orders = $pdo->query("SELECT id, project_no FROM production_orders WHERE COALESCE(is_active, 1) = 1 ORDER BY id DESC LIMIT 200")->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        $orders = $pdo->query("SELECT id, project_no, project_name FROM production_orders WHERE COALESCE(is_active, 1) = 1 ORDER BY id DESC LIMIT 200")->fetchAll(PDO::FETCH_ASSOC) ?: [];
     }
     $clearStmt = $pdo->prepare("
         UPDATE notifications
@@ -621,10 +621,15 @@ function ensurePendingProductionEntryNotifications(PDO $pdo, int $userId, bool $
         return !empty($row['status_id']);
     };
 
-    $lines = [];
+    // Group pending stages by project so reminder reads project-wise
+    $pendingByProject = [];
     foreach ($orders as $o) {
         $oid = (int) $o['id'];
-        $projectNo = (string) ($o['project_no'] ?? ('#' . $oid));
+        $projectNo = trim((string) ($o['project_no'] ?? ''));
+        if ($projectNo === '') {
+            $projectNo = '#' . $oid;
+        }
+        $projectName = trim((string) ($o['project_name'] ?? ''));
         $plans = $planBy[$oid] ?? [];
         $miOk = $isStageSet('measurement_inform', $plans['measurement_inform'] ?? null);
         $fpaOk = $isStageSet('final_production_approval', $plans['final_production_approval'] ?? null);
@@ -633,6 +638,7 @@ function ensurePendingProductionEntryNotifications(PDO $pdo, int $userId, bool $
         $crossCheckOk = $isStageSet('production_report_cross_check', $plans['production_report_cross_check'] ?? null);
         $dispatchOk = $isStageSet('dispatch', $plans['dispatch'] ?? null);
 
+        $stageLabels = [];
         foreach ($myTypes as $type) {
             if ($type === 'glass_ordered_qty' || $type === 'glass_exp_delivery' || $type === 'material_lifting' || $type === 'glass_lifting') {
                 continue; // removed — merged into other stages
@@ -655,27 +661,56 @@ function ensurePendingProductionEntryNotifications(PDO $pdo, int $userId, bool $
             if ($isStageSet($type, $plans[$type] ?? null)) {
                 continue;
             }
-            $lines[] = $projectNo . ' — ' . ($labels[$type] ?? $type);
+            $stageLabels[] = $labels[$type] ?? $type;
         }
+        if (!$stageLabels) {
+            continue;
+        }
+        $head = $projectNo;
+        if ($projectName !== '' && strcasecmp($projectName, $projectNo) !== 0) {
+            $head .= ' (' . $projectName . ')';
+        }
+        $pendingByProject[] = [
+            'head' => $head,
+            'stages' => $stageLabels,
+        ];
     }
 
-    if (!$lines) {
+    if (!$pendingByProject) {
         $clearStmt->execute([$userId]);
         return 0;
+    }
+
+    $maxProjects = 8;
+    $projectLines = [];
+    foreach (array_slice($pendingByProject, 0, $maxProjects) as $row) {
+        $projectLines[] = $row['head'] . "\n  • " . implode("\n  • ", $row['stages']);
+    }
+    $msg = "Your production entries are still pending. Please update them.\n\n" . implode("\n\n", $projectLines);
+    $moreProjects = count($pendingByProject) - $maxProjects;
+    if ($moreProjects > 0) {
+        $msg .= "\n\n+ " . $moreProjects . ' more project' . ($moreProjects === 1 ? '' : 's');
     }
 
     if ($force) {
         // Fresh login (same day or next day): clear old pending reminders, push a new unread one
         $clearStmt->execute([$userId]);
     } else {
-        // Keep existing unread reminder visible until user marks it as read
+        // Keep existing unread reminder visible until user marks it as read —
+        // refresh message so project-wise list stays current
         $unreadStmt = $pdo->prepare("
             SELECT id FROM notifications
             WHERE user_id = ? AND title = 'Pending Entry Reminder' AND is_read = 0
             ORDER BY id DESC LIMIT 1
         ");
         $unreadStmt->execute([$userId]);
-        if ($unreadStmt->fetchColumn()) {
+        $unreadId = (int) ($unreadStmt->fetchColumn() ?: 0);
+        if ($unreadId > 0) {
+            try {
+                $pdo->prepare("UPDATE notifications SET message = ? WHERE id = ? AND user_id = ?")
+                    ->execute([$msg, $unreadId, $userId]);
+            } catch (Throwable $eUp) {
+            }
             return 0;
         }
 
@@ -692,10 +727,6 @@ function ensurePendingProductionEntryNotifications(PDO $pdo, int $userId, bool $
         }
     }
 
-    $msg = "Your production entries are still pending. Please update them.\n" . implode("\n", array_slice($lines, 0, 10));
-    if (count($lines) > 10) {
-        $msg .= "\n+ " . (count($lines) - 10) . ' more';
-    }
     // Notify only this logged-in user — never broadcast
     $ok = pushNotification(
         $pdo,
@@ -926,10 +957,10 @@ function ensureProductionPlanningSchema(PDO $pdo): void {
     ensureProductionPlanningExtraCols($pdo);
 }
 
-/** Extra planning fields: measured qty, dates, plant/site glass qty, vendor, estimation, remark. */
+/** Extra planning fields: measured qty, dates, plant/site glass qty, vendor, estimation, reason. */
 function ensureProductionPlanningExtraCols(PDO $pdo): void {
     static $ready = false;
-    if ($ready || !empty($_SESSION['_prod_plan_extra_cols_v8'])) {
+    if ($ready || !empty($_SESSION['_prod_plan_extra_cols_v10'])) {
         $ready = true;
         return;
     }
@@ -941,8 +972,8 @@ function ensureProductionPlanningExtraCols(PDO $pdo): void {
         'site_qty' => "ALTER TABLE production_order_planning ADD COLUMN site_qty INT(11) DEFAULT NULL AFTER plant_qty",
         'vendor_id' => "ALTER TABLE production_order_planning ADD COLUMN vendor_id INT(11) DEFAULT NULL AFTER site_qty",
         'estimation_no' => "ALTER TABLE production_order_planning ADD COLUMN estimation_no VARCHAR(120) DEFAULT NULL AFTER vendor_id",
-        'remark' => "ALTER TABLE production_order_planning ADD COLUMN remark TEXT DEFAULT NULL AFTER estimation_no",
-        'frame_lifting' => "ALTER TABLE production_order_planning ADD COLUMN frame_lifting VARCHAR(40) DEFAULT NULL AFTER remark",
+        'reason' => "ALTER TABLE production_order_planning ADD COLUMN reason TEXT DEFAULT NULL AFTER estimation_no",
+        'frame_lifting' => "ALTER TABLE production_order_planning ADD COLUMN frame_lifting VARCHAR(40) DEFAULT NULL AFTER reason",
         'glass_lifting' => "ALTER TABLE production_order_planning ADD COLUMN glass_lifting VARCHAR(40) DEFAULT NULL AFTER frame_lifting",
         'pending_side' => "ALTER TABLE production_order_planning ADD COLUMN pending_side VARCHAR(20) DEFAULT NULL AFTER glass_lifting",
     ];
@@ -956,15 +987,52 @@ function ensureProductionPlanningExtraCols(PDO $pdo): void {
             }
         }
     }
+    // Migrate legacy planning.remark → reason (keep existing values)
+    try {
+        $pdo->query("SELECT `reason` FROM production_order_planning LIMIT 1");
+    } catch (Throwable $e) {
+        try {
+            $pdo->query("SELECT `remark` FROM production_order_planning LIMIT 1");
+            $pdo->exec("ALTER TABLE production_order_planning CHANGE COLUMN `remark` `reason` TEXT DEFAULT NULL");
+        } catch (Throwable $e2) {
+        }
+    }
+    try {
+        $pdo->query("SELECT `remark` FROM production_order_planning LIMIT 1");
+        // Both columns exist after ADD reason on old schema — copy then drop remark
+        try {
+            $pdo->exec("UPDATE production_order_planning SET reason = remark WHERE (reason IS NULL OR reason = '') AND remark IS NOT NULL AND remark <> ''");
+        } catch (Throwable $e3) {
+        }
+        try {
+            $pdo->exec("ALTER TABLE production_order_planning DROP COLUMN `remark`");
+        } catch (Throwable $e4) {
+        }
+    } catch (Throwable $e) {
+        // remark already gone
+    }
+    // Old history snapshots still say "Remark:" — rewrite to "Reason:"
+    try {
+        $pdo->exec("
+            UPDATE production_planning_history
+            SET old_status_name = REPLACE(old_status_name, 'Remark:', 'Reason:'),
+                new_status_name = REPLACE(new_status_name, 'Remark:', 'Reason:')
+            WHERE old_status_name LIKE '%Remark:%'
+               OR new_status_name LIKE '%Remark:%'
+        ");
+    } catch (Throwable $e) {
+    }
     unset(
         $_SESSION['_prod_plan_extra_cols_v2'],
         $_SESSION['_prod_plan_extra_cols_v3'],
         $_SESSION['_prod_plan_extra_cols_v4'],
         $_SESSION['_prod_plan_extra_cols_v5'],
         $_SESSION['_prod_plan_extra_cols_v6'],
-        $_SESSION['_prod_plan_extra_cols_v7']
+        $_SESSION['_prod_plan_extra_cols_v7'],
+        $_SESSION['_prod_plan_extra_cols_v8'],
+        $_SESSION['_prod_plan_extra_cols_v9']
     );
-    $_SESSION['_prod_plan_extra_cols_v8'] = 1;
+    $_SESSION['_prod_plan_extra_cols_v10'] = 1;
     $ready = true;
 }
 
@@ -1070,6 +1138,41 @@ function ensureGlassVendorsSchema(PDO $pdo): void {
     }
     $_SESSION['_glass_vendors_schema_v3'] = 1;
     $ready = true;
+}
+
+/**
+ * When an order is saved as a root Order No. (e.g. "1", no hyphen),
+ * clear its parent and adopt orphan siblings "1-1", "1-2", …
+ * (Used after deleting main "1" and renaming "1-2" → "1".)
+ */
+function productionAdoptOrphanSubs(PDO $pdo, int $parentId, string $orderNo): void {
+    $orderNo = trim($orderNo);
+    if ($parentId <= 0 || $orderNo === '' || strpos($orderNo, '-') !== false) {
+        return;
+    }
+    try {
+        $pdo->prepare("UPDATE production_orders SET parent_order_id = NULL WHERE id = ?")
+            ->execute([$parentId]);
+        $st = $pdo->prepare("
+            SELECT id, order_no
+            FROM production_orders
+            WHERE id <> ?
+              AND COALESCE(is_active, 1) = 1
+              AND order_no LIKE ?
+              AND (parent_order_id IS NULL OR parent_order_id = 0)
+        ");
+        $st->execute([$parentId, $orderNo . '-%']);
+        $upd = $pdo->prepare("UPDATE production_orders SET parent_order_id = ? WHERE id = ?");
+        $rx = '/^' . preg_quote($orderNo, '/') . '-\d+$/';
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $ono = trim((string) ($row['order_no'] ?? ''));
+            $oid = (int) ($row['id'] ?? 0);
+            if ($oid > 0 && preg_match($rx, $ono)) {
+                $upd->execute([$parentId, $oid]);
+            }
+        }
+    } catch (Throwable $e) {
+    }
 }
 
 /**

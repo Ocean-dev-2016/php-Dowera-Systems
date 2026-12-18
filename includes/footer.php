@@ -274,25 +274,36 @@ if (sidebar && sidebarToggle) {
             if (id <= 0) return;
             activeUnreadProdIds.add(String(id));
 
-            if (container.querySelector('[data-prod-notif-id="' + String(id) + '"]')) return;
-
             const t = esc(n.title || 'Production Notification');
-            const m = esc(n.message || '');
+            const mHtml = esc(n.message || '').replace(/\n/g, '<br>');
             const dt = esc(n.created_at_formatted || n.created_at || '');
             const url = esc(n.url || '<?= BASE_URL ?>pages/production.php');
+            const msgSig = String(n.message || '');
 
-            const toast = document.createElement('div');
+            let toast = container.querySelector('[data-prod-notif-id="' + String(id) + '"]');
+            if (toast) {
+                // Same notif id: refresh body when project-wise message changes
+                if (toast.getAttribute('data-msg-sig') === msgSig) return;
+                toast.setAttribute('data-msg-sig', msgSig);
+                const bodyEl = toast.querySelector('[data-role="prod-notif-body"]');
+                if (bodyEl) bodyEl.innerHTML = mHtml;
+                return;
+            }
+
+            toast = document.createElement('div');
             toast.className = 'lms-toast info';
             toast.setAttribute('data-prod-notif-id', String(id));
+            toast.setAttribute('data-msg-sig', msgSig);
             toast.style.flexDirection = 'column';
             toast.style.alignItems = 'stretch';
             toast.style.gap = '8px';
+            toast.style.maxWidth = '380px';
             toast.innerHTML = `
                 <div style="display:flex;align-items:flex-start;gap:10px;">
                     <i class="bi bi-info-circle-fill" style="color:#60a5fa;font-size:1.1rem;flex-shrink:0;margin-top:2px;"></i>
                     <div style="flex:1;min-width:0;">
                         <div style="font-weight:700;font-size:13px;line-height:1.3;">${t}</div>
-                        ${m ? `<div style="font-size:12px;opacity:.9;margin-top:2px;line-height:1.35;">${m}</div>` : ''}
+                        ${mHtml ? `<div data-role="prod-notif-body" style="font-size:12px;opacity:.9;margin-top:4px;line-height:1.4;max-height:220px;overflow:auto;">${mHtml}</div>` : ''}
                     </div>
                 </div>
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding-top:6px;border-top:1px solid rgba(148,163,184,0.22);">
@@ -343,7 +354,7 @@ if (sidebar && sidebarToggle) {
         listEl.innerHTML = items.map((n) => {
             const unread = n && !n.is_read ? ' unread' : '';
             const title = esc(n && n.title ? n.title : 'Notification');
-            const msg = esc(n && n.message ? n.message : '');
+            const msg = esc(n && n.message ? n.message : '').replace(/\n/g, '<br>');
             const ago = esc(n && n.time_ago ? n.time_ago : '');
             const dt = esc(n && n.created_at_formatted ? n.created_at_formatted : '');
             const metaText = dt && ago ? `${dt} · ${ago}` : (dt || ago);

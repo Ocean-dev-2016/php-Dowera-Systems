@@ -188,112 +188,99 @@ $statusDist = [
 ];
 
 include dirname(__DIR__) . '/includes/header.php';
+
+$sumDist = max(1, array_sum($statusDist));
+$pPct = ($statusDist['Pending'] / $sumDist) * 100;
+$iPct = ($statusDist['In Production'] / $sumDist) * 100;
+$cPct = ($statusDist['Completed'] / $sumDist) * 100;
+$pdSubtitle = $isSalesLead
+    ? 'Your projects — orders, stage entry, dispatch & site clearance'
+    : ($isPlanningStaff
+        ? 'Production overview — orders, stage entry, dispatch & site clearance'
+        : 'Admin overview — orders, stage entry, dispatch & site clearance');
 ?>
 
 <style>
-.pd-wrap { max-width: 1400px; color: var(--text-primary); }
-.pd-hero {
-    border-radius: 18px;
-    padding: 1.35rem 1.5rem;
-    margin-bottom: 1.25rem;
-    background: linear-gradient(135deg, #1a0000 0%, #3b0a0a 45%, #7f1d1d 120%);
-    border: 1px solid rgba(255,255,255,.1);
-    color: #fff;
-    box-shadow: var(--shadow-card);
-}
-.pd-hero h4 { margin: 0; font-weight: 700; letter-spacing: -.02em; color: #fff; }
-.pd-hero p { margin: .35rem 0 0; opacity: .78; font-size: .92rem; color: rgba(255,255,255,.85); }
-.pd-hero .btn-light {
-    background: rgba(255,255,255,.95);
-    border-color: transparent;
-    color: #1a1a2e;
-}
-.pd-hero .btn-light:hover {
-    background: #fff;
-    color: #CC0000;
-}
-.pd-kpi-grid {
+.pd-dash-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-    gap: .85rem;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 1rem;
     margin-bottom: 1.25rem;
 }
-.pd-kpi {
-    border-radius: 14px;
-    padding: 1rem 1.05rem;
-    background: var(--bg-card);
-    border: 1px solid var(--border);
-    box-shadow: var(--shadow-card);
-    transition: transform .2s ease, box-shadow .2s ease, border-color .2s ease;
+.pd-dash-grid .stat-card {
+    cursor: default;
 }
-.pd-kpi:hover {
-    transform: translateY(-3px);
-    box-shadow: var(--shadow-hover);
-    border-color: var(--border-hover);
+.pd-dash-grid a.stat-card.pd-stat-link {
+    color: inherit;
+    text-decoration: none;
+    cursor: pointer;
 }
-.pd-kpi .label {
-    font-size: .72rem;
-    text-transform: uppercase;
-    letter-spacing: .06em;
+.pd-stage-track {
+    height: 8px;
+    background: var(--bg-hover);
+    border-radius: 999px;
+    overflow: hidden;
+}
+.pd-stage-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, var(--red-primary), #ff4d4d);
+}
+.pd-stage-fill.is-low {
+    background: linear-gradient(90deg, #f59e0b, #dc2626);
+}
+.pd-mix-bar {
+    display: flex;
+    height: 10px;
+    border-radius: 999px;
+    overflow: hidden;
+    background: var(--bg-hover);
+    margin: .75rem 0 1rem;
+}
+.pd-mix-bar span { display: block; height: 100%; }
+.pd-mix-bar .p { background: #f59e0b; }
+.pd-mix-bar .i { background: #3b82f6; }
+.pd-mix-bar .c { background: #10b981; }
+.pd-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .75rem 1.25rem;
+    font-size: .8rem;
     color: var(--text-muted);
+}
+.pd-legend i {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    border-radius: 3px;
+    margin-right: .35rem;
+}
+.pd-badge {
+    display: inline-flex;
+    align-items: center;
+    border-radius: 999px;
+    padding: .15rem .55rem;
+    font-size: .72rem;
     font-weight: 700;
 }
-.pd-kpi .value {
-    font-size: 1.75rem;
-    font-weight: 750;
-    line-height: 1.15;
-    margin-top: .2rem;
-    color: var(--text-primary);
-}
-.pd-kpi .sub { font-size: .78rem; color: var(--text-muted); margin-top: .25rem; }
-.pd-kpi.warn .value { color: #f59e0b; }
-.pd-kpi.danger .value { color: #f87171; }
-.pd-kpi.ok .value { color: #4ade80; }
-.pd-kpi.info .value { color: #38bdf8; }
-.pd-panel {
-    border-radius: 16px;
-    background: var(--bg-card);
-    border: 1px solid var(--border);
-    box-shadow: var(--shadow-card);
-    margin-bottom: 1.15rem;
-    overflow: hidden;
-    color: var(--text-primary);
-}
-.pd-panel-h {
-    display: flex; align-items: center; justify-content: space-between; gap: .75rem;
-    padding: .9rem 1.1rem;
-    border-bottom: 1px solid var(--border);
-    background: var(--bg-card-alt);
-}
-.pd-panel-h h6 { margin: 0; font-weight: 700; color: var(--text-primary); }
-.pd-panel-b { padding: 1rem 1.1rem; }
-.pd-stage-row {
-    display: grid;
-    grid-template-columns: minmax(140px, 1.2fr) 90px 1fr 52px;
-    gap: .65rem;
-    align-items: center;
-    padding: .45rem 0;
-    border-bottom: 1px solid var(--border);
-    font-size: .88rem;
-    color: var(--text-primary);
-}
-.pd-stage-row:last-child { border-bottom: 0; }
-.pd-stage-row .text-muted { color: var(--text-muted) !important; }
-.pd-bar {
-    height: 8px; border-radius: 99px; background: var(--bg-hover); overflow: hidden;
-    border: 1px solid var(--border);
-}
-.pd-bar > span {
-    display: block; height: 100%; border-radius: 99px;
-    background: linear-gradient(90deg, #0ea5e9, #0369a1);
-}
-.pd-bar.is-low > span { background: linear-gradient(90deg, #f59e0b, #dc2626); }
+.pd-badge.pending { background: rgba(245, 158, 11, .18); color: #fbbf24; }
+.pd-badge.progress { background: rgba(59, 130, 246, .2); color: #93c5fd; }
+.pd-badge.done { background: rgba(16, 185, 129, .18); color: #6ee7b7; }
+.pd-badge.other { background: var(--bg-hover); color: var(--text-muted); }
+[data-theme="light"] .pd-badge.pending { background: #fef3c7; color: #92400e; }
+[data-theme="light"] .pd-badge.progress { background: #dbeafe; color: #1e40af; }
+[data-theme="light"] .pd-badge.done { background: #d1fae5; color: #065f46; }
+[data-theme="light"] .pd-badge.other { background: #f1f5f9; color: #475569; }
 .pd-table { width: 100%; font-size: .88rem; color: var(--text-primary); }
 .pd-table th {
-    font-size: .7rem; text-transform: uppercase; letter-spacing: .05em;
-    color: var(--text-muted); font-weight: 700;
+    font-size: .7rem;
+    text-transform: uppercase;
+    letter-spacing: .05em;
+    color: var(--text-muted);
+    font-weight: 700;
     border-bottom: 1px solid var(--border);
-    padding: .45rem .35rem; white-space: nowrap;
+    padding: .45rem .35rem;
+    white-space: nowrap;
 }
 .pd-table td {
     padding: .55rem .35rem;
@@ -301,296 +288,284 @@ include dirname(__DIR__) . '/includes/header.php';
     vertical-align: middle;
     color: var(--text-primary);
 }
-.pd-badge {
-    display: inline-flex; align-items: center; border-radius: 999px;
-    padding: .15rem .55rem; font-size: .72rem; font-weight: 700;
+@media (max-width: 1100px) {
+    .pd-dash-grid { grid-template-columns: repeat(2, 1fr); }
 }
-.pd-badge.pending { background: rgba(245, 158, 11, .18); color: #fbbf24; }
-.pd-badge.progress { background: rgba(59, 130, 246, .2); color: #93c5fd; }
-.pd-badge.done { background: rgba(16, 185, 129, .18); color: #6ee7b7; }
-.pd-badge.other { background: var(--bg-hover); color: var(--text-muted); }
-.pd-dist {
-    display: flex; height: 12px; border-radius: 99px; overflow: hidden;
-    background: var(--bg-hover); margin: .75rem 0 1rem;
-    border: 1px solid var(--border);
-}
-.pd-dist span { display: block; height: 100%; }
-.pd-dist .p { background: #f59e0b; }
-.pd-dist .i { background: #3b82f6; }
-.pd-dist .c { background: #10b981; }
-.pd-legend { display: flex; flex-wrap: wrap; gap: .75rem 1.25rem; font-size: .8rem; color: var(--text-muted); }
-.pd-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: .35rem; }
-
-/* Light mode */
-html[data-theme="light"] .pd-hero {
-    background: linear-gradient(135deg, #7f1d1d 0%, #CC0000 48%, #ef4444 140%);
-    border-color: rgba(204, 0, 0, .2);
-    box-shadow: 0 10px 28px rgba(204, 0, 0, .18);
-}
-html[data-theme="light"] .pd-kpi.warn .value { color: #b45309; }
-html[data-theme="light"] .pd-kpi.danger .value { color: #dc2626; }
-html[data-theme="light"] .pd-kpi.ok .value { color: #059669; }
-html[data-theme="light"] .pd-kpi.info .value { color: #0369a1; }
-html[data-theme="light"] .pd-badge.pending { background: #fef3c7; color: #92400e; }
-html[data-theme="light"] .pd-badge.progress { background: #dbeafe; color: #1e40af; }
-html[data-theme="light"] .pd-badge.done { background: #d1fae5; color: #065f46; }
-html[data-theme="light"] .pd-badge.other { background: #f1f5f9; color: #475569; }
-
-@media (max-width: 768px) {
-    .pd-stage-row { grid-template-columns: 1fr; gap: .25rem; }
+@media (max-width: 600px) {
+    .pd-dash-grid { grid-template-columns: 1fr; }
+    .pd-table {
+        font-size: .8rem;
+    }
+    .pd-table th,
+    .pd-table td {
+        padding: .4rem .25rem;
+    }
 }
 </style>
 
-<div class="pd-wrap fade-in">
-    <div class="pd-hero d-flex flex-wrap justify-content-between align-items-center gap-3">
-        <div>
-            <h4><i class="bi bi-speedometer2 me-2"></i>Production Dashboard</h4>
-            <p><?php
-                if ($isSalesLead) {
-                    echo 'Your projects — orders, stage entry, dispatch & site clearance';
-                } elseif ($isPlanningStaff) {
-                    echo 'Production overview — orders, stage entry, dispatch & site clearance';
-                } else {
-                    echo 'Admin overview — orders, stage entry, dispatch & site clearance';
-                }
-            ?></p>
-        </div>
-        <div class="d-flex flex-wrap gap-2">
-            <a href="<?= BASE_URL ?>pages/production.php" class="btn btn-light btn-sm">
-                <i class="bi bi-hammer me-1"></i> Production Orders
+<div class="d-flex justify-content-between align-items-center mb-4 fade-in flex-wrap gap-2">
+    <div>
+        <h4 class="fw-bold mb-1" style="color: var(--text-primary);">Production Dashboard</h4>
+        <p class="mb-0" style="color: var(--text-muted);"><?= htmlspecialchars($pdSubtitle) ?></p>
+    </div>
+    <div class="d-flex gap-2 flex-wrap">
+        <a href="<?= BASE_URL ?>pages/production.php" class="btn-lms btn-lms-ghost btn-lms-sm">
+            <i class="bi bi-hammer"></i> Production Orders
+        </a>
+        <?php if (can('production', 'add')): ?>
+            <a href="<?= BASE_URL ?>pages/production_order_create.php" class="btn-lms btn-lms-primary btn-lms-sm">
+                <i class="bi bi-plus-lg"></i> New Order
             </a>
-            <?php if (can('production', 'add')): ?>
-                <a href="<?= BASE_URL ?>pages/production_order_create.php" class="btn btn-primary btn-sm">
-                    <i class="bi bi-plus-lg me-1"></i> New Order
-                </a>
-            <?php endif; ?>
-        </div>
+        <?php endif; ?>
     </div>
+</div>
 
-    <div class="pd-kpi-grid">
-        <a href="<?= BASE_URL ?>pages/production.php" class="pd-kpi info" style="display:block;color:inherit;text-decoration:none;cursor:pointer;">
-            <div class="label">Total Orders</div>
-            <div class="value"><?= number_format($totalOrders) ?></div>
-            <div class="sub"><?= number_format($totalWindows) ?> windows</div>
-        </a>
-        <div class="pd-kpi warn">
-            <div class="label">Pending</div>
-            <div class="value"><?= number_format($pendingOrders) ?></div>
-            <div class="sub"><?= number_format($inProdOrders) ?> in production</div>
+<div class="pd-dash-grid fade-in">
+    <a href="<?= BASE_URL ?>pages/production.php?status=All" class="stat-card pd-stat-link">
+        <div class="stat-info">
+            <div class="stat-label">Total Orders</div>
+            <div class="stat-value"><?= number_format($totalOrders) ?></div>
+            <div class="stat-sub"><?= number_format($totalWindows) ?> windows</div>
         </div>
-        <div class="pd-kpi ok">
-            <div class="label">Completed</div>
-            <div class="value"><?= number_format($completedOrders) ?></div>
-            <div class="sub">Closed orders</div>
-        </div>
-        <a href="<?= BASE_URL ?>pages/production.php?site_clearance=pending" class="pd-kpi warn text-decoration-none" style="color:inherit;">
-            <div class="label">Site Clearance Pending</div>
-            <div class="value"><?= number_format($siteClearancePending) ?></div>
-            <div class="sub">Active orders · View list</div>
-        </a>
-        <div class="pd-kpi info">
-            <div class="label">Dispatch This Month</div>
-            <div class="value"><?= number_format($dispatchThisMonth) ?></div>
-            <div class="sub"><?= date('M Y') ?></div>
-        </div>
-        <div class="pd-kpi danger">
-            <div class="label">Dispatch Overdue</div>
-            <div class="value"><?= number_format($dispatchOverdue) ?></div>
-            <div class="sub"><?= number_format($dispatchUpcoming) ?> due in 7 days</div>
-        </div>
-    </div>
-
-    <div class="pd-panel">
-        <div class="pd-panel-h">
-            <h6>Order status mix</h6>
-            <span class="text-muted small"><?= number_format($totalOrders) ?> total</span>
-        </div>
-        <div class="pd-panel-b">
-            <?php
-            $sumDist = max(1, array_sum($statusDist));
-            $pPct = ($statusDist['Pending'] / $sumDist) * 100;
-            $iPct = ($statusDist['In Production'] / $sumDist) * 100;
-            $cPct = ($statusDist['Completed'] / $sumDist) * 100;
-            ?>
-            <div class="pd-dist">
-                <span class="p" style="width:<?= $pPct ?>%"></span>
-                <span class="i" style="width:<?= $iPct ?>%"></span>
-                <span class="c" style="width:<?= $cPct ?>%"></span>
-            </div>
-            <div class="pd-legend">
-                <span><i style="background:#f59e0b"></i>Pending <?= number_format($pendingOrders) ?></span>
-                <span><i style="background:#3b82f6"></i>In Production <?= number_format($inProdOrders) ?></span>
-                <span><i style="background:#10b981"></i>Completed <?= number_format($completedOrders) ?></span>
+        <div class="stat-icon bg-red"><i class="bi bi-hammer"></i></div>
+    </a>
+    <div class="stat-card">
+        <div class="stat-info">
+            <div class="stat-label">Pending</div>
+            <div class="stat-value"><?= number_format($pendingOrders) ?></div>
+            <div class="stat-sub <?= $pendingOrders > 0 ? 'down' : 'up' ?>">
+                <?= number_format($inProdOrders) ?> in production
             </div>
         </div>
+        <div class="stat-icon bg-amber"><i class="bi bi-hourglass-split"></i></div>
     </div>
+    <div class="stat-card">
+        <div class="stat-info">
+            <div class="stat-label">Completed</div>
+            <div class="stat-value"><?= number_format($completedOrders) ?></div>
+            <div class="stat-sub up">Closed orders</div>
+        </div>
+        <div class="stat-icon bg-green"><i class="bi bi-check2-circle"></i></div>
+    </div>
+    <?php if ($isAdminRole): ?>
+    <a href="<?= BASE_URL ?>pages/production.php?site_clearance=pending" class="stat-card">
+        <div class="stat-info">
+            <div class="stat-label">Site Clearance Pending</div>
+            <div class="stat-value"><?= number_format($siteClearancePending) ?></div>
+            <div class="stat-sub <?= $siteClearancePending > 0 ? 'down' : 'up' ?>">Active orders · View list</div>
+        </div>
+        <div class="stat-icon bg-amber"><i class="bi bi-clipboard2-check"></i></div>
+    </a>
+    <?php endif; ?>
+    <div class="stat-card">
+        <div class="stat-info">
+            <div class="stat-label">Dispatch This Month</div>
+            <div class="stat-value"><?= number_format($dispatchThisMonth) ?></div>
+            <div class="stat-sub"><?= date('M Y') ?></div>
+        </div>
+        <div class="stat-icon bg-cyan"><i class="bi bi-truck"></i></div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-info">
+            <div class="stat-label">Dispatch Overdue</div>
+            <div class="stat-value"><?= number_format($dispatchOverdue) ?></div>
+            <div class="stat-sub <?= $dispatchOverdue > 0 ? 'down' : 'up' ?>">
+                <?= number_format($dispatchUpcoming) ?> due in 7 days
+            </div>
+        </div>
+        <div class="stat-icon bg-red"><i class="bi bi-exclamation-triangle"></i></div>
+    </div>
+</div>
 
-    <div class="row g-3">
-        <div class="col-lg-7">
-            <div class="pd-panel">
-                <div class="pd-panel-h">
-                    <h6>Stage entry progress</h6>
-                    <span class="text-muted small"><?= number_format($activeOrderCount) ?> active orders</span>
-                </div>
-                <div class="pd-panel-b" style="max-height: 520px; overflow: auto;">
-                    <?php if ($activeOrderCount <= 0): ?>
-                        <div class="text-muted small">No active production orders.</div>
-                    <?php else: ?>
-                        <?php foreach ($stagePending as $st): ?>
-                            <div class="pd-stage-row">
-                                <div class="fw-semibold text-truncate" title="<?= htmlspecialchars($st['label']) ?>">
+<div class="lms-card fade-in mb-3">
+    <div class="lms-card-header">
+        <div class="lms-card-title"><i class="bi bi-pie-chart-fill text-red"></i> Order status mix</div>
+        <span class="small" style="color: var(--text-muted);"><?= number_format($totalOrders) ?> total</span>
+    </div>
+    <div class="lms-card-body">
+        <div class="pd-mix-bar">
+            <span class="p" style="width:<?= $pPct ?>%"></span>
+            <span class="i" style="width:<?= $iPct ?>%"></span>
+            <span class="c" style="width:<?= $cPct ?>%"></span>
+        </div>
+        <div class="pd-legend">
+            <span><i style="background:#f59e0b"></i>Pending <?= number_format($pendingOrders) ?></span>
+            <span><i style="background:#3b82f6"></i>In Production <?= number_format($inProdOrders) ?></span>
+            <span><i style="background:#10b981"></i>Completed <?= number_format($completedOrders) ?></span>
+        </div>
+    </div>
+</div>
+
+<div class="row g-3 mb-3 fade-in">
+    <div class="col-lg-7">
+        <div class="lms-card h-100">
+            <div class="lms-card-header">
+                <div class="lms-card-title"><i class="bi bi-bar-chart-fill text-red"></i> Stage entry progress</div>
+                <span class="small" style="color: var(--text-muted);"><?= number_format($activeOrderCount) ?> active</span>
+            </div>
+            <div class="lms-card-body" style="max-height: 520px; overflow: auto;">
+                <?php if ($activeOrderCount <= 0): ?>
+                    <div class="small" style="color: var(--text-muted);">No active production orders.</div>
+                <?php else: ?>
+                    <?php foreach ($stagePending as $st): ?>
+                        <div class="mb-3">
+                            <div class="d-flex justify-content-between align-items-center gap-2 mb-1">
+                                <div class="fw-semibold text-truncate" style="color: var(--text-primary);" title="<?= htmlspecialchars($st['label']) ?>">
                                     <?= htmlspecialchars($st['label']) ?>
                                 </div>
-                                <div class="text-muted small"><?= (int) $st['entered'] ?>/<?= (int) $activeOrderCount ?></div>
-                                <div class="pd-bar<?= $st['pct'] < 40 ? ' is-low' : '' ?>">
-                                    <span style="width:<?= (int) $st['pct'] ?>%"></span>
-                                </div>
-                                <div class="text-end fw-bold<?= $st['pending'] > 0 ? ' text-danger' : ' text-success' ?>">
-                                    <?= $st['pending'] > 0 ? $st['pending'] . ' left' : 'OK' ?>
+                                <div class="small text-nowrap" style="color: var(--text-muted);">
+                                    <?= (int) $st['entered'] ?>/<?= (int) $activeOrderCount ?>
+                                    ·
+                                    <span class="<?= $st['pending'] > 0 ? 'text-danger' : 'text-success' ?> fw-bold">
+                                        <?= $st['pending'] > 0 ? ((int) $st['pending'] . ' left') : 'OK' ?>
+                                    </span>
                                 </div>
                             </div>
-                        <?php endforeach; ?>
-                    <?php endif; ?>
-                </div>
-            </div>
-        </div>
-        <div class="col-lg-5">
-            <div class="pd-panel">
-                <div class="pd-panel-h">
-                    <h6>Dispatch overdue</h6>
-                    <span class="badge bg-danger"><?= count($overdueList) ?></span>
-                </div>
-                <div class="pd-panel-b">
-                    <?php if (!$overdueList): ?>
-                        <div class="text-muted small">No overdue dispatches.</div>
-                    <?php else: ?>
-                        <div class="table-responsive">
-                            <table class="pd-table">
-                                <thead>
-                                    <tr>
-                                        <th>Project</th>
-                                        <th>Dispatch</th>
-                                        <th></th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    <?php foreach ($overdueList as $row): ?>
-                                        <tr>
-                                            <td>
-                                                <div class="fw-semibold"><?= htmlspecialchars($row['project_no']) ?></div>
-                                                <div class="text-muted small text-truncate" style="max-width:160px;">
-                                                    <?= htmlspecialchars($row['project_name']) ?>
-                                                </div>
-                                            </td>
-                                            <td class="text-danger fw-semibold">
-                                                <?= date('d M Y', strtotime($row['dispatch_date'])) ?>
-                                            </td>
-                                            <td class="text-end">
-                                                <a class="btn btn-sm btn-outline-secondary" href="<?= BASE_URL ?>pages/production.php?q=<?= urlencode($row['project_no']) ?>">Open</a>
-                                            </td>
-                                        </tr>
-                                    <?php endforeach; ?>
-                                </tbody>
-                            </table>
+                            <div class="pd-stage-track">
+                                <div class="pd-stage-fill<?= $st['pct'] < 40 ? ' is-low' : '' ?>" style="width:<?= (int) $st['pct'] ?>%"></div>
+                            </div>
                         </div>
-                    <?php endif; ?>
-                </div>
-            </div>
-
-            <div class="pd-panel">
-                <div class="pd-panel-h">
-                    <h6>Upcoming dispatch (14 days)</h6>
-                    <span class="badge bg-primary"><?= count($upcomingList) ?></span>
-                </div>
-                <div class="pd-panel-b">
-                    <?php if (!$upcomingList): ?>
-                        <div class="text-muted small">No upcoming dispatches.</div>
-                    <?php else: ?>
-                        <div class="table-responsive">
-                            <table class="pd-table">
-                                <thead>
-                                    <tr>
-                                        <th>Project</th>
-                                        <th>Date</th>
-                                        <th>Qty</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    <?php foreach ($upcomingList as $row): ?>
-                                        <tr>
-                                            <td>
-                                                <a href="<?= BASE_URL ?>pages/production.php?q=<?= urlencode($row['project_no']) ?>" class="fw-semibold text-decoration-none">
-                                                    <?= htmlspecialchars($row['project_no']) ?>
-                                                </a>
-                                                <div class="text-muted small text-truncate" style="max-width:160px;">
-                                                    <?= htmlspecialchars($row['project_name']) ?>
-                                                </div>
-                                            </td>
-                                            <td><?= date('d M', strtotime($row['dispatch_date'])) ?></td>
-                                            <td><?= (int) $row['total_window_qty'] ?></td>
-                                        </tr>
-                                    <?php endforeach; ?>
-                                </tbody>
-                            </table>
-                        </div>
-                    <?php endif; ?>
-                </div>
+                    <?php endforeach; ?>
+                <?php endif; ?>
             </div>
         </div>
     </div>
-
-    <div class="pd-panel">
-        <div class="pd-panel-h">
-            <h6>Recent production orders</h6>
-            <a href="<?= BASE_URL ?>pages/production.php" class="btn btn-sm btn-outline-primary">View all</a>
-        </div>
-        <div class="pd-panel-b">
-            <?php if (!$recentOrders): ?>
-                <div class="text-muted small">No production orders yet.</div>
-            <?php else: ?>
-                <div class="table-responsive">
-                    <table class="pd-table">
-                        <thead>
-                            <tr>
-                                <th>Project No</th>
-                                <th>Name</th>
-                                <th>Lead</th>
-                                <th>Site</th>
-                                <th>Windows</th>
-                                <th>Start</th>
-                                <th>Dispatch</th>
-                                <th>Status</th>
-                                <th></th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <?php foreach ($recentOrders as $o):
-                                $badge = match ($o['status']) {
-                                    'Pending' => 'pending',
-                                    'In Production' => 'progress',
-                                    'Completed' => 'done',
-                                    default => 'other',
-                                };
-                                ?>
+    <div class="col-lg-5">
+        <div class="lms-card mb-3">
+            <div class="lms-card-header">
+                <div class="lms-card-title"><i class="bi bi-alarm-fill text-red"></i> Dispatch overdue</div>
+                <span class="badge bg-danger"><?= count($overdueList) ?></span>
+            </div>
+            <div class="lms-card-body">
+                <?php if (!$overdueList): ?>
+                    <div class="small" style="color: var(--text-muted);">No overdue dispatches.</div>
+                <?php else: ?>
+                    <div class="table-responsive">
+                        <table class="pd-table">
+                            <thead>
                                 <tr>
-                                    <td class="fw-semibold"><?= htmlspecialchars($o['project_no']) ?></td>
-                                    <td><?= htmlspecialchars($o['project_name']) ?></td>
-                                    <td><?= htmlspecialchars(trim((string) ($o['lead_name'] ?? '')) ?: '—') ?></td>
-                                    <td><?= htmlspecialchars(trim((string) ($o['site_type_name'] ?? '')) ?: '—') ?></td>
-                                    <td><?= (int) $o['total_window_qty'] ?></td>
-                                    <td><?= !empty($o['start_date']) ? date('d M Y', strtotime($o['start_date'])) : '—' ?></td>
-                                    <td><?= !empty($o['dispatch_date']) ? date('d M Y', strtotime($o['dispatch_date'])) : '—' ?></td>
-                                    <td><span class="pd-badge <?= $badge ?>"><?= htmlspecialchars($o['status']) ?></span></td>
-                                    <td class="text-end">
-                                        <a class="btn btn-sm btn-light border" href="<?= BASE_URL ?>pages/production.php?q=<?= urlencode($o['project_no']) ?>">Open</a>
-                                    </td>
+                                    <th>Project</th>
+                                    <th>Dispatch</th>
+                                    <th></th>
                                 </tr>
-                            <?php endforeach; ?>
-                        </tbody>
-                    </table>
-                </div>
-            <?php endif; ?>
+                            </thead>
+                            <tbody>
+                                <?php foreach ($overdueList as $row): ?>
+                                    <tr>
+                                        <td>
+                                            <div class="fw-semibold"><?= htmlspecialchars($row['project_no']) ?></div>
+                                            <div class="small text-truncate" style="color: var(--text-muted); max-width:160px;">
+                                                <?= htmlspecialchars($row['project_name']) ?>
+                                            </div>
+                                        </td>
+                                        <td class="text-danger fw-semibold">
+                                            <?= date('d M Y', strtotime($row['dispatch_date'])) ?>
+                                        </td>
+                                        <td class="text-end">
+                                            <a class="btn-lms btn-lms-ghost btn-lms-sm" href="<?= BASE_URL ?>pages/production.php?q=<?= urlencode($row['project_no']) ?>">Open</a>
+                                        </td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                <?php endif; ?>
+            </div>
         </div>
+
+        <div class="lms-card">
+            <div class="lms-card-header">
+                <div class="lms-card-title"><i class="bi bi-calendar2-week text-red"></i> Upcoming dispatch (14 days)</div>
+                <span class="badge bg-primary"><?= count($upcomingList) ?></span>
+            </div>
+            <div class="lms-card-body">
+                <?php if (!$upcomingList): ?>
+                    <div class="small" style="color: var(--text-muted);">No upcoming dispatches.</div>
+                <?php else: ?>
+                    <div class="table-responsive">
+                        <table class="pd-table">
+                            <thead>
+                                <tr>
+                                    <th>Project</th>
+                                    <th>Date</th>
+                                    <th>Qty</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php foreach ($upcomingList as $row): ?>
+                                    <tr>
+                                        <td>
+                                            <a href="<?= BASE_URL ?>pages/production.php?q=<?= urlencode($row['project_no']) ?>" class="fw-semibold text-decoration-none">
+                                                <?= htmlspecialchars($row['project_no']) ?>
+                                            </a>
+                                            <div class="small text-truncate" style="color: var(--text-muted); max-width:160px;">
+                                                <?= htmlspecialchars($row['project_name']) ?>
+                                            </div>
+                                        </td>
+                                        <td><?= date('d M', strtotime($row['dispatch_date'])) ?></td>
+                                        <td><?= (int) $row['total_window_qty'] ?></td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                <?php endif; ?>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="lms-card fade-in mb-3">
+    <div class="lms-card-header">
+        <div class="lms-card-title"><i class="bi bi-clock-history text-red"></i> Recent production orders</div>
+        <a href="<?= BASE_URL ?>pages/production.php" class="btn-lms btn-lms-ghost btn-lms-sm">View all</a>
+    </div>
+    <div class="lms-card-body">
+        <?php if (!$recentOrders): ?>
+            <div class="small" style="color: var(--text-muted);">No production orders yet.</div>
+        <?php else: ?>
+            <div class="table-responsive">
+                <table class="pd-table">
+                    <thead>
+                        <tr>
+                            <th>Project No</th>
+                            <th>Name</th>
+                            <th>Lead</th>
+                            <th>Site</th>
+                            <th>Windows</th>
+                            <th>Start</th>
+                            <th>Dispatch</th>
+                            <th>Status</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php foreach ($recentOrders as $o):
+                            $badge = match ($o['status']) {
+                                'Pending' => 'pending',
+                                'In Production' => 'progress',
+                                'Completed' => 'done',
+                                default => 'other',
+                            };
+                            ?>
+                            <tr>
+                                <td class="fw-semibold"><?= htmlspecialchars($o['project_no']) ?></td>
+                                <td><?= htmlspecialchars($o['project_name']) ?></td>
+                                <td><?= htmlspecialchars(trim((string) ($o['lead_name'] ?? '')) ?: '—') ?></td>
+                                <td><?= htmlspecialchars(trim((string) ($o['site_type_name'] ?? '')) ?: '—') ?></td>
+                                <td><?= (int) $o['total_window_qty'] ?></td>
+                                <td><?= !empty($o['start_date']) ? date('d M Y', strtotime($o['start_date'])) : '—' ?></td>
+                                <td><?= !empty($o['dispatch_date']) ? date('d M Y', strtotime($o['dispatch_date'])) : '—' ?></td>
+                                <td><span class="pd-badge <?= $badge ?>"><?= htmlspecialchars($o['status']) ?></span></td>
+                                <td class="text-end">
+                                    <a class="btn-lms btn-lms-ghost btn-lms-sm" href="<?= BASE_URL ?>pages/production.php?q=<?= urlencode($o['project_no']) ?>">Open</a>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        <?php endif; ?>
     </div>
 </div>
 

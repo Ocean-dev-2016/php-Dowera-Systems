@@ -732,7 +732,7 @@ require_once __DIR__ . '/../includes/header.php';
                                         </td>
                                         <td class="d-flex gap-2 flex-wrap">
                                             <?php if (!empty($mt['is_active'])): ?>
-                                                <a class="btn btn-sm btn-outline-dark"
+                                                <a class="btn btn-sm btn-outline-secondary"
                                                    href="<?= BASE_URL ?>pages/planning_statuses.php?type=<?= urlencode($mt['type_key']) ?>">Open</a>
                                             <?php endif; ?>
                                             <?php if ($canEdit): ?>
@@ -758,20 +758,18 @@ require_once __DIR__ . '/../includes/header.php';
         </div>
     <?php else: ?>
 
-    <ul class="nav nav-pills flex-wrap gap-2 mb-3">
+    <ul class="nav nav-pills flex-wrap gap-2 mb-3 psm-type-tabs">
         <?php foreach ($masterTypes as $mt): ?>
             <li class="nav-item">
-                <a class="nav-link <?= $activeType === $mt['type_key'] ? 'active' : '' ?>"
-                   href="<?= BASE_URL ?>pages/planning_statuses.php?type=<?= urlencode($mt['type_key']) ?>"
-                   style="<?= $activeType === $mt['type_key'] ? 'background:#CC0000;border-color:#CC0000;' : 'color:#333;border:1px solid #ddd;' ?>">
+                <a class="nav-link psm-type-tab<?= $activeType === $mt['type_key'] ? ' is-active' : '' ?>"
+                   href="<?= BASE_URL ?>pages/planning_statuses.php?type=<?= urlencode($mt['type_key']) ?>">
                     <?= htmlspecialchars($mt['type_name']) ?>
                 </a>
             </li>
         <?php endforeach; ?>
         <?php if ($canAdd): ?>
             <li class="nav-item">
-                <a class="nav-link" href="<?= BASE_URL ?>pages/planning_statuses.php?manage=1"
-                   style="color:#CC0000;border:1px dashed #CC0000;">
+                <a class="nav-link psm-type-tab psm-type-tab-new" href="<?= BASE_URL ?>pages/planning_statuses.php?manage=1">
                     <i class="bi bi-plus-lg"></i> New Master
                 </a>
             </li>
@@ -936,8 +934,8 @@ require_once __DIR__ . '/../includes/header.php';
                         <button type="submit" class="btn btn-danger w-100" id="psCardColorBtn">Save Card Color</button>
                     </div>
                 </form>
-                <div class="mt-3 rounded border overflow-hidden" style="max-width:220px;">
-                    <div class="px-3 py-2 bg-white small text-muted">Preview</div>
+                <div class="mt-3 rounded border overflow-hidden psm-card-preview-wrap" style="max-width:220px;">
+                    <div class="px-3 py-2 small psm-card-preview-label">Preview</div>
                     <div class="px-3 py-3 fw-semibold" id="psCardColorPreview"
                          style="background:<?= htmlspecialchars(trim((string) ($activeTypeRow['card_color'] ?? '')) ?: '#fecdd3') ?>;color:#1e293b;">
                         <?= htmlspecialchars($activeTypeName) ?>
@@ -977,6 +975,90 @@ require_once __DIR__ . '/../includes/header.php';
     <?php endif; ?>
     <?php endif; ?>
 </div>
+
+<style>
+.psm-type-tabs .psm-type-tab {
+    color: #334155 !important;
+    background: #fff !important;
+    border: 1px solid #cbd5e1 !important;
+    border-radius: 8px;
+    font-weight: 600;
+    font-size: 13px;
+    padding: 6px 12px;
+}
+.psm-type-tabs .psm-type-tab:hover {
+    color: #0f172a !important;
+    background: #f8fafc !important;
+    border-color: #94a3b8 !important;
+}
+.psm-type-tabs .psm-type-tab.is-active,
+.psm-type-tabs .psm-type-tab.active {
+    color: #fff !important;
+    background: #CC0000 !important;
+    border-color: #CC0000 !important;
+}
+.psm-type-tabs .psm-type-tab-new {
+    color: #CC0000 !important;
+    background: transparent !important;
+    border: 1px dashed #CC0000 !important;
+}
+.psm-type-tabs .psm-type-tab-new:hover {
+    background: rgba(204, 0, 0, .08) !important;
+}
+.psm-card-preview-label {
+    background: #f8fafc;
+    color: #64748b;
+}
+html:not([data-theme="light"]) .psm-type-tabs .psm-type-tab {
+    color: #e2e8f0 !important;
+    background: #1e293b !important;
+    border-color: #475569 !important;
+}
+html:not([data-theme="light"]) .psm-type-tabs .psm-type-tab:hover {
+    color: #fff !important;
+    background: #334155 !important;
+    border-color: #64748b !important;
+}
+html:not([data-theme="light"]) .psm-type-tabs .psm-type-tab.is-active,
+html:not([data-theme="light"]) .psm-type-tabs .psm-type-tab.active {
+    color: #fff !important;
+    background: #CC0000 !important;
+    border-color: #CC0000 !important;
+}
+html:not([data-theme="light"]) .psm-type-tabs .psm-type-tab-new {
+    color: #f87171 !important;
+    background: transparent !important;
+    border-color: #f87171 !important;
+}
+html:not([data-theme="light"]) .psm-type-tabs .psm-type-tab-new:hover {
+    background: rgba(248, 113, 113, .12) !important;
+}
+html:not([data-theme="light"]) .psm-card-preview-label {
+    background: #0f172a;
+    color: #94a3b8;
+}
+html:not([data-theme="light"]) .card .form-check.border {
+    border-color: #334155 !important;
+    background: #0f172a;
+}
+html:not([data-theme="light"]) .table {
+    --bs-table-bg: transparent;
+    --bs-table-color: #e2e8f0;
+    --bs-table-border-color: #334155;
+}
+html:not([data-theme="light"]) .btn-outline-primary {
+    color: #93c5fd;
+    border-color: #3b82f6;
+}
+html:not([data-theme="light"]) .btn-outline-danger {
+    color: #fca5a5;
+    border-color: #ef4444;
+}
+html:not([data-theme="light"]) .btn-outline-secondary {
+    color: #cbd5e1;
+    border-color: #64748b;
+}
+</style>
 
 <script>
 function updatePsPreview() {

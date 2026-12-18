@@ -502,7 +502,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $pdo->prepare("UPDATE production_orders SET parent_order_id = ? WHERE id = ?")
                     ->execute([$parentOrderIdDb, $saveId]);
             }
+            // Only when renaming sub → main (e.g. 1-2 → 1): clear parent + adopt orphan 1-1…
+            $prevOrderNo = trim((string) ($editRow['order_no'] ?? ''));
+            $prevParentId = (int) ($editRow['parent_order_id'] ?? 0);
+            $promotedToMain = strpos($orderNoDb, '-') === false
+                && (strpos($prevOrderNo, '-') !== false || $prevParentId > 0);
+            if ($promotedToMain) {
+                $pdo->prepare("UPDATE production_orders SET parent_order_id = NULL WHERE id = ?")
+                    ->execute([$saveId]);
+                productionAdoptOrphanSubs($pdo, $saveId, $orderNoDb);
+            }
             $wasSub = $parentOrderIdDb || ((int) ($editRow['parent_order_id'] ?? 0) > 0);
+            if ($promotedToMain) {
+                $wasSub = false;
+            }
             setFlash('success', $wasSub ? 'Sub order updated.' : 'Production order updated.');
         } else {
             $stmt = $pdo->prepare("
@@ -807,6 +820,19 @@ include dirname(__DIR__) . '/includes/header.php';
     .po-form-card .form-grid-2,
     .po-form-card .form-grid-3 {
         grid-template-columns: 1fr;
+    }
+    .po-form-header {
+        flex-direction: column;
+        align-items: flex-start !important;
+        gap: .75rem;
+    }
+    .po-form-card {
+        padding: 1rem !important;
+    }
+}
+@media (max-width: 480px) {
+    .po-form-title {
+        font-size: 1.05rem;
     }
 }
 </style>
