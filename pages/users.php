@@ -26,7 +26,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['action'])) {
             $roleId = (int)$_POST['role_id'];
             $isActive = isset($_POST['is_active']) ? 1 : ($isEdit ? 0 : 1);
             $disableAutoLogout = isset($_POST['disable_auto_logout']) ? 1 : 0;
-            $password = (string)($_POST['new_password'] ?? $_POST['password'] ?? '');
+            $password = (string)($_POST['password'] ?? '');
 
             // Uniqueness checks
             $chkSql = "SELECT COUNT(*) FROM users WHERE (username = ? OR (email <> '' AND email = ?))";
@@ -208,7 +208,7 @@ include '../includes/header.php';
                                     data-is-active="<?= (int)$u['is_active']; ?>"
                                     data-disable-auto-logout="<?= (int)($u['disable_auto_logout'] ?? 0); ?>"
                                     data-photo="<?= htmlspecialchars($u['profile_photo'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"
-                                    data-raw-password="<?= htmlspecialchars(base64_encode((string)($u['raw_password'] ?? '')), ENT_QUOTES, 'UTF-8'); ?>"
+                                    data-raw-password="<?= htmlspecialchars($u['raw_password'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"
                                     data-punch-in="<?= htmlspecialchars($u['punch_in_time'] ?? '09:00:00'); ?>"
                                     data-punch-out="<?= htmlspecialchars($u['punch_out_time'] ?? '18:00:00'); ?>">
                                 <i class="bi bi-pencil"></i>
@@ -239,7 +239,7 @@ include '../includes/header.php';
 <!-- Modal -->
 <div class="modal fade" id="userModal" tabindex="-1">
     <div class="modal-dialog">
-        <form method="POST" action="users.php" class="modal-content js-user-form" enctype="multipart/form-data">
+        <form method="POST" class="modal-content" enctype="multipart/form-data">
             <div class="modal-header border-0">
                 <h5 class="modal-title fw-bold">Add New User</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
@@ -266,7 +266,7 @@ include '../includes/header.php';
                 </div>
                 <div class="mb-3">
                     <label class="form-label fw-bold small">Password</label>
-                    <input type="password" name="new_password" class="form-control" required autocomplete="new-password">
+                    <input type="password" name="password" class="form-control" required>
                 </div>
                 <div class="mb-3">
                     <label class="form-label fw-bold small">Profile Photo</label>
@@ -315,7 +315,7 @@ include '../includes/header.php';
 <!-- Edit Modal -->
 <div class="modal fade" id="userEditModal" tabindex="-1">
     <div class="modal-dialog">
-        <form method="POST" action="users.php" class="modal-content js-user-form" enctype="multipart/form-data">
+        <form method="POST" class="modal-content" enctype="multipart/form-data">
             <div class="modal-header border-0">
                 <h5 class="modal-title fw-bold">Edit User</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
@@ -343,11 +343,11 @@ include '../includes/header.php';
                 </div>
                 <div class="mb-3">
                     <label class="form-label fw-bold small">Current Password</label>
-                    <input type="text" id="editRawPassword" class="form-control" readonly style="background: #f1f1f1;" autocomplete="off">
+                    <input type="text" name="old_password" id="editRawPassword" class="form-control" readonly style="background: #f1f1f1;">
                 </div>
                 <div class="mb-3">
                     <label class="form-label fw-bold small">New Password (optional)</label>
-                    <input type="password" name="new_password" class="form-control" autocomplete="new-password">
+                    <input type="password" name="password" class="form-control" autocomplete="new-password">
                 </div>
                 <div class="mb-3">
                     <label class="form-label fw-bold small">Update Profile Photo</label>
@@ -402,16 +402,6 @@ include '../includes/header.php';
 
 <script>
 document.addEventListener('DOMContentLoaded', function () {
-    document.querySelectorAll('.js-user-form').forEach(function (form) {
-        form.addEventListener('submit', function () {
-            form.setAttribute('action', 'users.php');
-            const file = form.querySelector('input[type="file"][name="profile_photo"]');
-            if (file && (!file.files || file.files.length === 0)) {
-                file.disabled = true;
-            }
-        });
-    });
-
     const editModal = document.getElementById('userEditModal');
     if (!editModal) return;
 
@@ -430,10 +420,7 @@ document.addEventListener('DOMContentLoaded', function () {
         document.getElementById('editDisableAutoLogout').checked = (button.getAttribute('data-disable-auto-logout') === '1');
         document.getElementById('editPunchIn').value = button.getAttribute('data-punch-in') || '09:00:00';
         document.getElementById('editPunchOut').value = button.getAttribute('data-punch-out') || '18:00:00';
-        const rawEnc = button.getAttribute('data-raw-password') || '';
-        let rawPwd = '';
-        try { rawPwd = rawEnc ? atob(rawEnc) : ''; } catch (e) { rawPwd = ''; }
-        document.getElementById('editRawPassword').value = rawPwd || 'Not Set (Old User)';
+        document.getElementById('editRawPassword').value = button.getAttribute('data-raw-password') || 'Not Set (Old User)';
 
         // Trigger role change visibility
         const roleSel = document.getElementById('editRoleId');
@@ -450,7 +437,7 @@ document.addEventListener('DOMContentLoaded', function () {
         }
 
         // Clear any previously typed password
-        const pwd = editModal.querySelector('input[name="new_password"]');
+        const pwd = editModal.querySelector('input[name="password"]');
         if (pwd) pwd.value = '';
     });
 
