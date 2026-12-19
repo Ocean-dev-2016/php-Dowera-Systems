@@ -3843,6 +3843,31 @@ $planOwners = [
             )[0]));
             $fabDoneHead = ($fabDoneRaw === 'done');
         }
+        // Plited & Integrated head chip: hide when status is NA
+        $pioHeadNa = false;
+        if ($isParentGroup) {
+            $cIdsPio = $childrenByParent[(int) $o['id']] ?? [];
+            if ($cIdsPio) {
+                $pioHeadNa = true;
+                foreach ($cIdsPio as $cidPio) {
+                    $cRowPio = $ordersById[$cidPio] ?? null;
+                    $cPioNm = strtolower(trim((string) preg_split(
+                        '/[·|]/u',
+                        (string) ($cRowPio['plited_integrated_order_status_name'] ?? '')
+                    )[0]));
+                    if (!$cRowPio || $cPioNm !== 'na') {
+                        $pioHeadNa = false;
+                        break;
+                    }
+                }
+            }
+        } else {
+            $pioNaRaw = strtolower(trim((string) preg_split(
+                '/[·|]/u',
+                (string) ($planCellsAll['plited_integrated_order']['status'] ?? ($planCellsAll['plited_integrated_order']['status_name'] ?? ''))
+            )[0]));
+            $pioHeadNa = ($pioNaRaw === 'na');
+        }
         $qcHeadSet = $isParentGroup
             ? !empty($parentCheckSet['quality_check'])
             : !empty($planCellsAll['quality_check']['set']);
@@ -4165,6 +4190,7 @@ $planOwners = [
                         || ($hcType === 'production_planning_report' && (!$hcSet || $mcHeadSet))
                         || ($hcType === 'material_coating' && (!$hcSet || $fabHeadSet))
                         || ($hcType === 'hardware_status' && (!$hcSet || $fabDoneHead))
+                        || ($hcType === 'plited_integrated_order' && $pioHeadNa)
                         || ($hcType === 'fabrication' && (!$hcSet || $qcHeadSet))
                         || ($hcType === 'quality_check' && (!$hcSet || $packHeadSet))
                         || ($hcType === 'packing' && (!$hcSet || $dispatchHeadSet))
@@ -7846,15 +7872,16 @@ function applyPlanningLiveRow(row) {
                     : null;
                 if (prccLbl) prccLbl.style.display = pprSet ? 'none' : '';
             } else if (row.planning_type === 'plited_integrated_order') {
-                // Always visible in head checklist (no hide chain)
                 const pioBase = String(row.status_name || row.status || '').split(/[·|]/)[0].trim();
                 const pioSet = on && pioBase !== '' && pioBase.toLowerCase() !== 'not set';
+                const pioNa = pioBase.toLowerCase() === 'na';
                 const spanEl = checkLbl.querySelector('span');
                 const lblTxt = pioSet ? ('Plited & Integrated - ' + pioBase) : 'Plited & Integrated';
                 if (spanEl) spanEl.textContent = lblTxt;
                 checkLbl.title = lblTxt;
-                checkLbl.style.display = '';
-                on = pioSet;
+                // NA → hide Plited & Integrated from head/grid
+                checkLbl.style.display = pioNa ? 'none' : '';
+                on = pioSet && !pioNa;
             } else if (row.planning_type === 'glass_order_intimation') {
                 const goiBase = String(row.status_name || row.status || '').split(/[·|]/)[0].trim().toLowerCase();
                 const isPlease = goiBase === 'please order';
