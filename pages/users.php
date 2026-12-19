@@ -1,21 +1,66 @@
 <?php
 require_once dirname(__DIR__) . '/config/db.php';
 require_once dirname(__DIR__) . '/includes/functions.php';
+
+function usersDebugLog(string $step, array $extra = []): void {
+    $dir = dirname(__DIR__) . '/tmp';
+    if (!is_dir($dir)) {
+        @mkdir($dir, 0775, true);
+    }
+    $row = [
+        'time' => date('c'),
+        'step' => $step,
+        'method' => $_SERVER['REQUEST_METHOD'] ?? '',
+        'uri' => $_SERVER['REQUEST_URI'] ?? '',
+        'action' => (string)($_POST['action'] ?? ''),
+        'target_id' => (string)($_POST['id'] ?? ''),
+        'post_keys' => array_keys($_POST ?? []),
+        'has_password_field' => array_key_exists('password', $_POST ?? []),
+        'password_filled' => trim((string)($_POST['password'] ?? '')) !== '',
+        'has_old_password_field' => array_key_exists('old_password', $_POST ?? []),
+        'session_user_id' => $_SESSION['user_id'] ?? null,
+        'session_role' => $_SESSION['role_slug'] ?? ($_SESSION['role'] ?? null),
+        'reached_php' => 1,
+    ];
+    @file_put_contents(
+        $dir . '/users_debug.log',
+        json_encode(array_merge($row, $extra), JSON_UNESCAPED_SLASHES) . PHP_EOL,
+        FILE_APPEND | LOCK_EX
+    );
+}
+
+usersDebugLog('php_start');
 requireAuth();
+usersDebugLog('after_auth', [
+    'can_users_view' => can('users', 'view') ? 1 : 0,
+    'can_users_edit' => can('users', 'edit') ? 1 : 0,
+]);
+if (!can('users', 'view')) {
+    usersDebugLog('deny_users_view');
+}
 requirePermission('users', 'view');
+usersDebugLog('after_view_permission');
 
 $pageTitle = 'Users';
 $activeNav = 'users';
 $flash = getFlash();
 
 if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['action'])) {
+    usersDebugLog('post_received');
     try {
         if ($_POST['action'] == 'add' || $_POST['action'] == 'edit') {
             $isEdit = ($_POST['action'] == 'edit');
             if ($isEdit) {
+                if (!can('users', 'edit')) {
+                    usersDebugLog('deny_users_edit');
+                }
                 requirePermission('users', 'edit');
                 $userId = (int)($_POST['id'] ?? 0);
+                usersDebugLog('edit_permission_ok', ['edit_user_id' => $userId]);
             } else {
+                if (!can('users', 'add')) {
+                    usersDebugLog('deny_users_add');
+                }
                 requirePermission('users', 'add');
             }
 
@@ -81,6 +126,10 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['action'])) {
                 $params[] = $userId;
                 $stmt = $pdo->prepare($sql);
                 $stmt->execute($params);
+                usersDebugLog('edit_db_updated', [
+                    'edit_user_id' => $userId,
+                    'password_updated' => trim($password) !== '' ? 1 : 0,
+                ]);
                 setFlash('success', 'User updated successfully!');
             } else {
                 $stmt = $pdo->prepare("INSERT INTO users (name, username, email, phone, password, raw_password, role_id, dealer_id, is_active, disable_auto_logout, profile_photo, punch_in_time, punch_out_time) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
@@ -98,8 +147,10 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['action'])) {
         }
     } catch (Exception $e) {
         if ($pdo->inTransaction()) $pdo->rollBack();
+        usersDebugLog('post_error', ['error' => $e->getMessage()]);
         setFlash('danger', 'Error: ' . $e->getMessage());
     }
+    usersDebugLog('post_redirect');
     // Redirect back to the proper path under /pages
     redirect('pages/users.php');
 }
