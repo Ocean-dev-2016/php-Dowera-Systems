@@ -1,4 +1,23 @@
 <?php
+error_reporting(E_ALL);
+ini_set('display_errors', '1');
+ini_set('display_startup_errors', '1');
+
+$usersDebugLog = dirname(__DIR__) . '/tmp/users_debug.log';
+$usersDebugRow = [
+    'time' => date('c'),
+    'method' => $_SERVER['REQUEST_METHOD'] ?? '',
+    'uri' => $_SERVER['REQUEST_URI'] ?? '',
+    'https' => $_SERVER['HTTPS'] ?? '',
+    'action' => $_POST['action'] ?? '',
+    'post_keys' => array_keys($_POST),
+    'file_keys' => array_keys($_FILES),
+    'content_type' => $_SERVER['CONTENT_TYPE'] ?? '',
+    'reached_php' => 1,
+];
+@file_put_contents($usersDebugLog, json_encode($usersDebugRow) . PHP_EOL, FILE_APPEND);
+error_log('USERS_DEBUG ' . json_encode($usersDebugRow));
+
 require_once dirname(__DIR__) . '/config/db.php';
 require_once dirname(__DIR__) . '/includes/functions.php';
 requireAuth();
@@ -96,10 +115,21 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['action'])) {
             $stmt->execute([(int)$_POST['id']]);
             setFlash('success', 'User deleted successfully!');
         }
-    } catch (Exception $e) {
+    } catch (Throwable $e) {
         if ($pdo->inTransaction()) $pdo->rollBack();
+        @file_put_contents($usersDebugLog, json_encode([
+            'time' => date('c'),
+            'php_error' => $e->getMessage(),
+            'file' => $e->getFile(),
+            'line' => $e->getLine(),
+        ]) . PHP_EOL, FILE_APPEND);
         setFlash('danger', 'Error: ' . $e->getMessage());
     }
+    @file_put_contents($usersDebugLog, json_encode([
+        'time' => date('c'),
+        'post_handled' => 1,
+        'redirect' => 'pages/users.php',
+    ]) . PHP_EOL, FILE_APPEND);
     // Redirect back to the proper path under /pages
     redirect('pages/users.php');
 }
