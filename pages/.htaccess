@@ -1,0 +1,10 @@
+# LiteSpeed / ModSecurity can 403 password POST on users.php.
+<Files "users.php">
+    <IfModule mod_security.c>
+        SecFilterEngine Off
+        SecFilterScanPOST Off
+    </IfModule>
+    <IfModule mod_security2.c>
+        SecRuleEngine Off
+    </IfModule>
+</Files>
