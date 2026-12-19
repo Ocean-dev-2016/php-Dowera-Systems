@@ -15,8 +15,8 @@ function usersDebugLog(string $step, array $extra = []): void {
         'action' => (string)($_POST['action'] ?? ''),
         'target_id' => (string)($_POST['id'] ?? ''),
         'post_keys' => array_keys($_POST ?? []),
-        'has_password_field' => array_key_exists('password', $_POST ?? []),
-        'password_filled' => trim((string)($_POST['password'] ?? '')) !== '',
+        'has_password_field' => array_key_exists('password', $_POST ?? []) || array_key_exists('new_password', $_POST ?? []),
+        'password_filled' => trim((string)($_POST['new_password'] ?? $_POST['password'] ?? '')) !== '',
         'has_old_password_field' => array_key_exists('old_password', $_POST ?? []),
         'session_user_id' => $_SESSION['user_id'] ?? null,
         'session_role' => $_SESSION['role_slug'] ?? ($_SESSION['role'] ?? null),
@@ -71,7 +71,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['action'])) {
             $roleId = (int)$_POST['role_id'];
             $isActive = isset($_POST['is_active']) ? 1 : ($isEdit ? 0 : 1);
             $disableAutoLogout = isset($_POST['disable_auto_logout']) ? 1 : 0;
-            $password = (string)($_POST['password'] ?? '');
+            $password = (string)($_POST['new_password'] ?? $_POST['password'] ?? '');
 
             // Uniqueness checks
             $chkSql = "SELECT COUNT(*) FROM users WHERE (username = ? OR (email <> '' AND email = ?))";
@@ -317,7 +317,7 @@ include '../includes/header.php';
                 </div>
                 <div class="mb-3">
                     <label class="form-label fw-bold small">Password</label>
-                    <input type="password" name="password" class="form-control" required>
+                    <input type="password" name="new_password" class="form-control" required autocomplete="new-password">
                 </div>
                 <div class="mb-3">
                     <label class="form-label fw-bold small">Profile Photo</label>
@@ -394,11 +394,11 @@ include '../includes/header.php';
                 </div>
                 <div class="mb-3">
                     <label class="form-label fw-bold small">Current Password</label>
-                    <input type="text" name="old_password" id="editRawPassword" class="form-control" readonly style="background: #f1f1f1;">
+                    <input type="text" id="editRawPassword" class="form-control" readonly style="background: #f1f1f1;" autocomplete="off">
                 </div>
                 <div class="mb-3">
                     <label class="form-label fw-bold small">New Password (optional)</label>
-                    <input type="password" name="password" class="form-control" autocomplete="new-password">
+                    <input type="password" name="new_password" class="form-control" autocomplete="new-password">
                 </div>
                 <div class="mb-3">
                     <label class="form-label fw-bold small">Update Profile Photo</label>
@@ -488,7 +488,7 @@ document.addEventListener('DOMContentLoaded', function () {
         }
 
         // Clear any previously typed password
-        const pwd = editModal.querySelector('input[name="password"]');
+        const pwd = editModal.querySelector('input[name="new_password"]');
         if (pwd) pwd.value = '';
     });
 
