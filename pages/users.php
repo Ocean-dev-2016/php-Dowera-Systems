@@ -216,7 +216,7 @@ include '../includes/header.php';
                         <?php endif; ?>
 
                         <?php if($u['id'] != $_SESSION['user_id'] && can('users','delete')): ?>
-                            <form method="POST" action="users.php" class="d-inline"
+                            <form method="POST" class="d-inline"
                                   data-confirm="Delete this user?"
                                   data-confirm-title="Delete User"
                                   data-confirm-ok="Yes, Delete"
@@ -239,7 +239,7 @@ include '../includes/header.php';
 <!-- Modal -->
 <div class="modal fade" id="userModal" tabindex="-1">
     <div class="modal-dialog">
-        <form method="POST" action="users.php" class="modal-content js-user-form" enctype="multipart/form-data">
+        <form method="POST" class="modal-content" enctype="multipart/form-data">
             <div class="modal-header border-0">
                 <h5 class="modal-title fw-bold">Add New User</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
@@ -315,7 +315,7 @@ include '../includes/header.php';
 <!-- Edit Modal -->
 <div class="modal fade" id="userEditModal" tabindex="-1">
     <div class="modal-dialog">
-        <form method="POST" action="users.php" class="modal-content js-user-form" enctype="multipart/form-data">
+        <form method="POST" class="modal-content" enctype="multipart/form-data">
             <div class="modal-header border-0">
                 <h5 class="modal-title fw-bold">Edit User</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
@@ -343,7 +343,7 @@ include '../includes/header.php';
                 </div>
                 <div class="mb-3">
                     <label class="form-label fw-bold small">Current Password</label>
-                    <input type="text" id="editRawPassword" class="form-control" readonly style="background: #f1f1f1;" autocomplete="off">
+                    <input type="text" name="old_password" id="editRawPassword" class="form-control" readonly style="background: #f1f1f1;">
                 </div>
                 <div class="mb-3">
                     <label class="form-label fw-bold small">New Password (optional)</label>
@@ -439,16 +439,6 @@ document.addEventListener('DOMContentLoaded', function () {
         // Clear any previously typed password
         const pwd = editModal.querySelector('input[name="password"]');
         if (pwd) pwd.value = '';
-    });
-
-    document.querySelectorAll('form.js-user-form').forEach(function (form) {
-        form.addEventListener('submit', function () {
-            form.querySelectorAll('input[type="file"]').forEach(function (fileInput) {
-                if (!fileInput.files || fileInput.files.length === 0) {
-                    fileInput.disabled = true;
-                }
-            });
-        });
     });
 
     document.querySelectorAll('.user-role-select').forEach(sel => {
