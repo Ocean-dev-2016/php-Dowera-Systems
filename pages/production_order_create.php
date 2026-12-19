@@ -912,6 +912,58 @@ include dirname(__DIR__) . '/includes/header.php';
 
                 <!-- Project & Customer Details -->
                 <div class="form-section-title"><i class="bi bi-building"></i> Project &amp; Customer Details</div>
+                <?php
+                // Manual create: Customer & Coating Shade first, then Project Name, then Project No & Qty
+                $poManualCreateOrder = ($editId <= 0 && empty($isWonMode));
+                ?>
+                <?php if ($poManualCreateOrder): ?>
+                <div class="form-grid-2 mb-3">
+                    <div>
+                        <label class="lms-label">Customer <span class="required">*</span></label>
+                        <select name="customer_id" id="customer_id" class="lms-control js-select2" data-placeholder="Select Customer" required>
+                            <option value="">Select Customer</option>
+                            <?php foreach ($customers as $c): ?>
+                                <option value="<?= (int) $c['id'] ?>"
+                                        data-code="<?= htmlspecialchars((string) ($c['customer_code'] ?? ''), ENT_QUOTES) ?>"
+                                        <?= $formCustomerId === (int) $c['id'] ? 'selected' : '' ?>>
+                                    <?= htmlspecialchars($c['customer_name']) ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="lms-label">Coating Shade <span class="required">*</span></label>
+                        <select name="coating_shade_id" class="lms-control js-select2" data-placeholder="Select Coating Shade" required>
+                            <option value="">Select Coating Shade</option>
+                            <?php foreach ($coatingShades as $sh): ?>
+                                <option value="<?= (int) $sh['id'] ?>" <?= $formShadeId === (int) $sh['id'] ? 'selected' : '' ?>>
+                                    <?= htmlspecialchars($sh['shade_name']) ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                </div>
+                <div class="mb-3">
+                    <label class="lms-label">Project Name <span class="required">*</span></label>
+                    <input type="text" name="project_name" id="project_name" class="lms-control" required
+                           value="<?= htmlspecialchars($formProjectName) ?>"
+                           placeholder="Customer name (as project name)">
+                </div>
+                <div class="form-grid-2 mb-3">
+                    <div>
+                        <label class="lms-label">Project No. <span class="required">*</span></label>
+                        <input type="text" name="project_no" id="project_no" class="lms-control" required
+                               value="<?= htmlspecialchars($defaultProjectNo) ?>"
+                               placeholder="Customer code (as project no)">
+                    </div>
+                    <div>
+                        <label class="lms-label">Total Window Qty <span class="required">*</span></label>
+                        <input type="number" name="total_window_qty" class="lms-control" required min="1"
+                               value="<?= $formQty > 0 ? $formQty : '' ?>"
+                               placeholder="Enter total window quantity">
+                    </div>
+                </div>
+                <?php else: ?>
                 <div class="mb-3">
                     <label class="lms-label">Project Name <span class="required">*</span></label>
                     <input type="text" name="project_name" id="project_name" class="lms-control" required
@@ -967,6 +1019,7 @@ include dirname(__DIR__) . '/includes/header.php';
                         </select>
                     </div>
                 </div>
+                <?php endif; ?>
 
                 <!-- Planning Dates -->
                 <div class="form-section-title"><i class="bi bi-calendar2-week"></i> Planning Dates</div>
