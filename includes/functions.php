@@ -1176,6 +1176,53 @@ function productionAdoptOrphanSubs(PDO $pdo, int $parentId, string $orderNo): vo
 }
 
 /**
+ * User-wise planning access table (on top of role mapping in planning_type_roles).
+ * Managed from Planning Status Masters -> "Who can update (User-wise)".
+ */
+function ensurePlanningTypeUsersTable(PDO $pdo): void {
+    static $done = false;
+    if ($done) {
+        return;
+    }
+    $done = true;
+    try {
+        $pdo->exec("
+            CREATE TABLE IF NOT EXISTS `planning_type_users` (
+                `id` int(11) NOT NULL AUTO_INCREMENT,
+                `planning_type` varchar(50) NOT NULL,
+                `user_id` int(11) NOT NULL,
+                `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (`id`),
+                UNIQUE KEY `uq_planning_user` (`planning_type`, `user_id`),
+                KEY `idx_ptu_user` (`user_id`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+        ");
+    } catch (Throwable $e) {
+    }
+}
+
+/**
+ * Extra planning stages for a specific user (table planning_type_users).
+ */
+function getUserExtraPlanningTypes(PDO $pdo, int $userId): array {
+    static $cache = [];
+    if ($userId <= 0) {
+        return [];
+    }
+    ensurePlanningTypeUsersTable($pdo);
+    if (!isset($cache[$userId])) {
+        try {
+            $st = $pdo->prepare("SELECT planning_type FROM planning_type_users WHERE user_id = ?");
+            $st->execute([$userId]);
+            $cache[$userId] = $st->fetchAll(PDO::FETCH_COLUMN) ?: [];
+        } catch (Throwable $e) {
+            $cache[$userId] = [];
+        }
+    }
+    return $cache[$userId];
+}
+
+/**
  * Can this user update a planning type status? (role-based)
  * Super admin / production.edit always yes.
  * Otherwise needs update_planning permission AND user's role mapped to that planning type.
@@ -1220,7 +1267,7 @@ function canUpdatePlanningType(PDO $pdo, string $planningType, ?int $userId = nu
             $roleMaps[$roleId] = [];
         }
     }
-    $mapped = $roleMaps[$roleId];
+    $mapped = array_values(array_unique(array_merge($roleMaps[$roleId], getUserExtraPlanningTypes($pdo, $userId))));
     if ($mapped) {
         return $cache[$cacheKey] = in_array($planningType, $mapped, true);
     }
@@ -2085,6 +2132,7 @@ function getUserPlanningAccess(PDO $pdo, ?int $userId = null): array {
             $mapped = [];
         }
     }
+    $mapped = array_merge($mapped, getUserExtraPlanningTypes($pdo, $userId));
     if ($mapped) {
         return $cache[$userId] = [false, array_values(array_unique($mapped))];
     }

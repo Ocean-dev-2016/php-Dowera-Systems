@@ -565,6 +565,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         setFlash('success', 'Role access updated for this master');
         redirect('pages/planning_statuses.php?type=' . urlencode($typeKey));
     }
+
+    // User-wise access: specific users who can update this planning master (in addition to roles)
+    if ($action === 'save_type_users' && $canEdit) {
+        requirePermission('planning_statuses', 'edit');
+        ensureProductionPlanningSchema($pdo);
+        ensurePlanningTypeUsersTable($pdo);
+        $typeKey = trim((string) ($_POST['type'] ?? ''));
+        $userIds = array_map('intval', $_POST['user_ids'] ?? []);
+        $userIds = array_values(array_unique(array_filter($userIds)));
+
+        $valid = $pdo->prepare("SELECT type_key FROM planning_master_types WHERE type_key=? AND is_active=1 LIMIT 1");
+        $valid->execute([$typeKey]);
+        if (!$valid->fetchColumn()) {
+            setFlash('danger', 'Invalid master');
+            redirect('pages/planning_statuses.php');
+        }
+
+        $pdo->prepare("DELETE FROM planning_type_users WHERE planning_type = ?")->execute([$typeKey]);
+        $insUser = $pdo->prepare("INSERT IGNORE INTO planning_type_users (planning_type, user_id) VALUES (?, ?)");
+        foreach ($userIds as $uid) {
+            $insUser->execute([$typeKey, $uid]);
+        }
+        setFlash('success', 'User access updated for this master');
+        redirect('pages/planning_statuses.php?type=' . urlencode($typeKey));
+    }
 }
 
 $manageMode = isset($_GET['manage']);
@@ -636,6 +661,20 @@ if ($activeType !== '') {
     $mr = $pdo->prepare("SELECT role_id FROM planning_type_roles WHERE planning_type = ?");
     $mr->execute([$activeType]);
     $mappedRoleIds = array_map('intval', $mr->fetchAll(PDO::FETCH_COLUMN));
+}
+ensurePlanningTypeUsersTable($pdo);
+$allUsersForAccess = $pdo->query("
+    SELECT u.id, u.name, u.username, r.role_name
+    FROM users u
+    LEFT JOIN roles r ON r.id = u.role_id
+    WHERE u.is_active = 1 AND COALESCE(r.role_slug, '') <> 'super_admin'
+    ORDER BY u.name
+")->fetchAll(PDO::FETCH_ASSOC);
+$mappedUserIds = [];
+if ($activeType !== '') {
+    $mu = $pdo->prepare("SELECT user_id FROM planning_type_users WHERE planning_type = ?");
+    $mu->execute([$activeType]);
+    $mappedUserIds = array_map('intval', $mu->fetchAll(PDO::FETCH_COLUMN));
 }
 
 require_once __DIR__ . '/../includes/header.php';
@@ -967,6 +1006,32 @@ require_once __DIR__ . '/../includes/header.php';
                         <?php endforeach; ?>
                     </div>
                     <button type="submit" class="btn btn-danger btn-sm">Save Role Access</button>
+                </form>
+            </div>
+            <div class="card p-3 mt-3">
+                <h6 class="mb-2">Who can update on Production? (User-wise)</h6>
+                <p class="text-muted small mb-3">Only the selected users get access to this master (extra to roles above). Their own role rights/order scope stay the same.</p>
+                <form method="post">
+                    <input type="hidden" name="action" value="save_type_users">
+                    <input type="hidden" name="type" value="<?= htmlspecialchars($activeType) ?>">
+                    <div class="row g-2 mb-3">
+                        <?php foreach ($allUsersForAccess as $u):
+                            $uid = (int) $u['id'];
+                            $checkedU = in_array($uid, $mappedUserIds, true);
+                        ?>
+                            <div class="col-md-6 col-lg-4">
+                                <div class="form-check border rounded px-3 py-2">
+                                    <input class="form-check-input" type="checkbox" name="user_ids[]"
+                                           value="<?= $uid ?>" id="puser_<?= $uid ?>" <?= $checkedU ? 'checked' : '' ?>>
+                                    <label class="form-check-label" for="puser_<?= $uid ?>">
+                                        <?= htmlspecialchars($u['name'] ?: $u['username']) ?>
+                                        <span class="text-muted small">(<?= htmlspecialchars((string) ($u['role_name'] ?? '')) ?>)</span>
+                                    </label>
+                                </div>
+                            </div>
+                        <?php endforeach; ?>
+                    </div>
+                    <button type="submit" class="btn btn-danger btn-sm">Save User Access</button>
                 </form>
             </div>
             <?php endif; ?>
