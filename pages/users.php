@@ -71,7 +71,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['action'])) {
 
             if ($isEdit) {
                 $sql = "UPDATE users SET name=?, username=?, email=?, phone=?, role_id=?, dealer_id=?, is_active=?, disable_auto_logout=?, profile_photo=?, punch_in_time=?, punch_out_time=?";
-                $params = [$name, $username, $email, $phone, $roleId, (int)$_POST['dealer_id'] ?: null, $isActive, $disableAutoLogout, $profilePhoto, $_POST['punch_in_time'] ?: null, $_POST['punch_out_time'] ?: null];
+                $params = [$name, $username, $email, $phone, $roleId, (int)($_POST['dealer_id'] ?? 0) ?: null, $isActive, $disableAutoLogout, $profilePhoto, ($_POST['punch_in_time'] ?? '') ?: null, ($_POST['punch_out_time'] ?? '') ?: null];
                 if (trim($password) !== '') {
                     $sql .= ", password=?, raw_password=?";
                     $params[] = password_hash($password, PASSWORD_DEFAULT);
@@ -84,7 +84,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['action'])) {
                 setFlash('success', 'User updated successfully!');
             } else {
                 $stmt = $pdo->prepare("INSERT INTO users (name, username, email, phone, password, raw_password, role_id, dealer_id, is_active, disable_auto_logout, profile_photo, punch_in_time, punch_out_time) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
-                $stmt->execute([$name, $username, $email, $phone, password_hash($password, PASSWORD_DEFAULT), $password, $roleId, (int)$_POST['dealer_id'] ?: null, $isActive, $disableAutoLogout, $profilePhoto, $_POST['punch_in_time'] ?: '09:00:00', $_POST['punch_out_time'] ?: '18:00:00']);
+                $stmt->execute([$name, $username, $email, $phone, password_hash($password, PASSWORD_DEFAULT), $password, $roleId, (int)($_POST['dealer_id'] ?? 0) ?: null, $isActive, $disableAutoLogout, $profilePhoto, ($_POST['punch_in_time'] ?? '') ?: '09:00:00', ($_POST['punch_out_time'] ?? '') ?: '18:00:00']);
                 setFlash('success', 'User added successfully!');
             }
         } elseif ($_POST['action'] == 'delete') {
@@ -415,7 +415,8 @@ document.addEventListener('DOMContentLoaded', function () {
         document.getElementById('editEmail').value = button.getAttribute('data-email') || '';
         document.getElementById('editPhone').value = button.getAttribute('data-phone') || '';
         document.getElementById('editRoleId').value = button.getAttribute('data-role-id') || '';
-        document.getElementById('editDealerId').value = button.getAttribute('data-dealer-id') || '';
+        const dealerIdVal = button.getAttribute('data-dealer-id') || '';
+        document.getElementById('editDealerId').value = (dealerIdVal === '0') ? '' : dealerIdVal;
         document.getElementById('editIsActive').checked = (button.getAttribute('data-is-active') === '1');
         document.getElementById('editDisableAutoLogout').checked = (button.getAttribute('data-disable-auto-logout') === '1');
         document.getElementById('editPunchIn').value = button.getAttribute('data-punch-in') || '09:00:00';
