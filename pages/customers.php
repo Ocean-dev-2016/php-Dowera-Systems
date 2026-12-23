@@ -745,10 +745,10 @@ document.addEventListener('DOMContentLoaded', function() {
     resetCustomerForm();
     document.getElementById('customerModalTitle').innerText = 'Convert Inquiry to Customer';
     document.getElementById('converted_from_inq_id').value = cid.id;
-    document.getElementById('customer_name').value = cid.client_name || cid.basic_customer_name || '';
-    document.getElementById('contact_person').value = cid.client_contact_person || cid.basic_contact_person || '';
-    document.getElementById('phone').value = cid.client_mobile_no || cid.basic_mobile || '';
-    if (document.getElementById('alternate_phone')) document.getElementById('alternate_phone').value = cid.client_contact_person_mobile_no || cid.basic_alt_mobile || '';
+    document.getElementById('customer_name').value = cid.basic_customer_name || '';
+    document.getElementById('contact_person').value = cid.basic_contact_person || '';
+    document.getElementById('phone').value = cid.basic_mobile || '';
+    if (document.getElementById('alternate_phone')) document.getElementById('alternate_phone').value = cid.basic_alt_mobile || '';
     document.getElementById('email').value = cid.basic_email || '';
     document.getElementById('address').value = cid.basic_address || '';
     if (document.getElementById('pincode')) document.getElementById('pincode').value = cid.basic_pincode || '';

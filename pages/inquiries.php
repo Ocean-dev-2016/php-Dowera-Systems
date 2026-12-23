@@ -834,9 +834,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_action'])) {
         }
 
         // Prepare data for customer creation (name always UPPERCASE)
-        $name = mb_strtoupper(trim((string) (($inq['client_name'] ?? '') ?: ($inq['basic_customer_name'] ?? '') ?: 'Converted Customer')), 'UTF-8');
-        $contact = ($inq['client_contact_person'] ?? '') ?: ($inq['basic_contact_person'] ?? '');
-        $phone = ($inq['client_mobile_no'] ?? '') ?: ($inq['basic_mobile'] ?? '');
+        $name = mb_strtoupper(trim((string) ($inq['basic_customer_name'] ?: 'Converted Customer')), 'UTF-8');
+        $contact = $inq['basic_contact_person'] ?: '';
+        $phone = $inq['basic_mobile'] ?: '';
         $email = $inq['basic_email'] ?: '';
         $address = $inq['basic_address'] ?: '';
         $country = $inq['basic_country_id'] ?: null;
@@ -2754,7 +2754,7 @@ require_once __DIR__ . '/../includes/header.php';
                                 <div class="inq-actions">
                                     <?php
                                     $inqId = (int) $inq['id'];
-                                    if ($canEdit && ($inq['status'] ?? '') === 'Won' && empty($inq['customer_id']) && (strcasecmp($inq['lead_type'] ?? '', 'Other') === 0 || empty($inq['lead_type']))): ?>
+                                    if ($canEdit && empty($inq['customer_id']) && (strcasecmp($inq['lead_type'] ?? '', 'Other') === 0 || empty($inq['lead_type']))): ?>
                                         <button class="inq-btn-convert" title="Convert to Customer"
                                             onclick="doConvertRedirect('customers', <?= $inqId ?>)">
                                             <i class="bi bi-person-plus-fill"></i>
@@ -2959,7 +2959,7 @@ require_once __DIR__ . '/../includes/header.php';
                         <?php endif; ?>
                     </div>
                     <div class="inq-card-actions">
-                        <?php if ($canEdit && ($inq['status'] ?? '') === 'Won' && empty($inq['customer_id']) && (strcasecmp($inq['lead_type'] ?? '', 'Other') === 0 || empty($inq['lead_type']))): ?>
+                        <?php if ($canEdit && empty($inq['customer_id']) && (strcasecmp($inq['lead_type'] ?? '', 'Other') === 0 || empty($inq['lead_type']))): ?>
                             <button class="inq-btn-convert" title="Convert to Customer"
                                 onclick="doConvertRedirect('customers', <?= (int) $inq['id'] ?>)">
                                 <i class="bi bi-person-plus-fill"></i>
@@ -3123,7 +3123,7 @@ require_once __DIR__ . '/../includes/header.php';
                                         <?php endif; ?>
                                     </div>
                                     <div class="inq-actions">
-                                        <?php if ($canEdit && ($inq['status'] ?? '') === 'Won' && empty($inq['customer_id']) && (strcasecmp($inq['lead_type'] ?? '', 'Other') === 0 || empty($inq['lead_type']))): ?>
+                                        <?php if ($canEdit && empty($inq['customer_id']) && (strcasecmp($inq['lead_type'] ?? '', 'Other') === 0 || empty($inq['lead_type']))): ?>
                                             <button class="inq-btn-convert" title="Convert to Customer"
                                                 onclick="doConvertRedirect('customers', <?= (int) $inq['id'] ?>)">
                                                 <i class="bi bi-person-plus-fill"></i>
