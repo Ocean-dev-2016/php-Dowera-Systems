@@ -3,6 +3,7 @@ require_once dirname(__DIR__) . '/config/db.php';
 require_once dirname(__DIR__) . '/includes/functions.php';
 checkLogin();
 ensureProductionPermissions($pdo);
+ensureProductionMenuRights($pdo);
 ensureProductionOrdersSchema($pdo);
 ensureProductionPlanningSchema($pdo);
 ensureRawMaterialPlanners($pdo);
@@ -15,9 +16,9 @@ $roleSlug = (string) ($_SESSION['role_slug'] ?? '');
 $isAdminRole = in_array($roleSlug, ['super_admin', 'admin'], true);
 $isSalesLead = ($roleSlug === 'sales_executive');
 $isPlanningStaff = str_ends_with($roleSlug, '_planning');
-if ((!$isAdminRole && !$isSalesLead && !$isPlanningStaff) || !can('production', 'view')) {
+if (!can('production_dashboard', 'view')) {
     setFlash('danger', 'Access denied.');
-    redirect('pages/production.php');
+    redirect('pages/dashboard.php');
 }
 
 $pageTitle = 'Production Dashboard';
@@ -60,8 +61,9 @@ if ($isSalesLead) {
         EXISTS (SELECT 1 FROM inquiries i WHERE i.id = {$poAlias}.inquiry_id AND i.assigned_to = ?)
         OR (? <> '' AND UPPER(TRIM({$poAlias}.lead_name)) = UPPER(?))
         OR (? <> '' AND UPPER(TRIM({$poAlias}.lead_name)) = UPPER(?))
+        OR {$poAlias}.created_by = ?
     )";
-    $scopeParams = [$salesUid, $salesName, $salesName, $salesUser, $salesUser];
+    $scopeParams = [$salesUid, $salesName, $salesName, $salesUser, $salesUser, $salesUid];
 }
 
 $pdCount = static function (PDO $pdo, string $sql, array $params = []): int {
@@ -195,9 +197,9 @@ $iPct = ($statusDist['In Production'] / $sumDist) * 100;
 $cPct = ($statusDist['Completed'] / $sumDist) * 100;
 $pdSubtitle = $isSalesLead
     ? 'Your projects — orders, stage entry, dispatch & site clearance'
-    : ($isPlanningStaff
-        ? 'Production overview — orders, stage entry, dispatch & site clearance'
-        : 'Admin overview — orders, stage entry, dispatch & site clearance');
+    : ($isAdminRole
+        ? 'Admin overview — orders, stage entry, dispatch & site clearance'
+        : 'Production overview — orders, stage entry, dispatch & site clearance');
 ?>
 
 <style>
@@ -312,7 +314,7 @@ $pdSubtitle = $isSalesLead
         <a href="<?= BASE_URL ?>pages/production.php" class="btn-lms btn-lms-ghost btn-lms-sm">
             <i class="bi bi-hammer"></i> Production Orders
         </a>
-        <?php if (can('production', 'add')): ?>
+        <?php if (canCreateProductionOrder()): ?>
             <a href="<?= BASE_URL ?>pages/production_order_create.php" class="btn-lms btn-lms-primary btn-lms-sm">
                 <i class="bi bi-plus-lg"></i> New Order
             </a>

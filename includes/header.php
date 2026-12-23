@@ -212,25 +212,30 @@ $activeNav = $activeNav ?? '';
         </a>
         <?php endif; ?>
 
-        <?php if (can('production','view')): ?>
-        <div class="nav-section-label mt-3">Production</div>
         <?php
+        if (isset($pdo) && $pdo instanceof PDO) {
+            ensureProductionMenuRights($pdo);
+        }
+        $canProdDashboard = can('production_dashboard', 'view');
+        $canProdOrders = can('production', 'view');
         $prodNavRole = (string) ($_SESSION['role_slug'] ?? '');
         $isProdAdminNav = in_array($prodNavRole, ['super_admin', 'admin'], true);
-        $isProdLeadNav = ($prodNavRole === 'sales_executive');
-        $isProdPlanningNav = str_ends_with($prodNavRole, '_planning');
-        if ($isProdAdminNav || $isProdLeadNav || $isProdPlanningNav):
         ?>
+        <?php if ($canProdDashboard || $canProdOrders): ?>
+        <div class="nav-section-label mt-3">Production</div>
+        <?php if ($canProdDashboard): ?>
         <a href="<?= BASE_URL ?>pages/production_dashboard.php" class="nav-item <?= ($activeNav==='production_dashboard') ? 'active' : '' ?>">
             <div class="nav-icon"><i class="bi bi-speedometer2"></i></div>
             Production Dashboard
         </a>
         <?php endif; ?>
+        <?php if ($canProdOrders): ?>
         <a href="<?= BASE_URL ?>pages/production.php" class="nav-item <?= ($activeNav==='production') ? 'active' : '' ?>">
             <div class="nav-icon"><i class="bi bi-hammer"></i></div>
             Production Orders
         </a>
-        <?php if ($isProdAdminNav): ?>
+        <?php endif; ?>
+        <?php if ($isProdAdminNav && $canProdOrders): ?>
         <a href="<?= BASE_URL ?>pages/production.php?site_clearance=pending" class="nav-item <?= ($activeNav==='production_site_clearance') ? 'active' : '' ?>">
             <div class="nav-icon"><i class="bi bi-clipboard2-check"></i></div>
             Site Clearance Pending

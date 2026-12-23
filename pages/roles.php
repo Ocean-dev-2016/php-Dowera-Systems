@@ -17,7 +17,7 @@ try {
         ['sources','view','View Inquiry Sources'], ['sources','add','Add Inquiry Source'], ['sources','edit','Edit Inquiry Source'], ['sources','delete','Delete Inquiry Source'],
         ['site_types','view','View Site Types'], ['site_types','add','Add Site Type'], ['site_types','edit','Edit Site Type'], ['site_types','delete','Delete Site Type'],
         ['coating_shades','view','View Coating Shades'], ['coating_shades','add','Add Coating Shade'], ['coating_shades','edit','Edit Coating Shade'], ['coating_shades','delete','Delete Coating Shade'],
-        ['production','view','View Production Orders'], ['production','add','Create Production Orders'], ['production','edit','Edit Production Orders'], ['production','delete','Delete Production Orders'], ['production','update_planning','Update Production Planning Status'],
+        ['production','view','View Production Orders'], ['production','add','Create Manual / From Won Inquiry'], ['production','edit','Edit Production Orders'], ['production','delete','Delete Production Orders'], ['production','update_planning','Update Production Planning Status'],
         ['planning_statuses','view','View Planning Status Masters'], ['planning_statuses','add','Add Planning Status'], ['planning_statuses','edit','Edit Planning Status'], ['planning_statuses','delete','Delete Planning Status'],
         ['followups','view','View Follow-ups'], ['followups','add','Add Follow-up'], ['followups','edit','Edit Follow-up'],
         ['attendance','view','View Attendance'], ['attendance','add','Add Attendance'], ['attendance','view_all','View All Attendance'],
@@ -34,6 +34,7 @@ try {
     $ins = $pdo->prepare("INSERT IGNORE INTO permissions (module, permission_key, label) VALUES (?,?,?)");
     foreach ($permSeed as $p) $ins->execute($p);
 } catch (Throwable $e) {}
+ensureProductionMenuRights($pdo);
 
 // Fetch roles list
 $roles = $pdo->query("SELECT * FROM roles ORDER BY id")->fetchAll();
@@ -47,13 +48,21 @@ foreach ($roles as $r) {
 }
 
 // Fetch permissions and group by module
-$permRows = $pdo->query("SELECT * FROM permissions ORDER BY module, id")->fetchAll();
+$permRows = $pdo->query("SELECT * FROM permissions WHERE id > 0 ORDER BY module, id")->fetchAll();
 $modules = [];
 $allKeys = [];
 foreach ($permRows as $row) {
     $modules[$row['module']][] = $row;
     $allKeys[$row['permission_key']] = true;
 }
+$productionModules = [];
+foreach (['production_dashboard', 'production'] as $prodModule) {
+    if (isset($modules[$prodModule])) {
+        $productionModules[$prodModule] = $modules[$prodModule];
+        unset($modules[$prodModule]);
+    }
+}
+$modules = $productionModules + $modules;
 
 // Build permission-key columns (ordered, then append any extra keys from DB)
 $keyOrder = ['view', 'add', 'edit', 'delete', 'assign', 'view_all', 'print', 'excel', 'approval', 'all_data', 'personal_data', 'channel_rights', 'custom_permissions', 'restore'];
@@ -134,12 +143,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif ($_POST['action'] === 'save_permissions') {
             requirePermission('roles', 'edit');
             $roleId = (int)$_POST['role_id'];
-            $selected = array_map('intval', $_POST['permissions'] ?? []);
+            $selected = array_values(array_unique(array_filter(array_map('intval', $_POST['permissions'] ?? []), static fn($pid) => $pid > 0)));
             $pdo->beginTransaction();
             $pdo->prepare("DELETE FROM role_permissions WHERE role_id = ?")->execute([$roleId]);
             if ($selected) {
-                $ins = $pdo->prepare("INSERT INTO role_permissions (role_id, permission_id) VALUES (?, ?)");
-                foreach ($selected as $pid) $ins->execute([$roleId, $pid]);
+                $nextRolePermId = (int) $pdo->query("SELECT COALESCE(MAX(id), 0) FROM role_permissions")->fetchColumn();
+                $ins = $pdo->prepare("INSERT INTO role_permissions (id, role_id, permission_id) VALUES (?, ?, ?)");
+                foreach ($selected as $pid) {
+                    $nextRolePermId++;
+                    $ins->execute([$nextRolePermId, $roleId, $pid]);
+                }
             }
             $pdo->commit();
             // Refresh cached permissions if current user edited own role
@@ -311,6 +324,11 @@ include '../includes/header.php';
                                         $permByKey[$p['permission_key']] = $p;
                                     }
                                     $rowLabel = ucwords(str_replace('_', ' ', (string)$moduleName));
+                                    if ($moduleName === 'production_dashboard') {
+                                        $rowLabel = 'Production Dashboard';
+                                    } elseif ($moduleName === 'production') {
+                                        $rowLabel = 'Production Orders';
+                                    }
                                     ?>
                                     <tr>
                                         <td class="perm-sticky perm-col-module">

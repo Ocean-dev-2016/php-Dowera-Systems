@@ -7,6 +7,7 @@
 
 defined('BASEPATH') or define('BASEPATH', true);
 require_once __DIR__ . '/config/db.php';
+require_once __DIR__ . '/includes/functions.php';
 
 $results = [];
 
@@ -75,6 +76,37 @@ runMigrationStep($pdo, 'production_order_planning.pending_side (Check List Sign)
         "ALTER TABLE `production_order_planning` ADD COLUMN `pending_side` VARCHAR(20) DEFAULT NULL AFTER `glass_lifting`"),
     $results
 );
+
+runMigrationStep($pdo, 'production_order_planning.hold_action', fn($p) =>
+    ensureColumnExists($p, 'production_order_planning', 'hold_action',
+        "ALTER TABLE `production_order_planning` ADD COLUMN `hold_action` TEXT DEFAULT NULL AFTER `pending_side`"),
+    $results
+);
+
+runMigrationStep($pdo, 'planning_type_users table', function (PDO $p): string {
+    $p->exec("
+        CREATE TABLE IF NOT EXISTS `planning_type_users` (
+            `id` int(11) NOT NULL AUTO_INCREMENT,
+            `planning_type` varchar(50) NOT NULL,
+            `user_id` int(11) NOT NULL,
+            `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (`id`),
+            UNIQUE KEY `uq_planning_user` (`planning_type`, `user_id`),
+            KEY `idx_ptu_user` (`user_id`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    ");
+    return 'Ready';
+}, $results);
+
+runMigrationStep($pdo, 'Production Dashboard view + Production Orders add rights', function (PDO $p): string {
+    ensureProductionMenuRights($p);
+    $dash = $p->query("SELECT id FROM permissions WHERE module = 'production_dashboard' AND permission_key = 'view' LIMIT 1")->fetchColumn();
+    if (!$dash) {
+        throw new Exception('Production Dashboard view permission missing');
+    }
+    $addLabel = $p->query("SELECT label FROM permissions WHERE module = 'production' AND permission_key = 'add' ORDER BY id DESC LIMIT 1")->fetchColumn();
+    return 'Dashboard view ready. Production Orders add: ' . (string) $addLabel;
+}, $results);
 
 // 2. glass_vendors: contact_person, phone, address + drop gst_number
 runMigrationStep($pdo, 'glass_vendors.contact_person', fn($p) =>

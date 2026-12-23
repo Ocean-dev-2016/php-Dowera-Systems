@@ -11,8 +11,23 @@ if (!empty($_SESSION['user_id'])) {
 }
 
 $isAdminRole = in_array((string) ($_SESSION['role_slug'] ?? ''), ['super_admin', 'admin'], true);
-if (!$isAdminRole) {
-    setFlash('danger', 'Access denied. Only admin can access this page.');
+$canCreateOrder = canCreateProductionOrder();
+$editIdGate = (int) ($_GET['id'] ?? 0);
+$parentIdGate = (int) ($_GET['parent_id'] ?? 0);
+$postSaveIdGate = (int) ($_POST['id'] ?? 0);
+$postParentIdGate = (int) ($_POST['parent_order_id'] ?? 0);
+if ($editIdGate > 0 || $postSaveIdGate > 0) {
+    if (!$isAdminRole) {
+        setFlash('danger', 'Access denied. Only admin can edit a production order.');
+        redirect('pages/production.php');
+    }
+} elseif ($parentIdGate > 0 || $postParentIdGate > 0) {
+    if (!$isAdminRole) {
+        setFlash('danger', 'Access denied. Only admin can create a sub order.');
+        redirect('pages/production.php');
+    }
+} elseif (!$canCreateOrder) {
+    setFlash('danger', 'Access denied. You cannot create a production order.');
     redirect('pages/production.php');
 }
 
@@ -21,7 +36,10 @@ $activeNav = 'production';
 
 // After create: show popup, then redirect to list (simple)
 if ((string) ($_GET['po_done'] ?? '') === '1') {
-    requirePermission('production', 'add');
+    if (!canCreateProductionOrder() && !$isAdminRole) {
+        setFlash('danger', 'Access denied. You cannot create a production order.');
+        redirect('pages/production.php');
+    }
     $doneOrderNo = trim((string) ($_GET['order_no'] ?? ''));
     $doneProjectNo = trim((string) ($_GET['project_no'] ?? ''));
     $doneProjectName = trim((string) ($_GET['project_name'] ?? ''));
@@ -102,8 +120,9 @@ $isSubMode = false;
 
 if ($editId > 0) {
     requirePermission('production', 'edit');
-} else {
-    requirePermission('production', 'add');
+} elseif (!canCreateProductionOrder()) {
+    setFlash('danger', 'Access denied. You cannot create a production order.');
+    redirect('pages/production.php');
 }
 
 // Ensure coating shades table exists for dropdown
@@ -380,6 +399,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             // Keep posted Project Name / Project No. (JS fills from customer on select; user may edit)
         }
 
+        // New main order: Lead Person = the user who creates it
+        if ($saveId <= 0 && !$parentOrderIdDb) {
+            $creatorLead = trim((string) ($_SESSION['name'] ?? ''));
+            if ($creatorLead === '') {
+                $creatorLead = trim((string) ($_SESSION['username'] ?? ''));
+            }
+            if ($creatorLead !== '') {
+                $leadName = $creatorLead;
+            }
+        }
+
         $canSiteClearance = canManageSiteClearance($pdo);
         $siteClearance = $canSiteClearance
             ? (!empty($_POST['site_clearance']) ? 1 : 0)
@@ -637,6 +667,17 @@ $formCustomerId = $isSubCreate
 $formLeadName = $leadNameAuto !== '' ? $leadNameAuto : (string) ($editRow['lead_name'] ?? '');
 if ($formLeadName === '' && $isSubCreate && $parentRow) {
     $formLeadName = trim((string) ($parentRow['lead_name'] ?? ''));
+}
+// New main order shows the creating user's name as Lead Person
+if ($editId <= 0 && empty($isSubCreate)) {
+    $creatorLeadShow = trim((string) ($_SESSION['name'] ?? ''));
+    if ($creatorLeadShow === '') {
+        $creatorLeadShow = trim((string) ($_SESSION['username'] ?? ''));
+    }
+    if ($creatorLeadShow !== '') {
+        $formLeadName = $creatorLeadShow;
+        $leadNameAuto = $creatorLeadShow;
+    }
 }
 // Project Name = customer name; Project No = customer code
 $customerNameForProject = '';

@@ -113,10 +113,10 @@ function checkLogin(): void {
 // ─── Permission Helpers ───────────────────────────────────────
 function loadUserPermissions(PDO $pdo, int $userId): array {
     $stmt = $pdo->prepare("
-        SELECT p.module, p.permission_key
-        FROM role_permissions rp
-        JOIN permissions p ON rp.permission_id = p.id
-        JOIN users u ON rp.role_id = u.role_id
+        SELECT DISTINCT p.module, p.permission_key
+        FROM users u
+        INNER JOIN role_permissions rp ON rp.role_id = u.role_id AND rp.permission_id > 0
+        INNER JOIN permissions p ON p.id = rp.permission_id AND p.id > 0
         WHERE u.id = ?
     ");
     $stmt->execute([$userId]);
@@ -621,10 +621,37 @@ function ensurePendingProductionEntryNotifications(PDO $pdo, int $userId, bool $
         return !empty($row['status_id']);
     };
 
+    $holdOrderIds = [];
+    try {
+        $holdSt = $pdo->prepare("
+            SELECT pop.production_order_id, pps.status_name, pop.updated_at
+            FROM production_order_planning pop
+            LEFT JOIN planning_status_masters pps ON pps.id = pop.status_id
+            WHERE pop.production_order_id IN ($ph)
+              AND pop.planning_type = 'final_production_approval'
+            ORDER BY pop.updated_at ASC
+        ");
+        $holdSt->execute($oidList);
+        $latestFpa = [];
+        foreach ($holdSt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $holdRow) {
+            $latestFpa[(int) ($holdRow['production_order_id'] ?? 0)] = strtolower(trim((string) ($holdRow['status_name'] ?? '')));
+        }
+        foreach ($latestFpa as $holdOid => $holdName) {
+            if ($holdOid > 0 && $holdName === 'hold') {
+                $holdOrderIds[$holdOid] = true;
+            }
+        }
+    } catch (Throwable $eHold) {
+        $holdOrderIds = [];
+    }
+
     // Group pending stages by project so reminder reads project-wise
     $pendingByProject = [];
     foreach ($orders as $o) {
         $oid = (int) $o['id'];
+        if (!empty($holdOrderIds[$oid])) {
+            continue;
+        }
         $projectNo = trim((string) ($o['project_no'] ?? ''));
         if ($projectNo === '') {
             $projectNo = '#' . $oid;
@@ -858,9 +885,110 @@ function generateDueFollowupNotificationsForUser(PDO $pdo, int $userId): int {
 }
 
 /**
+ * Create Manual / From Won Inquiry follows Production Orders → Add.
+ */
+function canCreateProductionOrder(): bool {
+    if (empty($_SESSION['user_id'])) {
+        return false;
+    }
+    $role = (string) ($_SESSION['role_slug'] ?? ($_SESSION['role'] ?? ''));
+    if (in_array($role, ['super_admin', 'admin'], true)) {
+        return true;
+    }
+    return can('production', 'add');
+}
+
+function productionNextRowId(PDO $pdo, string $table): int {
+    $next = (int) $pdo->query("SELECT COALESCE(MAX(id), 0) + 1 FROM `{$table}`")->fetchColumn();
+    return max(1, $next);
+}
+
+function productionPermissionId(PDO $pdo, string $module, string $key, string $label): int {
+    $st = $pdo->prepare("SELECT id FROM permissions WHERE module = ? AND permission_key = ? AND id > 0 ORDER BY id DESC LIMIT 1");
+    $st->execute([$module, $key]);
+    $id = (int) ($st->fetchColumn() ?: 0);
+    if ($id > 0) {
+        $pdo->prepare("UPDATE permissions SET label = ? WHERE module = ? AND permission_key = ?")
+            ->execute([$label, $module, $key]);
+        return $id;
+    }
+    $id = productionNextRowId($pdo, 'permissions');
+    $pdo->prepare("INSERT INTO permissions (id, module, permission_key, label) VALUES (?, ?, ?, ?)")
+        ->execute([$id, $module, $key, $label]);
+    return $id;
+}
+
+function productionRoleHasPermission(PDO $pdo, int $roleId, int $permissionId): bool {
+    $st = $pdo->prepare("SELECT 1 FROM role_permissions WHERE role_id = ? AND permission_id = ? LIMIT 1");
+    $st->execute([$roleId, $permissionId]);
+    return (bool) $st->fetchColumn();
+}
+
+function productionGrantPermission(PDO $pdo, int $roleId, int $permissionId): void {
+    if ($roleId <= 0 || $permissionId <= 0 || productionRoleHasPermission($pdo, $roleId, $permissionId)) {
+        return;
+    }
+    $pdo->prepare("INSERT INTO role_permissions (id, role_id, permission_id) VALUES (?, ?, ?)")
+        ->execute([productionNextRowId($pdo, 'role_permissions'), $roleId, $permissionId]);
+}
+
+/**
+ * Separate submenu rights:
+ * Production Dashboard → view
+ * Production Orders → view / add (Create Manual + From Won Inquiry) / edit / delete
+ */
+function ensureProductionMenuRights(PDO $pdo): void {
+    static $ready = false;
+    if ($ready) {
+        return;
+    }
+    $ready = true;
+    try {
+        $dashId = productionPermissionId($pdo, 'production_dashboard', 'view', 'View Production Dashboard');
+        $addId = productionPermissionId($pdo, 'production', 'add', 'Create Manual / From Won Inquiry');
+        productionPermissionId($pdo, 'production', 'view', 'View Production Orders');
+
+        $flag = $pdo->prepare("SELECT setting_value FROM settings WHERE setting_key = ? LIMIT 1");
+        $flag->execute(['prod_menu_rights_v1']);
+        $done = (string) ($flag->fetchColumn() ?: '') === '1';
+        if ($done) {
+            return;
+        }
+
+        $roleIds = $pdo->query("
+            SELECT DISTINCT rp.role_id
+            FROM role_permissions rp
+            INNER JOIN permissions p ON p.id = rp.permission_id
+            WHERE p.module = 'production' AND p.permission_key = 'view' AND rp.role_id > 0
+        ")->fetchAll(PDO::FETCH_COLUMN) ?: [];
+        $superIds = $pdo->query("SELECT id FROM roles WHERE role_slug IN ('super_admin', 'admin')")->fetchAll(PDO::FETCH_COLUMN) ?: [];
+        foreach (array_unique(array_map('intval', array_merge($roleIds, $superIds))) as $roleId) {
+            productionGrantPermission($pdo, $roleId, $dashId);
+        }
+
+        $createRoleIds = $pdo->query("SELECT id FROM roles WHERE role_slug IN ('sales_executive', 'support')")->fetchAll(PDO::FETCH_COLUMN) ?: [];
+        foreach ($createRoleIds as $roleId) {
+            productionGrantPermission($pdo, (int) $roleId, $addId);
+        }
+
+        $exists = $pdo->prepare("SELECT id FROM settings WHERE setting_key = ? LIMIT 1");
+        $exists->execute(['prod_menu_rights_v1']);
+        $settingId = (int) ($exists->fetchColumn() ?: 0);
+        if ($settingId > 0) {
+            $pdo->prepare("UPDATE settings SET setting_value = '1' WHERE id = ?")->execute([$settingId]);
+        } else {
+            $pdo->prepare("INSERT INTO settings (id, setting_key, setting_value, setting_group) VALUES (?, ?, '1', 'production')")
+                ->execute([productionNextRowId($pdo, 'settings'), 'prod_menu_rights_v1']);
+        }
+    } catch (Throwable $e) {
+    }
+}
+
+/**
  * Seed production module permissions and grant to Super Admin role.
  */
 function ensureProductionPermissions(PDO $pdo): void {
+    ensureProductionMenuRights($pdo);
     static $ready = false;
     if ($ready || !empty($_SESSION['_prod_perm_seeded'])) {
         $ready = true;
@@ -960,9 +1088,17 @@ function ensureProductionPlanningSchema(PDO $pdo): void {
 /** Extra planning fields: measured qty, dates, plant/site glass qty, vendor, estimation, reason. */
 function ensureProductionPlanningExtraCols(PDO $pdo): void {
     static $ready = false;
-    if ($ready || !empty($_SESSION['_prod_plan_extra_cols_v10'])) {
-        $ready = true;
+    if ($ready) {
         return;
+    }
+    if (!empty($_SESSION['_prod_plan_extra_cols_v12'])) {
+        try {
+            $pdo->query("SELECT `hold_action` FROM production_order_planning LIMIT 1");
+            $ready = true;
+            return;
+        } catch (Throwable $e) {
+            // Session flag can stay set after a DB re-import that dropped this column.
+        }
     }
     $cols = [
         'measured_qty' => "ALTER TABLE production_order_planning ADD COLUMN measured_qty INT(11) DEFAULT NULL AFTER status_id",
@@ -976,6 +1112,7 @@ function ensureProductionPlanningExtraCols(PDO $pdo): void {
         'frame_lifting' => "ALTER TABLE production_order_planning ADD COLUMN frame_lifting VARCHAR(40) DEFAULT NULL AFTER reason",
         'glass_lifting' => "ALTER TABLE production_order_planning ADD COLUMN glass_lifting VARCHAR(40) DEFAULT NULL AFTER frame_lifting",
         'pending_side' => "ALTER TABLE production_order_planning ADD COLUMN pending_side VARCHAR(20) DEFAULT NULL AFTER glass_lifting",
+        'hold_action' => "ALTER TABLE production_order_planning ADD COLUMN hold_action TEXT DEFAULT NULL AFTER pending_side",
     ];
     foreach ($cols as $col => $ddl) {
         try {
@@ -1030,9 +1167,11 @@ function ensureProductionPlanningExtraCols(PDO $pdo): void {
         $_SESSION['_prod_plan_extra_cols_v6'],
         $_SESSION['_prod_plan_extra_cols_v7'],
         $_SESSION['_prod_plan_extra_cols_v8'],
-        $_SESSION['_prod_plan_extra_cols_v9']
+        $_SESSION['_prod_plan_extra_cols_v9'],
+        $_SESSION['_prod_plan_extra_cols_v10'],
+        $_SESSION['_prod_plan_extra_cols_v11']
     );
-    $_SESSION['_prod_plan_extra_cols_v10'] = 1;
+    $_SESSION['_prod_plan_extra_cols_v12'] = 1;
     $ready = true;
 }
 
