@@ -2825,25 +2825,19 @@ require_once __DIR__ . '/../includes/header.php';
                                 <div class="inq-actions">
                                     <?php
                                     $inqId = (int) $inq['id'];
-                                    if ($canEdit && ($inq['status'] ?? '') === 'Won' && empty($inq['customer_id']) && (strcasecmp($inq['lead_type'] ?? '', 'Other') === 0 || empty($inq['lead_type']))): ?>
-                                        <button class="inq-btn-convert" title="Convert to Customer"
-                                            onclick="doConvertRedirect('customers', <?= $inqId ?>)">
-                                            <i class="bi bi-person-plus-fill"></i>
-                                        </button>
-                                    <?php endif; ?>
-                                    <?php if (($inq['status'] ?? '') === 'Won'):
+                                    if (($inq['status'] ?? '') === 'Won'):
                                         $existingPoId = $productionOrderByInquiry[$inqId] ?? null;
                                         if ($existingPoId && can('production', 'edit')): ?>
                                             <a class="inq-btn-prod" title="Open Production Order"
                                                 href="<?= BASE_URL ?>pages/production_order_create.php?id=<?= (int) $existingPoId ?>">
                                                 <i class="bi bi-gear-wide-connected"></i>
                                             </a>
-                                        <?php elseif (!$existingPoId && canCreateProductionOrder()): ?>
+                                        <?php /* elseif (!$existingPoId && canCreateProductionOrder()): ?>
                                             <a class="inq-btn-prod" title="Create Production Order"
                                                 href="<?= BASE_URL ?>pages/production_order_create.php?inquiry_id=<?= $inqId ?>">
                                                 <i class="bi bi-hammer"></i>
                                             </a>
-                                        <?php endif; ?>
+                                        <?php */ endif; ?>
                                     <?php endif; ?>
                                     <?php if ($canFollowups): ?>
                                         <a class="inq-btn-fu" title="Follow-ups"
@@ -3030,12 +3024,6 @@ require_once __DIR__ . '/../includes/header.php';
                         <?php endif; ?>
                     </div>
                     <div class="inq-card-actions">
-                        <?php if ($canEdit && ($inq['status'] ?? '') === 'Won' && empty($inq['customer_id']) && (strcasecmp($inq['lead_type'] ?? '', 'Other') === 0 || empty($inq['lead_type']))): ?>
-                            <button class="inq-btn-convert" title="Convert to Customer"
-                                onclick="doConvertRedirect('customers', <?= (int) $inq['id'] ?>)">
-                                <i class="bi bi-person-plus-fill"></i>
-                            </button>
-                        <?php endif; ?>
                         <?php if (($inq['status'] ?? '') === 'Won'):
                             $existingPoId = $productionOrderByInquiry[(int) $inq['id']] ?? null;
                             if ($existingPoId && can('production', 'edit')): ?>
@@ -3043,12 +3031,12 @@ require_once __DIR__ . '/../includes/header.php';
                                     href="<?= BASE_URL ?>pages/production_order_create.php?id=<?= (int) $existingPoId ?>">
                                     <i class="bi bi-gear-wide-connected"></i>
                                 </a>
-                            <?php elseif (!$existingPoId && canCreateProductionOrder()): ?>
+                            <?php /* elseif (!$existingPoId && canCreateProductionOrder()): ?>
                                 <a class="inq-btn-prod" title="Create Production Order"
                                     href="<?= BASE_URL ?>pages/production_order_create.php?inquiry_id=<?= (int) $inq['id'] ?>">
                                     <i class="bi bi-hammer"></i>
                                 </a>
-                            <?php endif; ?>
+                            <?php */ endif; ?>
                         <?php endif; ?>
                         <?php if ($canFollowups): ?>
                             <a class="inq-btn-fu" title="Follow-ups"
@@ -3194,12 +3182,6 @@ require_once __DIR__ . '/../includes/header.php';
                                         <?php endif; ?>
                                     </div>
                                     <div class="inq-actions">
-                                        <?php if ($canEdit && ($inq['status'] ?? '') === 'Won' && empty($inq['customer_id']) && (strcasecmp($inq['lead_type'] ?? '', 'Other') === 0 || empty($inq['lead_type']))): ?>
-                                            <button class="inq-btn-convert" title="Convert to Customer"
-                                                onclick="doConvertRedirect('customers', <?= (int) $inq['id'] ?>)">
-                                                <i class="bi bi-person-plus-fill"></i>
-                                            </button>
-                                        <?php endif; ?>
                                         <?php if (($inq['status'] ?? '') === 'Won'):
                                             $existingPoId = $productionOrderByInquiry[(int) $inq['id']] ?? null;
                                             if ($existingPoId && can('production', 'edit')): ?>
@@ -3207,12 +3189,12 @@ require_once __DIR__ . '/../includes/header.php';
                                                     href="<?= BASE_URL ?>pages/production_order_create.php?id=<?= (int) $existingPoId ?>">
                                                     <i class="bi bi-gear-wide-connected"></i>
                                                 </a>
-                                            <?php elseif (!$existingPoId && canCreateProductionOrder()): ?>
+                                            <?php /* elseif (!$existingPoId && canCreateProductionOrder()): ?>
                                                 <a class="inq-btn-prod" title="Create Production Order"
                                                     href="<?= BASE_URL ?>pages/production_order_create.php?inquiry_id=<?= (int) $inq['id'] ?>">
                                                     <i class="bi bi-hammer"></i>
                                                 </a>
-                                            <?php endif; ?>
+                                            <?php */ endif; ?>
                                         <?php endif; ?>
                                         <?php if ($canFollowups): ?>
                                             <a class="inq-btn-fu" title="Follow-ups"
@@ -4468,7 +4450,10 @@ require_once __DIR__ . '/../includes/header.php';
         }
 
         updateInquiryStatus(id, status)
-            .then(() => showToast('Status updated', 'ok'))
+            .then(() => {
+                showToast('Status updated', 'ok');
+                setTimeout(() => location.reload(), 500);
+            })
             .catch(() => showToast('Failed', 'err'));
     }
 
@@ -4685,7 +4670,10 @@ require_once __DIR__ . '/../includes/header.php';
                 updateKanbanCounts();
 
                 updateInquiryStatus(id, targetStatus)
-                    .then(() => showToast('Status updated', 'ok'))
+                    .then(() => {
+                        showToast('Status updated', 'ok');
+                        setTimeout(() => location.reload(), 500);
+                    })
                     .catch(() => {
                         if (prevList) prevList.appendChild(dragCard);
                         dragCard.setAttribute('data-status', sourceStatus);
