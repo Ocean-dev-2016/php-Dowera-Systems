@@ -61,9 +61,16 @@ if ($isAjaxOrderSchedule) {
                 ));
             }
             if (!$allowed) {
-                $stOwn = $pdo->prepare("SELECT created_by FROM production_orders WHERE id = ? LIMIT 1");
+                $stOwn = $pdo->prepare("SELECT created_by, customer_id FROM production_orders WHERE id = ? LIMIT 1");
                 $stOwn->execute([$oid]);
-                $allowed = ((int) $stOwn->fetchColumn() === $uid);
+                $ownRow = $stOwn->fetch(PDO::FETCH_ASSOC) ?: [];
+                $allowed = ((int) ($ownRow['created_by'] ?? 0) === $uid);
+                $custId = (int) ($ownRow['customer_id'] ?? 0);
+                if (!$allowed && $custId > 0) {
+                    $custOwn = $pdo->prepare("SELECT id FROM customers WHERE id = ? AND (assigned_to = ? OR created_by = ?) LIMIT 1");
+                    $custOwn->execute([$custId, $uid, $uid]);
+                    $allowed = (bool) $custOwn->fetchColumn();
+                }
             }
             if (!$allowed) {
                 echo json_encode(['ok' => false, 'msg' => 'You can only update your own lead projects.']);
@@ -1010,7 +1017,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             } catch (Throwable $eWq) {
             }
             $orderStatusOut = $applyProductionOrderWorkStatus($pdo, $orderId, $winQtyClear);
-            $pdo->commit();
+        $pdo->commit();
 
             $changer = trim((string) ($_SESSION['name'] ?? '')) ?: trim((string) ($_SESSION['username'] ?? '')) ?: 'Admin';
             $label = $planningColumns[$type] ?? 'Planning';
@@ -1147,15 +1154,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             setFlash('success', $successMsg);
         } catch (Throwable $e) {
             if ($pdo->inTransaction()) {
-                $pdo->rollBack();
+        $pdo->rollBack();
             }
             if ($isAjaxClear) {
                 header('Content-Type: application/json');
                 echo json_encode(['ok' => false, 'msg' => $e->getMessage()]);
                 exit;
             }
-            setFlash('danger', 'Error: ' . $e->getMessage());
-        }
+        setFlash('danger', 'Error: ' . $e->getMessage());
+    }
         redirect('pages/production.php');
     }
 
@@ -2360,8 +2367,13 @@ if ($isSalesLead) {
         OR (? <> \'\' AND UPPER(TRIM(production_orders.lead_name)) = UPPER(?))
         OR (? <> \'\' AND UPPER(TRIM(production_orders.lead_name)) = UPPER(?))
         OR production_orders.created_by = ?
+        OR EXISTS (
+            SELECT 1 FROM customers c
+            WHERE c.id = production_orders.customer_id
+              AND (c.assigned_to = ? OR c.created_by = ?)
+        )
     )';
-    array_push($params, $salesUid, $salesName, $salesName, $salesUser, $salesUser, $salesUid);
+    array_push($params, $salesUid, $salesName, $salesName, $salesUser, $salesUser, $salesUid, $salesUid, $salesUid);
 }
 
 // No JOIN list query — related names + planning hydrated via lookup maps
@@ -2737,20 +2749,28 @@ if ($canCreateOrder) {
     if ($usedInqIds) {
         $phInq = implode(',', array_fill(0, count($usedInqIds), '?'));
         $stWon = $pdo->prepare("
-            SELECT id, inquiry_no
-            FROM inquiries
-            WHERE status = 'Won' AND is_active = 1 AND id NOT IN ($phInq)
-            ORDER BY id DESC
+            SELECT i.id, i.inquiry_no, i.client_name, i.basic_customer_name,
+                   c.customer_name, d.dealer_name, a.architect_name
+            FROM inquiries i
+            LEFT JOIN customers c ON c.id = i.customer_id
+            LEFT JOIN dealers d ON d.id = i.dealer_id
+            LEFT JOIN architects a ON a.id = i.architect_id
+            WHERE i.status = 'Won' AND i.is_active = 1 AND i.id NOT IN ($phInq)
+            ORDER BY i.id DESC
             LIMIT 100
         ");
         $stWon->execute($usedInqIds);
         $wonAvailable = $stWon->fetchAll(PDO::FETCH_ASSOC);
     } else {
         $wonAvailable = $pdo->query("
-            SELECT id, inquiry_no
-            FROM inquiries
-            WHERE status = 'Won' AND is_active = 1
-            ORDER BY id DESC
+            SELECT i.id, i.inquiry_no, i.client_name, i.basic_customer_name,
+                   c.customer_name, d.dealer_name, a.architect_name
+            FROM inquiries i
+            LEFT JOIN customers c ON c.id = i.customer_id
+            LEFT JOIN dealers d ON d.id = i.dealer_id
+            LEFT JOIN architects a ON a.id = i.architect_id
+            WHERE i.status = 'Won' AND i.is_active = 1
+            ORDER BY i.id DESC
             LIMIT 100
         ")->fetchAll(PDO::FETCH_ASSOC);
     }
@@ -3205,14 +3225,17 @@ html:not([data-theme="light"]) .prod-order-card.prod-sc-brief.is-install-pending
     align-items: flex-start;
     user-select: none;
 }
-/* User view: compact head (no checklist / meta) — keep title left, actions right */
+/* User view: compact head, own stage chips only — title left, actions right */
 .prod-order-card.is-user-view-card .prod-order-head {
     align-items: center;
 }
 .prod-order-card.is-user-view-card .prod-order-head-main {
-    flex: 1 1 auto;
-    max-width: none;
+    flex: 0 1 auto;
+    max-width: 260px;
     min-width: 0;
+}
+.prod-order-card.is-user-view-card .prod-head-checklist {
+    flex: 1 1 280px;
 }
 .prod-order-head[data-role="order-toggle"] {
     cursor: pointer;
@@ -3344,7 +3367,7 @@ html:not([data-theme="light"]) .prod-order-head-meta strong {
     padding: 2px 4px;
 }
 /* First paint: Dispatch Done / Ready → only Dispatch + Installation + Check List Sign (no flash) */
-.prod-order-card[data-dispatch-head-focus="1"] .prod-head-check:not([data-check-type="dispatch"]):not([data-check-type="installation"]):not([data-check-type="check_list_sign"]) {
+.prod-order-card.is-admin-view-card[data-dispatch-head-focus="1"] .prod-head-check:not([data-check-type="dispatch"]):not([data-check-type="installation"]):not([data-check-type="check_list_sign"]) {
     display: none !important;
 }
 .prod-head-check {
@@ -4502,7 +4525,7 @@ html:not([data-theme="light"]) .prod-hold-action-text {
     <div>
         <h4 class="fw-bold mb-1" style="color: var(--text-primary);"><?= !empty($isSiteClearancePendingView) ? 'Site Clearance Pending' : 'Production Orders' ?></h4>
         <p class="mb-0" style="color: var(--text-muted);"><?= !empty($isSiteClearancePendingView) ? 'Active production orders waiting for site clearance.' : 'Won inquiries and manual projects for production.' ?></p>
-    </div>
+            </div>
     <?php if ($canCreateOrder && empty($isSiteClearancePendingView)): ?>
     <div class="d-flex gap-2 flex-wrap">
         <?php if ($wonAvailable): ?>
@@ -4510,11 +4533,34 @@ html:not([data-theme="light"]) .prod-hold-action-text {
                 <button class="btn-lms btn-lms-ghost dropdown-toggle" type="button" data-bs-toggle="dropdown">
                     <i class="bi bi-trophy"></i> From Won Inquiry
                 </button>
-                <ul class="dropdown-menu dropdown-menu-end shadow border-0" style="max-height:280px;overflow:auto;min-width:260px;">
+                <ul class="dropdown-menu dropdown-menu-end shadow border-0" style="max-height:280px;overflow:auto;min-width:280px;">
                     <?php foreach ($wonAvailable as $w): ?>
+                        <?php
+                        $wonName = trim((string) ($w['client_name'] ?? ''));
+                        if ($wonName === '') {
+                            $wonName = trim((string) ($w['customer_name'] ?? ''));
+                        }
+                        if ($wonName === '') {
+                            $wonName = trim((string) ($w['basic_customer_name'] ?? ''));
+                        }
+                        if ($wonName === '') {
+                            $wonName = trim((string) ($w['dealer_name'] ?? ''));
+                        }
+                        if ($wonName === '') {
+                            $wonName = trim((string) ($w['architect_name'] ?? ''));
+                        }
+                        $wonNameShort = $wonName;
+                        if ($wonNameShort !== '' && mb_strlen($wonNameShort) > 28) {
+                            $wonNameShort = rtrim(mb_substr($wonNameShort, 0, 28)) . '…';
+                        }
+                        $wonLabel = normalizeInquiryNo((string) $w['inquiry_no'], (int) $w['id']);
+                        if ($wonNameShort !== '') {
+                            $wonLabel .= ' · ' . $wonNameShort;
+                        }
+                        ?>
                         <li>
-                            <a class="dropdown-item" href="<?= BASE_URL ?>pages/production_order_create.php?inquiry_id=<?= (int) $w['id'] ?>">
-                                <?= htmlspecialchars(normalizeInquiryNo((string) $w['inquiry_no'], (int) $w['id'])) ?>
+                            <a class="dropdown-item" href="<?= BASE_URL ?>pages/production_order_create.php?inquiry_id=<?= (int) $w['id'] ?>" title="<?= htmlspecialchars($wonName !== '' ? $wonName : $wonLabel) ?>">
+                                <?= htmlspecialchars($wonLabel) ?>
                             </a>
                         </li>
                     <?php endforeach; ?>
@@ -4529,7 +4575,7 @@ html:not([data-theme="light"]) .prod-hold-action-text {
                     </div>
 
 <div class="card border-0 shadow-sm fade-in mb-4">
-    <div class="card-body">
+            <div class="card-body">
         <form method="GET" id="prodFilterForm" class="row g-2 align-items-end">
             <?php if (!empty($isSiteClearancePendingView)): ?>
                 <input type="hidden" name="site_clearance" value="pending">
@@ -4547,8 +4593,8 @@ html:not([data-theme="light"]) .prod-hold-action-text {
                             <?= htmlspecialchars($otOpt) ?>
                         </option>
                     <?php endforeach; ?>
-                </select>
-            </div>
+                        </select>
+                    </div>
             <?php if (empty($isSiteClearancePendingView)): ?>
             <div class="col-md-2 col-6 prod-filter-sitetype">
                 <label class="form-label text-muted small fw-bold mb-1">Site Type</label>
@@ -4558,9 +4604,9 @@ html:not([data-theme="light"]) .prod-hold-action-text {
                         <option value="<?= (int) $stOpt['id'] ?>" <?= (string) $filterWork === (string) (int) $stOpt['id'] ? 'selected' : '' ?>>
                             <?= htmlspecialchars($stOpt['site_type_name']) ?>
                         </option>
-                    <?php endforeach; ?>
-                </select>
-            </div>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
             <?php else: ?>
             <div class="col-md-1 col-6 prod-filter-clearance">
                 <label class="form-label text-muted small fw-bold mb-1">Site Clearance</label>
@@ -4568,7 +4614,7 @@ html:not([data-theme="light"]) .prod-hold-action-text {
                     <option value="All" <?= $filterSiteClearance === 'All' ? 'selected' : '' ?>>All</option>
                     <option value="Yes" <?= $filterSiteClearance === 'Yes' ? 'selected' : '' ?>>Yes</option>
                     <option value="No" <?= $filterSiteClearance === 'No' ? 'selected' : '' ?>>No</option>
-                </select>
+                        </select>
             </div>
             <?php endif; ?>
             <div class="col-md-1 col-6 prod-filter-status">
@@ -4875,7 +4921,7 @@ $planOwners = [
             <div class="prod-order-head-main">
                 <div class="prod-order-no"><?= htmlspecialchars((string) $o['project_no']) ?></div>
                 <h5 class="prod-order-title"><?= htmlspecialchars((string) $o['project_name']) ?></h5>
-            </div>
+                        </div>
             <div class="prod-order-head-side">
                 <div class="prod-sc-inline-meta">
                     <div><span>Order No.</span><strong><?= htmlspecialchars(trim((string) ($o['order_no'] ?? '')) ?: '—') ?></strong></div>
@@ -4888,7 +4934,7 @@ $planOwners = [
                         <?php if ($dispatchTimingSc): ?>
                             <span class="prod-dispatch-timing is-<?= htmlspecialchars($dispatchTimingSc['tone']) ?>"><?= htmlspecialchars($dispatchTimingSc['label']) ?></span>
                         <?php endif; ?>
-                    </div>
+                        </div>
                     <?php if ($canSiteClearance): ?>
                     <div class="prod-site-clearance" data-role="site-clearance-wrap">
                         <span>Site Clearance</span>
@@ -4900,11 +4946,11 @@ $planOwners = [
                                    onchange="toggleSiteClearance(this)">
                             <strong data-role="site-clearance-label"><?= $scOnBrief ? 'Yes' : 'No' ?></strong>
                         </label>
-                    </div>
+                        </div>
                     <?php else: ?>
                     <div><span>Site Clearance</span><strong><?= $scOnBrief ? 'Yes' : 'No' ?></strong></div>
                     <?php endif; ?>
-                </div>
+                    </div>
                 <div class="prod-sc-head-actions">
                     <span class="prod-status-badge <?= $statusClass ?>"><?= htmlspecialchars((string) $o['status']) ?></span>
                     <?php if ($canEdit): ?>
@@ -4912,7 +4958,7 @@ $planOwners = [
                             <i class="bi bi-pencil"></i>
                         </a>
                     <?php endif; ?>
-                </div>
+                    </div>
             </div>
         </div>
     </article>
@@ -5302,8 +5348,8 @@ $planOwners = [
             : null;
     ?>
     <?php
-        // Admin: all collapsed. Staff/user: all expanded.
-        $cardExpanded = !$isAdminView;
+        // Admin and staff: start collapsed. Header click opens / closes the grid.
+        $cardExpanded = false;
         $isSubOrder = !empty($o['_is_sub']);
         $isParentGroup = !empty($o['_has_children']);
         $childCount = (int) ($o['_child_count'] ?? 0);
@@ -5327,6 +5373,7 @@ $planOwners = [
             'glass_order_hold' => 'Glass Order Intimation Hold',
             'glass_order_na' => 'Glass Order Intimation NA',
             'glass_order_customer_scope' => 'Glass Order Intimation Customer Scope',
+            'glass_type_plant_site' => 'Glass Type',
             'glass_order' => 'Glass Order Status',
             'glass_received' => 'Glass Receive',
             'fabrication' => 'Fabrication',
@@ -5393,6 +5440,14 @@ $planOwners = [
                     } elseif ($hcType === 'glass_order_customer_scope') {
                         $cGoiCs = strtolower(trim((string) ($childRow['glass_order_intimation_status_name'] ?? '')));
                         if ($cGoiCs !== 'customer scope') {
+                            $allOn = false;
+                            break;
+                        }
+                    } elseif ($hcType === 'glass_type_plant_site') {
+                        $cPlant = $childRow['glass_type_plant_qty'] ?? null;
+                        $cSite = $childRow['glass_type_site_qty'] ?? null;
+                        $cGlassTypeSet = ($cPlant !== null && $cPlant !== '') || ($cSite !== null && $cSite !== '');
+                        if (!$cGlassTypeSet) {
                             $allOn = false;
                             break;
                         }
@@ -5693,9 +5748,29 @@ $planOwners = [
                 </div>
                 <?php endif; ?>
                         </div>
-            <?php if ($isAdminView): ?>
+            <?php
+            $headUserTypes = $isAdminView
+                ? []
+                : array_values(array_unique(array_merge(
+                    is_array($mappedPlanningTypes) ? $mappedPlanningTypes : [],
+                    is_array($visiblePlanningTypes) ? $visiblePlanningTypes : []
+                )));
+            ?>
+            <?php if ($isAdminView || !empty($headUserTypes)): ?>
             <div class="prod-head-checklist" data-role="head-checklist">
                 <?php foreach ($headChecklist as $hcType => $hcLabel):
+                    if ($isAdminView && $hcType === 'glass_type_plant_site') {
+                        continue;
+                    }
+                    if (!$isAdminView) {
+                        if (in_array($hcType, ['glass_order_hold', 'glass_order_na', 'glass_order_customer_scope'], true)) {
+                            continue;
+                        }
+                        $hcOwnerType = ($hcType === 'check_list_sign') ? 'installation' : $hcType;
+                        if (!in_array($hcOwnerType, $headUserTypes, true)) {
+                            continue;
+                        }
+                    }
                     $hcPendingBlink = ($hcType === 'installation' && $installHeadPending);
                     if ($isParentGroup) {
                         $hcSet = !empty($parentCheckSet[$hcType]);
@@ -5822,6 +5897,16 @@ $planOwners = [
                         } elseif ($hcType === 'glass_order_customer_scope') {
                             $hcSet = $goiHeadCustomerScope;
                             $hcTitle = $hcLabel;
+                        }
+                        if (!$isAdminView && $hcType === 'glass_order_intimation') {
+                            $goiUserRaw = trim((string) ($planCellsAll['glass_order_intimation']['status_name'] ?? ''));
+                            if ($goiUserRaw === '' || strcasecmp($goiUserRaw, 'Not set') === 0) {
+                                $goiUserRaw = trim((string) ($planCellsAll['glass_order_intimation']['status'] ?? ''));
+                            }
+                            $goiUserBase = trim((string) preg_split('/[·|]/u', $goiUserRaw)[0]);
+                            $hcSet = ($goiUserBase !== '' && strcasecmp($goiUserBase, 'Not set') !== 0);
+                            $hcLabel = $hcSet ? ('Glass Order Intimation - ' . $goiUserBase) : 'Glass Order Intimation';
+                            $hcTitle = $hcLabel;
                         } elseif ($hcType === 'glass_order') {
                             $goRaw = trim((string) ($planCellsAll['glass_order']['status'] ?? ($planCellsAll['glass_order']['status_name'] ?? '')));
                             $goBase = trim((string) preg_split('/[·|]/u', $goRaw)[0]);
@@ -5829,6 +5914,10 @@ $planOwners = [
                                 $hcLabel = 'Glass Order Status - ' . $goBase;
                             }
                             $hcTitle = $hcLabel;
+                        } elseif ($hcType === 'glass_type_plant_site') {
+                            $hcSet = !empty($planCellsAll['glass_type_plant_site']['set']);
+                            $hcLabel = $hcSet ? 'Glass Type - Entered' : 'Glass Type';
+                            $hcTitle = 'Glass Type / Ordered Qty / Exp. Delivery' . ($hcSet ? ' — Entered' : ' — Not entered');
                         } elseif ($hcType === 'glass_received') {
                             $grRaw = trim((string) ($planCellsAll['glass_received']['status'] ?? ($planCellsAll['glass_received']['status_name'] ?? '')));
                             $grBase = trim((string) preg_split('/[·|]/u', $grRaw)[0]);
@@ -5878,11 +5967,16 @@ $planOwners = [
                         $hcSet = $goiHeadCustomerScope;
                         $hcTitle = $hcLabel;
                     }
+                    if (!$isAdminView && $isParentGroup && $hcType === 'glass_type_plant_site') {
+                        $hcSet = !empty($parentCheckSet['glass_type_plant_site']);
+                        $hcLabel = $hcSet ? 'Glass Type - Entered' : 'Glass Type';
+                        $hcTitle = 'Glass Type / Ordered Qty / Exp. Delivery' . ($hcSet ? ' — All subs entered' : ' — Pending on subs');
+                    }
                     $hcClass = $hcPendingBlink ? 'is-pending-blink' : ($hcSet ? 'is-on' : 'is-off');
                     if ($hcType === 'check_list_sign' && $hcSet) {
                         $hcClass .= ' is-checklist-yes';
                     }
-                    $hcHideStyle = (
+                    $hcHideStyle = ($isAdminView && (
                         ($dispatchHeadFocus && !in_array($hcType, ['dispatch', 'installation', 'check_list_sign'], true))
                         || ($hcType === 'raw_material' && $pprTakenInProcess)
                         || ($hcType === 'hardware' && $hwStatusSet)
@@ -5906,7 +6000,7 @@ $planOwners = [
                         || ($hcType === 'glass_order' && (!$hcSet || $grHeadSet))
                         || ($hcType === 'glass_received' && !$hcSet)
                         || ($hcType === 'final_production_approval' && ($isPriorityProject || $isHoldProject || $isGoAheadProject))
-                    ) ? ' style="display:none;"' : '';
+                    )) ? ' style="display:none;"' : '';
                 ?>
                 <label class="prod-head-check <?= $hcClass ?>" data-check-type="<?= htmlspecialchars($hcType) ?>" title="<?= htmlspecialchars($hcTitle) ?>"<?= $hcHideStyle ?>>
                     <input type="checkbox" <?= ($hcSet || $hcPendingBlink) ? 'checked' : '' ?> disabled tabindex="-1">
@@ -5953,14 +6047,14 @@ $planOwners = [
                             <button type="submit" class="btn btn-sm btn-light border text-danger" title="<?= $isParentGroup ? 'Delete parent + sub-orders' : 'Delete' ?>">
                                 <i class="bi bi-trash"></i>
                             </button>
-                        </form>
+                </form>
                     <?php endif; ?>
                     <button type="button" class="btn btn-sm btn-light border prod-expand-btn" data-role="expand-btn" data-no-toggle="1" title="Expand / collapse" aria-label="Expand or collapse" onclick="toggleProdOrderCard(this.closest('.prod-order-card')); return false;">
                         <i class="bi bi-chevron-down"></i>
                     </button>
-                        </div>
-                        </div>
-                    </div>
+            </div>
+        </div>
+    </div>
 
         <div class="prod-order-body" data-role="order-body">
         <div class="prod-order-meta">
@@ -5981,7 +6075,7 @@ $planOwners = [
                                 </option>
                             <?php endforeach; ?>
                         </select>
-                    </div>
+            </div>
                     <div class="prod-schedule-item">
                         <span>Start Date</span>
                         <input type="date" class="form-control form-control-sm" data-role="schedule-start"
@@ -6218,9 +6312,9 @@ $planOwners = [
                                     <tr>
                                         <th colspan="2">Material Lifting</th>
                                         <th colspan="2">Installation Status</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
+                            </tr>
+                        </thead>
+                        <tbody>
                                     <tr>
                                         <td>Frame Lifting</td>
                                         <td data-role="frame-lifting"><?= htmlspecialchars((string) ($pc['frame_lifting'] ?? '—')) ?></td>
@@ -6231,7 +6325,7 @@ $planOwners = [
                                             <td rowspan="2" class="prod-install-qty-lbl">Completed</td>
                                             <td rowspan="2" class="prod-install-qty-val" data-role="qty"><?= $instComp !== null ? $instComp : '—' ?></td>
                                         <?php endif; ?>
-                                    </tr>
+                            </tr>
                                     <tr>
                                         <td>Glass Lifting</td>
                                         <td data-role="glass-lifting"><?= htmlspecialchars((string) ($pc['glass_lifting'] ?? '—')) ?></td>
@@ -6240,8 +6334,8 @@ $planOwners = [
                                             <td class="prod-install-qty-val" data-role="pending-qty"><?= (int) $instPend ?></td>
                                         <?php endif; ?>
                                     </tr>
-                                </tbody>
-                            </table>
+                        </tbody>
+                    </table>
                             <?php endif; ?>
                         <?php elseif ($ptype === 'glass_received'): ?>
                             Plant: <strong data-role="plant-qty"><?= (int) ($pc['plant_qty'] ?? 0) ?></strong>
@@ -6265,7 +6359,7 @@ $planOwners = [
                             <?php if ($rd !== ''): ?>Received: <strong data-role="date"><?= htmlspecialchars($rd) ?></strong><?php endif; ?>
                             <?php if ($cd !== ''): ?><?= $rd !== '' ? ' · ' : '' ?>Complete: <strong data-role="complete-date"><?= htmlspecialchars($cd) ?></strong><?php endif; ?>
                         <?php endif; ?>
-            </div>
+                </div>
                     <div class="prod-stage-by<?= $isAdminView ? ' is-admin-entry' : '' ?>" data-role="by"<?= ($showMeta && $pc['by'] !== '') ? '' : ' style="display:none;"' ?>>
                         <?php if ($showMeta && $pc['by'] !== ''): ?>
                             <?php if ($isAdminView): ?>
@@ -6275,8 +6369,8 @@ $planOwners = [
                                 Latest: <strong><?= htmlspecialchars($pc['by']) ?></strong><?php if ($pc['at'] !== ''): ?> · <?= htmlspecialchars($pc['at']) ?><?php endif; ?>
                             <?php endif; ?>
                         <?php endif; ?>
-                    </div>
-                </div>
+            </div>
+        </div>
                 <?php if ($showMeta): ?>
                 <div class="prod-stage-history" data-role="history">
                     <div class="prod-stage-history-title"><i class="bi bi-clock-history"></i> History</div>
@@ -6294,9 +6388,9 @@ $planOwners = [
                             </li>
                             <?php endforeach; ?>
                     </ul>
-                </div>
+    </div>
                 <?php endif; ?>
-            </div>
+</div>
             <?php endforeach; ?>
         </div>
         <?php endif; ?>
@@ -7803,7 +7897,7 @@ function openPlanningUpdate(orderId, projectNo, planningType, currentStatusId, m
 const DISPATCH_HEAD_FOCUS_TYPES = ['dispatch', 'installation', 'check_list_sign'];
 
 function isDispatchHeadFocusCard(orderCard) {
-    return !!(orderCard && orderCard.getAttribute('data-dispatch-head-focus') === '1');
+    return !!(IS_ADMIN_VIEW && orderCard && orderCard.getAttribute('data-dispatch-head-focus') === '1');
 }
 
 function setDispatchHeadFocus(orderCard, focus) {
@@ -8076,7 +8170,7 @@ function applyPlanningLiveRow(row) {
         }
     }
     // Collapsed-row checklist: sync entered / not-entered for key stages
-    const headCheckTypes = ['raw_material', 'hardware', 'measurement_inform', 'final_measurement', 'final_production_approval', 'final_production_size', 'production_report_print', 'production_report_cross_check', 'production_planning_report', 'plited_integrated_order', 'material_coating', 'hardware_status', 'fabrication', 'quality_check', 'packing', 'dispatch', 'glass_order_intimation', 'glass_order', 'glass_received', 'expected_completion', 'installation'];
+    const headCheckTypes = ['raw_material', 'hardware', 'measurement_inform', 'final_measurement', 'final_production_approval', 'final_production_size', 'production_report_print', 'production_report_cross_check', 'production_planning_report', 'plited_integrated_order', 'material_coating', 'hardware_status', 'fabrication', 'quality_check', 'packing', 'dispatch', 'glass_order_intimation', 'glass_type_plant_site', 'glass_order', 'glass_received', 'expected_completion', 'installation'];
     if (headCheckTypes.includes(row.planning_type)) {
         const orderCardForCheck = document.querySelector('.prod-order-card[data-order-id="' + row.order_id + '"]');
         const checkLbl = orderCardForCheck
@@ -8180,6 +8274,15 @@ function applyPlanningLiveRow(row) {
                 // NA → hide Plited & Integrated from head/grid
                 checkLbl.style.display = pioNa ? 'none' : '';
                 on = pioSet && !pioNa;
+            } else if (row.planning_type === 'glass_order_intimation' && !IS_ADMIN_VIEW) {
+                const goiPretty = String(row.status_name || row.status || '').split(/[·|]/)[0].trim();
+                const goiSet = goiPretty !== '' && goiPretty.toLowerCase() !== 'not set' && !!isEntered;
+                const spanEl = checkLbl.querySelector('span');
+                const lblTxt = goiSet ? ('Glass Order Intimation - ' + goiPretty) : 'Glass Order Intimation';
+                if (spanEl) spanEl.textContent = lblTxt;
+                checkLbl.title = lblTxt;
+                checkLbl.style.display = '';
+                on = goiSet;
             } else if (row.planning_type === 'glass_order_intimation') {
                 const goiBase = String(row.status_name || row.status || '').split(/[·|]/)[0].trim().toLowerCase();
                 const isPlease = goiBase === 'please order';
@@ -8224,12 +8327,21 @@ function applyPlanningLiveRow(row) {
                 checkLbl.style.display = (goSet && !grAlready) ? '' : 'none';
                 on = goSet;
                 // Hide all Glass Order Intimation chips once Glass Order Status is entered
-                if (goSet && orderCardForCheck) {
+                if (IS_ADMIN_VIEW && goSet && orderCardForCheck) {
                     ['glass_order_intimation', 'glass_order_hold', 'glass_order_na', 'glass_order_customer_scope'].forEach(function (t) {
                         const el = orderCardForCheck.querySelector('.prod-head-check[data-check-type="' + t + '"]');
                         if (el) el.style.display = 'none';
                     });
                 }
+            } else if (row.planning_type === 'glass_type_plant_site') {
+                const gtSet = (row.plant_qty !== null && row.plant_qty !== undefined && row.plant_qty !== '')
+                    || (row.site_qty !== null && row.site_qty !== undefined && row.site_qty !== '');
+                const spanEl = checkLbl.querySelector('span');
+                const lblTxt = gtSet ? 'Glass Type - Entered' : 'Glass Type';
+                if (spanEl) spanEl.textContent = lblTxt;
+                checkLbl.title = 'Glass Type / Ordered Qty / Exp. Delivery' + (gtSet ? ' — Entered' : ' — Not entered');
+                checkLbl.style.display = '';
+                on = gtSet;
             } else if (row.planning_type === 'glass_received') {
                 const grBase = String(row.status_name || row.status || '').split(/[·|]/)[0].trim();
                 const grLow = grBase.toLowerCase();
@@ -8403,6 +8515,11 @@ function applyPlanningLiveRow(row) {
             checkLbl.classList.toggle('is-off', !on && !blink);
             checkLbl.classList.toggle('is-pending-blink', !!blink);
         }
+        if (!IS_ADMIN_VIEW && orderCardForCheck) {
+            orderCardForCheck.querySelectorAll('.prod-head-check').forEach(function (el) {
+                el.style.display = '';
+            });
+        }
         if (row.planning_type === 'installation' && orderCardForCheck) {
             const clsLbl = orderCardForCheck.querySelector('.prod-head-check[data-check-type="check_list_sign"]');
             if (clsLbl) {
@@ -8440,7 +8557,7 @@ function applyPlanningLiveRow(row) {
             const pprSt = String(row.status_name || row.status || '').trim().toLowerCase();
             const isTip = (pprSt === 'taken in process' || pprSt === 'received');
             const rmpLbl = orderCardPpr.querySelector('.prod-head-check[data-check-type="raw_material"]');
-            if (rmpLbl) rmpLbl.style.display = isTip ? 'none' : '';
+            if (IS_ADMIN_VIEW && rmpLbl) rmpLbl.style.display = isTip ? 'none' : '';
             const pprSetLive = String(row.status || '').trim() !== '' && String(row.status || '').trim().toLowerCase() !== 'not set' && !row.cleared;
             orderCardPpr.setAttribute('data-ppr-set', pprSetLive ? '1' : '0');
             orderCardPpr.querySelectorAll('.prod-stage-card[data-needs-ppr="1"]').forEach(stageCard => {
@@ -8486,7 +8603,7 @@ function applyPlanningLiveRow(row) {
             const hwSt = String(row.status_name || row.status || '').trim().toLowerCase();
             const isHwSet = hwSt !== '' && hwSt !== 'not set' && hwSt !== '—';
             const hwLbl = orderCardHw.querySelector('.prod-head-check[data-check-type="hardware"]');
-            if (hwLbl) hwLbl.style.display = isHwSet ? 'none' : '';
+            if (IS_ADMIN_VIEW && hwLbl) hwLbl.style.display = isHwSet ? 'none' : '';
         }
     }
     if (row.planning_type === 'production_report_cross_check') {

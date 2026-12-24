@@ -152,7 +152,7 @@ include '../includes/header.php';
 
 <div class="card border-0 shadow-sm">
     <div class="card-body p-0">
-        <table class="table table-hover align-middle mb-0">
+        <table class="table table-hover align-middle mb-0" data-dt-page-length="25">
             <thead class="bg-light text-secondary">
                 <tr>
                     <th class="ps-4">Name</th>

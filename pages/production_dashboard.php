@@ -62,8 +62,13 @@ if ($isSalesLead) {
         OR (? <> '' AND UPPER(TRIM({$poAlias}.lead_name)) = UPPER(?))
         OR (? <> '' AND UPPER(TRIM({$poAlias}.lead_name)) = UPPER(?))
         OR {$poAlias}.created_by = ?
+        OR EXISTS (
+            SELECT 1 FROM customers c
+            WHERE c.id = {$poAlias}.customer_id
+              AND (c.assigned_to = ? OR c.created_by = ?)
+        )
     )";
-    $scopeParams = [$salesUid, $salesName, $salesName, $salesUser, $salesUser, $salesUid];
+    $scopeParams = [$salesUid, $salesName, $salesName, $salesUser, $salesUser, $salesUid, $salesUid, $salesUid];
 }
 
 $pdCount = static function (PDO $pdo, string $sql, array $params = []): int {

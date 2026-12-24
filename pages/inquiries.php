@@ -13,6 +13,7 @@ $roleSlug = $_SESSION['role_slug'] ?? ($_SESSION['role'] ?? '');
 $currentUserId = (int) ($_SESSION['user_id'] ?? 0);
 $isSuperAdmin = ($roleSlug === 'super_admin');
 $isAdmin = ($roleSlug === 'admin');
+$canExportInquiries = $isSuperAdmin || $isAdmin;
 $dealerId_ref = $_SESSION['dealer_id'] ?? null;
 requirePermission('inquiries', 'view');
 $canAdd = can('inquiries', 'add');
@@ -828,15 +829,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_action'])) {
         $inqStmt->execute([$id]);
         $inq = $inqStmt->fetch(PDO::FETCH_ASSOC);
 
-        if (!$inq || $inq['customer_id']) {
-            echo json_encode(['ok' => false, 'msg' => 'Inquiry not found or already a customer']);
+        $leadType = trim((string) ($inq['lead_type'] ?? ''));
+        if (!$inq || !empty($inq['customer_id']) || ($inq['status'] ?? '') !== 'Won' || ($leadType !== '' && strcasecmp($leadType, 'Other') !== 0)) {
+            echo json_encode(['ok' => false, 'msg' => 'Convert to Customer is allowed only for Won inquiries.']);
             exit;
         }
 
         // Prepare data for customer creation (name always UPPERCASE)
-        $name = mb_strtoupper(trim((string) ($inq['basic_customer_name'] ?: 'Converted Customer')), 'UTF-8');
+        $name = mb_strtoupper(trim((string) (($inq['client_name'] ?? '') ?: ($inq['basic_customer_name'] ?? '') ?: 'Converted Customer')), 'UTF-8');
         $contact = $inq['basic_contact_person'] ?: '';
-        $phone = $inq['basic_mobile'] ?: '';
+        $phone = ($inq['client_mobile_no'] ?? '') ?: ($inq['basic_mobile'] ?? '');
         $email = $inq['basic_email'] ?: '';
         $address = $inq['basic_address'] ?: '';
         $country = $inq['basic_country_id'] ?: null;
@@ -1068,6 +1070,65 @@ $sql = "
 $stmt = $pdo->prepare($sql);
 $stmt->execute($params);
 $inquiries = $stmt->fetchAll();
+
+// Admin inquiry export: current filtered list
+if (isset($_GET['action']) && $_GET['action'] === 'export') {
+    if (!$canExportInquiries) {
+        http_response_code(403);
+        include __DIR__ . '/403.php';
+        exit;
+    }
+
+    $filename = 'inquiries_' . date('Y-m-d') . '.csv';
+    header('Content-Type: text/csv; charset=UTF-8');
+    header('Content-Disposition: attachment; filename="' . $filename . '"');
+    header('Pragma: no-cache');
+    header('Expires: 0');
+
+    $out = fopen('php://output', 'w');
+    fwrite($out, "\xEF\xBB\xBF");
+    fputcsv($out, ['Inquiry No', 'Customer Name', 'Sales Person Name', 'Inquiry Status', 'Date']);
+
+    foreach ($inquiries as $inq) {
+        $customerName = trim((string) ($inq['client_name'] ?? ''));
+        if ($customerName === '') {
+            $customerName = trim((string) ($inq['customer_name'] ?? ''));
+        }
+        if ($customerName === '') {
+            $customerName = trim((string) ($inq['basic_customer_name'] ?? ''));
+        }
+        if ($customerName === '') {
+            $leadType = (string) ($inq['lead_type'] ?? '');
+            $customerName = match ($leadType) {
+                'Dealer' => trim((string) ($inq['dealer_name'] ?? '')),
+                'Architect' => trim((string) ($inq['architect_name'] ?? '')),
+                default => '',
+            };
+        }
+        if ($customerName === '') {
+            $customerName = '—';
+        }
+
+        $salesName = trim((string) ($inq['assigned_name'] ?? ''));
+        if ($salesName === '') {
+            $salesName = '—';
+        }
+
+        $inqDate = trim((string) ($inq['inquiry_date'] ?? ''));
+        $dateLabel = ($inqDate !== '' && strtotime($inqDate)) ? date('d-m-Y', strtotime($inqDate)) : '—';
+
+        fputcsv($out, [
+            normalizeInquiryNo((string) ($inq['inquiry_no'] ?? ''), (int) ($inq['id'] ?? 0)),
+            $customerName,
+            $salesName,
+            (string) ($inq['status'] ?? ''),
+            $dateLabel,
+        ]);
+    }
+
+    fclose($out);
+    exit;
+}
 
 // Map Won inquiries that already have a production order
 $productionOrderByInquiry = [];
@@ -2431,6 +2492,16 @@ require_once __DIR__ . '/../includes/header.php';
                     <i class="bi bi-plus-lg"></i> Add Inquiry
                 </button>
             <?php endif; ?>
+            <?php if ($canExportInquiries):
+                $exportParams = $_GET;
+                $exportParams['action'] = 'export';
+                unset($exportParams['view']);
+                $exportUrl = BASE_URL . 'pages/inquiries.php?' . http_build_query($exportParams);
+                ?>
+                <a class="btn-lms btn-lms-ghost btn-lms-sm" href="<?= htmlspecialchars($exportUrl) ?>">
+                    <i class="bi bi-download"></i> Export
+                </a>
+            <?php endif; ?>
         </div>
         <div class="page-breadcrumb">Home / <span>Inquiries</span></div>
     </div>
@@ -2754,7 +2825,7 @@ require_once __DIR__ . '/../includes/header.php';
                                 <div class="inq-actions">
                                     <?php
                                     $inqId = (int) $inq['id'];
-                                    if ($canEdit && empty($inq['customer_id']) && (strcasecmp($inq['lead_type'] ?? '', 'Other') === 0 || empty($inq['lead_type']))): ?>
+                                    if ($canEdit && ($inq['status'] ?? '') === 'Won' && empty($inq['customer_id']) && (strcasecmp($inq['lead_type'] ?? '', 'Other') === 0 || empty($inq['lead_type']))): ?>
                                         <button class="inq-btn-convert" title="Convert to Customer"
                                             onclick="doConvertRedirect('customers', <?= $inqId ?>)">
                                             <i class="bi bi-person-plus-fill"></i>
@@ -2959,7 +3030,7 @@ require_once __DIR__ . '/../includes/header.php';
                         <?php endif; ?>
                     </div>
                     <div class="inq-card-actions">
-                        <?php if ($canEdit && empty($inq['customer_id']) && (strcasecmp($inq['lead_type'] ?? '', 'Other') === 0 || empty($inq['lead_type']))): ?>
+                        <?php if ($canEdit && ($inq['status'] ?? '') === 'Won' && empty($inq['customer_id']) && (strcasecmp($inq['lead_type'] ?? '', 'Other') === 0 || empty($inq['lead_type']))): ?>
                             <button class="inq-btn-convert" title="Convert to Customer"
                                 onclick="doConvertRedirect('customers', <?= (int) $inq['id'] ?>)">
                                 <i class="bi bi-person-plus-fill"></i>
@@ -3123,7 +3194,7 @@ require_once __DIR__ . '/../includes/header.php';
                                         <?php endif; ?>
                                     </div>
                                     <div class="inq-actions">
-                                        <?php if ($canEdit && empty($inq['customer_id']) && (strcasecmp($inq['lead_type'] ?? '', 'Other') === 0 || empty($inq['lead_type']))): ?>
+                                        <?php if ($canEdit && ($inq['status'] ?? '') === 'Won' && empty($inq['customer_id']) && (strcasecmp($inq['lead_type'] ?? '', 'Other') === 0 || empty($inq['lead_type']))): ?>
                                             <button class="inq-btn-convert" title="Convert to Customer"
                                                 onclick="doConvertRedirect('customers', <?= (int) $inq['id'] ?>)">
                                                 <i class="bi bi-person-plus-fill"></i>

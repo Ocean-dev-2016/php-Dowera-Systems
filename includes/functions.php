@@ -308,30 +308,18 @@ function ensureNotificationsSchema(PDO $pdo): void {
     static $ready = false;
     if ($ready) return;
 
-    $pdo->exec("
-        CREATE TABLE IF NOT EXISTS `notifications` (
-            `id` int(11) NOT NULL AUTO_INCREMENT,
-            `user_id` int(11) NOT NULL,
-            `title` varchar(200) NOT NULL,
-            `message` text NOT NULL,
-            `type` enum('Followup Reminder','Inquiry Assigned','Visit Reminder','System','Other') DEFAULT 'Other',
-            `reference_type` enum('inquiry','followup','visit','attendance') DEFAULT NULL,
-            `reference_id` int(11) DEFAULT NULL,
-            `link_url` varchar(255) DEFAULT NULL,
-            `is_read` tinyint(1) DEFAULT 0,
-            `created_by` int(11) DEFAULT NULL,
-            `created_at` timestamp DEFAULT CURRENT_TIMESTAMP,
-            PRIMARY KEY (`id`),
-            KEY `idx_notifications_user_read` (`user_id`,`is_read`)
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-    ");
+    try {
+        $pdo->query("SELECT id FROM notifications LIMIT 1");
+    } catch (Throwable $e) {
+        $ready = true;
+        return;
+    }
     try { $pdo->query("SELECT link_url FROM notifications LIMIT 1"); }
     catch (Throwable $e) { try { $pdo->exec("ALTER TABLE notifications ADD COLUMN link_url VARCHAR(255) NULL AFTER reference_id"); } catch (Throwable $e2) {} }
     try { $pdo->query("SELECT created_by FROM notifications LIMIT 1"); }
     catch (Throwable $e) { try { $pdo->exec("ALTER TABLE notifications ADD COLUMN created_by INT(11) NULL AFTER is_read"); } catch (Throwable $e2) {} }
     try { $pdo->query("SELECT read_at FROM notifications LIMIT 1"); }
     catch (Throwable $e) { try { $pdo->exec("ALTER TABLE notifications ADD COLUMN read_at DATETIME NULL DEFAULT NULL AFTER is_read"); } catch (Throwable $e2) {} }
-    try { $pdo->exec("ALTER TABLE notifications ADD INDEX idx_notifications_user_read (user_id, is_read)"); } catch (Throwable $e) {}
     try {
         $pdo->exec("ALTER TABLE notifications MODIFY COLUMN reference_type enum('inquiry','followup','visit','attendance','production') DEFAULT NULL");
     } catch (Throwable $e) {}
@@ -339,64 +327,16 @@ function ensureNotificationsSchema(PDO $pdo): void {
     $ready = true;
 }
 
-// Ensure followups table exists for reminder generation and counts.
+// Do not auto-create followups. Import owns table creation.
 function ensureFollowupsSchema(PDO $pdo): void {
     static $ready = false;
     if ($ready) return;
 
     try {
         $pdo->query("SELECT id FROM followups LIMIT 1");
-        $ready = true;
-        return;
     } catch (Throwable $e) {
-        // continue
+        // Table is absent until SQL import.
     }
-
-    // Create a compatible followups table (without foreign keys for legacy DB safety).
-    try {
-        $pdo->exec("
-            CREATE TABLE IF NOT EXISTS `followups` (
-              `id` int(11) NOT NULL AUTO_INCREMENT,
-              `inquiry_id` int(11) NOT NULL,
-              `followup_date` date NOT NULL,
-              `followup_time` time DEFAULT NULL,
-              `followup_type` varchar(30) DEFAULT 'Call',
-              `remarks` text DEFAULT NULL,
-              `outcome` text DEFAULT NULL,
-              `followup_status_id` int(11) DEFAULT NULL,
-              `status` varchar(30) DEFAULT 'Scheduled',
-              `next_followup_date` date DEFAULT NULL,
-              `next_followup_time` time DEFAULT NULL,
-              `reminder_sent` tinyint(1) DEFAULT 0,
-              `done_by` int(11) DEFAULT NULL,
-              `created_by` int(11) DEFAULT NULL,
-              `created_at` timestamp DEFAULT CURRENT_TIMESTAMP,
-              `updated_at` timestamp DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-              PRIMARY KEY (`id`),
-              KEY `idx_followups_inquiry` (`inquiry_id`),
-              KEY `idx_followups_status` (`status`),
-              KEY `idx_followups_date` (`followup_date`)
-            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-        ");
-    } catch (Throwable $e) {
-        // If DB doesn't allow, stop trying.
-        $ready = true;
-        return;
-    }
-
-    // Ensure commonly used columns exist (safe on older DBs).
-    $cols = [
-        'followup_status_id' => "ALTER TABLE followups ADD COLUMN followup_status_id INT(11) NULL AFTER outcome",
-        'reminder_sent'      => "ALTER TABLE followups ADD COLUMN reminder_sent tinyint(1) DEFAULT 0 AFTER next_followup_time",
-        'created_by'         => "ALTER TABLE followups ADD COLUMN created_by INT(11) NULL AFTER done_by",
-        'created_at'         => "ALTER TABLE followups ADD COLUMN created_at timestamp DEFAULT CURRENT_TIMESTAMP",
-        'updated_at'         => "ALTER TABLE followups ADD COLUMN updated_at timestamp DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP",
-    ];
-    foreach ($cols as $col => $ddl) {
-        try { $pdo->query("SELECT $col FROM followups LIMIT 1"); }
-        catch (Throwable $e) { try { $pdo->exec($ddl); } catch (Throwable $e2) {} }
-    }
-
     $ready = true;
 }
 
@@ -541,11 +481,17 @@ function ensurePendingProductionEntryNotifications(PDO $pdo, int $userId, bool $
                 EXISTS (SELECT 1 FROM inquiries i WHERE i.id = po.inquiry_id AND i.assigned_to = ?)
                 OR (? <> '' AND UPPER(TRIM(po.lead_name)) = UPPER(?))
                 OR (? <> '' AND UPPER(TRIM(po.lead_name)) = UPPER(?))
+                OR po.created_by = ?
+                OR EXISTS (
+                    SELECT 1 FROM customers c
+                    WHERE c.id = po.customer_id
+                      AND (c.assigned_to = ? OR c.created_by = ?)
+                )
               )
             ORDER BY po.id DESC
             LIMIT 200
         ");
-        $ordSt->execute([$userId, $uName, $uName, $uUser, $uUser]);
+        $ordSt->execute([$userId, $uName, $uName, $uUser, $uUser, $userId, $userId, $userId]);
         $orders = $ordSt->fetchAll(PDO::FETCH_ASSOC) ?: [];
     } else {
         $orders = $pdo->query("SELECT id, project_no, project_name FROM production_orders WHERE COALESCE(is_active, 1) = 1 ORDER BY id DESC LIMIT 200")->fetchAll(PDO::FETCH_ASSOC) ?: [];

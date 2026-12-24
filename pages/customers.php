@@ -58,10 +58,31 @@ foreach ([
 
 $countries = $pdo->query("SELECT id, country_name FROM countries WHERE is_active=1 ORDER BY country_name")->fetchAll(PDO::FETCH_ASSOC);
 
+function inquiryCanConvertToCustomer(PDO $pdo, int $inqId): bool {
+    if ($inqId <= 0 || !can('inquiries', 'edit') || !can('customers', 'add')) {
+        return false;
+    }
+    $stmt = $pdo->prepare("SELECT status, lead_type, customer_id, is_active FROM inquiries WHERE id = ?");
+    $stmt->execute([$inqId]);
+    $inq = $stmt->fetch(PDO::FETCH_ASSOC);
+    if (!$inq || (int) ($inq['is_active'] ?? 0) !== 1 || !empty($inq['customer_id'])) {
+        return false;
+    }
+    if (($inq['status'] ?? '') !== 'Won') {
+        return false;
+    }
+    $leadType = trim((string) ($inq['lead_type'] ?? ''));
+    return $leadType === '' || strcasecmp($leadType, 'Other') === 0;
+}
+
 // Conversion data
 $convInq = null;
 if (isset($_GET['convert_inq'])) {
     $cId = (int)$_GET['convert_inq'];
+    if (!inquiryCanConvertToCustomer($pdo, $cId)) {
+        setFlash('danger', 'Convert to Customer is allowed only for Won inquiries.');
+        redirect('pages/inquiries.php');
+    }
     $stmt = $pdo->prepare("SELECT i.*, s.source_name FROM inquiries i LEFT JOIN inquiry_sources s ON i.source_id = s.id WHERE i.id = ?");
     $stmt->execute([$cId]);
     $convInq = $stmt->fetch(PDO::FETCH_ASSOC);
@@ -114,6 +135,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
 
         if ($_POST['action'] === 'add') {
             requirePermission('customers', 'add');
+            if (!empty($_POST['converted_from_inq_id']) && !inquiryCanConvertToCustomer($pdo, (int)$_POST['converted_from_inq_id'])) {
+                setFlash('danger', 'Convert to Customer is allowed only for Won inquiries.');
+                redirect('pages/inquiries.php');
+            }
             // Store plain text (no htmlspecialchars) so "&" does not become "&amp;" in DB
             $customerCodeRaw = mb_strtoupper(trim(html_entity_decode((string) ($_POST['customer_code'] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8')), 'UTF-8');
             $customerNamePlain = mb_strtoupper(trim(html_entity_decode((string) ($_POST['customer_name'] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8')), 'UTF-8');
@@ -184,7 +209,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             // If converted from inquiry, update inquiry
             if (!empty($_POST['converted_from_inq_id'])) {
                 $inqId = (int)$_POST['converted_from_inq_id'];
-                $up = $pdo->prepare("UPDATE inquiries SET lead_type='Customer', customer_id=? WHERE id=?");
+                $up = $pdo->prepare("UPDATE inquiries SET lead_type='Customer', customer_id=? WHERE id=? AND status='Won' AND (customer_id IS NULL OR customer_id=0)");
                 $up->execute([$newCustId, $inqId]);
             }
 
@@ -307,9 +332,20 @@ $canViewAllCustomers = $isManager
     || can('customers', 'view_all');
 
 if ($canViewAllCustomers) {
-    $customers = $pdo->query("SELECT * FROM customers ORDER BY id DESC")->fetchAll();
+    $customers = $pdo->query("
+        SELECT c.*, u.name AS created_by_name
+        FROM customers c
+        LEFT JOIN users u ON u.id = c.created_by
+        ORDER BY c.id DESC
+    ")->fetchAll();
 } else {
-    $stmt = $pdo->prepare("SELECT * FROM customers WHERE (assigned_to = ? OR created_by = ?) ORDER BY id DESC");
+    $stmt = $pdo->prepare("
+        SELECT c.*, u.name AS created_by_name
+        FROM customers c
+        LEFT JOIN users u ON u.id = c.created_by
+        WHERE (c.assigned_to = ? OR c.created_by = ?)
+        ORDER BY c.id DESC
+    ");
     $stmt->execute([$userId, $userId]);
     $customers = $stmt->fetchAll();
 }
@@ -344,7 +380,7 @@ include '../includes/header.php';
                         <th>Phone</th>
                         <th>City</th>
                         <th>Status</th>
-                        <th>Created</th>
+                        <th>Created By</th>
                         <?php if (can('customers','edit') || can('customers','delete')): ?>
                         <th class="text-end pe-4">Actions</th>
                         <?php endif; ?>
@@ -370,7 +406,10 @@ include '../includes/header.php';
                                 <span class="badge bg-danger">Inactive</span>
                             <?php endif; ?>
                         </td>
-                        <td class="text-muted small"><?= !empty($c['created_at']) ? date('d M Y', strtotime($c['created_at'])) : '-'; ?></td>
+                        <td class="small">
+                            <div class="fw-semibold text-dark"><?= htmlspecialchars($c['created_by_name'] ?: '-'); ?></div>
+                            <div class="text-muted"><?= !empty($c['created_at']) ? date('d M Y', strtotime($c['created_at'])) : '-'; ?></div>
+                        </td>
                         <?php if (can('customers','edit') || can('customers','delete')): ?>
                         <td class="text-end pe-4">
                             <?php if (can('customers','edit')): ?>
@@ -745,9 +784,9 @@ document.addEventListener('DOMContentLoaded', function() {
     resetCustomerForm();
     document.getElementById('customerModalTitle').innerText = 'Convert Inquiry to Customer';
     document.getElementById('converted_from_inq_id').value = cid.id;
-    document.getElementById('customer_name').value = cid.basic_customer_name || '';
+    document.getElementById('customer_name').value = cid.client_name || cid.basic_customer_name || '';
     document.getElementById('contact_person').value = cid.basic_contact_person || '';
-    document.getElementById('phone').value = cid.basic_mobile || '';
+    document.getElementById('phone').value = cid.client_mobile_no || cid.basic_mobile || '';
     if (document.getElementById('alternate_phone')) document.getElementById('alternate_phone').value = cid.basic_alt_mobile || '';
     document.getElementById('email').value = cid.basic_email || '';
     document.getElementById('address').value = cid.basic_address || '';

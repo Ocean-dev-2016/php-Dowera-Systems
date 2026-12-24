@@ -207,10 +207,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
 }
 
 if ($isManager) {
-    $architects = $pdo->query("SELECT * FROM architects ORDER BY id DESC")->fetchAll();
+    $architects = $pdo->query("
+        SELECT a.*, u.name AS created_by_name
+        FROM architects a
+        LEFT JOIN users u ON u.id = a.created_by
+        ORDER BY a.id DESC
+    ")->fetchAll();
 } else {
     // Both dealers and employees see what is assigned to them or created by them
-    $stmt = $pdo->prepare("SELECT * FROM architects WHERE assigned_to = ? OR created_by = ? ORDER BY id DESC");
+    $stmt = $pdo->prepare("
+        SELECT a.*, u.name AS created_by_name
+        FROM architects a
+        LEFT JOIN users u ON u.id = a.created_by
+        WHERE a.assigned_to = ? OR a.created_by = ?
+        ORDER BY a.id DESC
+    ");
     $stmt->execute([$userId, $userId]);
     $architects = $stmt->fetchAll();
 }
@@ -245,7 +256,7 @@ include '../includes/header.php';
                         <th>Phone</th>
                         <th>City</th>
                         <th>Status</th>
-                        <th>Created</th>
+                        <th>Created By</th>
                         <?php if (can('architects','edit') || can('architects','delete')): ?>
                         <th class="text-end pe-4">Actions</th>
                         <?php endif; ?>
@@ -277,7 +288,10 @@ include '../includes/header.php';
                                 <span class="badge bg-danger">Inactive</span>
                             <?php endif; ?>
                         </td>
-                        <td class="text-muted small"><?= !empty($a['created_at']) ? date('d M Y', strtotime($a['created_at'])) : '-'; ?></td>
+                        <td class="small">
+                            <div class="fw-semibold text-dark"><?= htmlspecialchars($a['created_by_name'] ?: '-'); ?></div>
+                            <div class="text-muted"><?= !empty($a['created_at']) ? date('d M Y', strtotime($a['created_at'])) : '-'; ?></div>
+                        </td>
                         <?php if (can('architects','edit') || can('architects','delete')): ?>
                         <td class="text-end pe-4">
                             <?php if (can('architects','edit')): ?>

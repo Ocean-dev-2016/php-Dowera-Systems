@@ -65,34 +65,7 @@ if ($followupStatusCount === 0) {
     }
 }
 
-// Ensure followups table exists and supports status-master linkage.
-$pdo->exec("
-CREATE TABLE IF NOT EXISTS `followups` (
-  `id` int(11) NOT NULL AUTO_INCREMENT,
-  `inquiry_id` int(11) NOT NULL,
-  `followup_date` date NOT NULL,
-  `followup_time` time DEFAULT NULL,
-  `followup_type` enum('Call','Meeting','Email','WhatsApp','Site Visit','Other') DEFAULT 'Call',
-  `remarks` text DEFAULT NULL,
-  `outcome` text DEFAULT NULL,
-  `followup_status_id` int(11) DEFAULT NULL,
-  `status` enum('Scheduled','Completed','Cancelled','Rescheduled') DEFAULT 'Scheduled',
-  `next_followup_date` date DEFAULT NULL,
-  `next_followup_time` time DEFAULT NULL,
-  `reminder_sent` tinyint(1) DEFAULT 0,
-  `done_by` int(11) DEFAULT NULL,
-  `created_by` int(11) DEFAULT NULL,
-  `created_at` timestamp DEFAULT CURRENT_TIMESTAMP,
-  `updated_at` timestamp DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  PRIMARY KEY (`id`),
-  KEY `idx_followups_inquiry` (`inquiry_id`),
-  KEY `idx_followups_status` (`status`),
-  KEY `idx_followups_followup_status` (`followup_status_id`),
-  FOREIGN KEY (`inquiry_id`) REFERENCES `inquiries`(`id`) ON DELETE CASCADE,
-  FOREIGN KEY (`done_by`) REFERENCES `users`(`id`) ON DELETE SET NULL,
-  FOREIGN KEY (`created_by`) REFERENCES `users`(`id`) ON DELETE SET NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-");
+// Keep follow-up status column available when the imported table is missing it.
 try {
     $pdo->query("SELECT followup_status_id FROM followups LIMIT 1");
 } catch (Throwable $e) {
@@ -100,9 +73,6 @@ try {
         $pdo->exec("ALTER TABLE followups ADD COLUMN followup_status_id INT(11) NULL AFTER outcome");
     } catch (Throwable $e2) {}
 }
-try {
-    $pdo->exec("ALTER TABLE followups ADD INDEX idx_followups_followup_status (followup_status_id)");
-} catch (Throwable $e) {}
 
 // Activity table can be absent on legacy DBs.
 $pdo->exec("
