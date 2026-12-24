@@ -2,6 +2,9 @@
 require_once dirname(__DIR__) . '/config/db.php';
 require_once dirname(__DIR__) . '/includes/functions.php';
 requireAuth();
+if (!empty($_SESSION['user_id'])) {
+    loadUserPermissions($pdo, (int) $_SESSION['user_id']);
+}
 requirePermission('visits', 'view');
 
 $pageTitle = 'Visit Tracking';
@@ -10,7 +13,7 @@ $activeNav = 'tracking';
 $today = date('Y-m-d');
 $dateFilter = $_GET['date'] ?? $today;
 $roleSlug = $_SESSION['role_slug'] ?? ($_SESSION['role'] ?? '');
-$isManager = ($roleSlug === 'super_admin' || $roleSlug === 'admin');
+$isManager = ($roleSlug === 'super_admin' || $roleSlug === 'admin' || can('visits', 'view_all'));
 $userId    = (int)$_SESSION['user_id'];
 $dealerId  = $_SESSION['dealer_id'] ?? null;
 
