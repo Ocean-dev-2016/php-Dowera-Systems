@@ -4,6 +4,7 @@ require_once dirname(__DIR__) . '/includes/functions.php';
 checkLogin();
 ensureProductionPermissions($pdo);
 ensureProductionOrdersSchema($pdo);
+ensureSiliconColorsSchema($pdo);
 ensureProductionOrderRemarksSchema($pdo);
 
 if (!empty($_SESSION['user_id'])) {
@@ -11,14 +12,15 @@ if (!empty($_SESSION['user_id'])) {
 }
 
 $isAdminRole = in_array((string) ($_SESSION['role_slug'] ?? ''), ['super_admin', 'admin'], true);
+$canEditOrder = can('production', 'edit');
 $canCreateOrder = canCreateProductionOrder();
 $editIdGate = (int) ($_GET['id'] ?? 0);
 $parentIdGate = (int) ($_GET['parent_id'] ?? 0);
 $postSaveIdGate = (int) ($_POST['id'] ?? 0);
 $postParentIdGate = (int) ($_POST['parent_order_id'] ?? 0);
 if ($editIdGate > 0 || $postSaveIdGate > 0) {
-    if (!$isAdminRole) {
-        setFlash('danger', 'Access denied. Only admin can edit a production order.');
+    if (!$canEditOrder) {
+        setFlash('danger', 'Access denied. You do not have permission to edit a production order.');
         redirect('pages/production.php');
     }
 } elseif ($parentIdGate > 0 || $postParentIdGate > 0) {
@@ -258,6 +260,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $orderTypeDb = $orderType === '' ? null : $orderType;
         $totalWindowQty = (int) ($_POST['total_window_qty'] ?? 0);
         $coatingShadeId = (int) ($_POST['coating_shade_id'] ?? 0) ?: null;
+        $siliconColorId = (int) ($_POST['silicon_color_id'] ?? 0) ?: null;
         $startDate = trim((string) ($_POST['start_date'] ?? ''));
         $dispatchDate = trim((string) ($_POST['dispatch_date'] ?? ''));
         $status = $_POST['status'] ?? 'Pending';
@@ -360,6 +363,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             throw new Exception('Invalid Coating Shade.');
         }
 
+        $isRetailOrderType = (strcasecmp((string) ($orderTypeDb ?? ''), 'Retail') === 0);
+        if ($isRetailOrderType) {
+            if (!$siliconColorId) {
+                throw new Exception('Silicon Color is required for Retail orders.');
+            }
+            $scCheck = $pdo->prepare("SELECT id FROM silicon_colors WHERE id = ? AND is_active = 1");
+            $scCheck->execute([$siliconColorId]);
+            if (!$scCheck->fetchColumn()) {
+                throw new Exception('Invalid Silicon Color.');
+            }
+        } else {
+            $siliconColorId = null;
+        }
+
         if ($postInquiryId) {
             $st = $pdo->prepare("SELECT id, status, customer_id, assigned_to FROM inquiries WHERE id = ? AND is_active = 1");
             $st->execute([$postInquiryId]);
@@ -414,6 +431,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $siteClearance = $canSiteClearance
             ? (!empty($_POST['site_clearance']) ? 1 : 0)
             : null;
+        $installationClientScope = $isRetailOrderType ? 0 : (!empty($_POST['installation_client_scope']) ? 1 : 0);
         $orderRemark = trim((string) ($_POST['remark'] ?? ''));
         if (strlen($orderRemark) > 2000) {
             throw new Exception('Remark cannot exceed 2000 characters.');
@@ -427,7 +445,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $stmt = $pdo->prepare("
                         UPDATE production_orders
                         SET project_no = ?, project_name = ?, site_type_id = ?, order_no = ?, order_type = ?, total_window_qty = ?, inquiry_id = ?, customer_id = ?,
-                            lead_name = ?, coating_shade_id = ?, start_date = ?, dispatch_date = ?, status = ?, site_clearance = ?, remark = ?
+                            lead_name = ?, coating_shade_id = ?, silicon_color_id = ?, start_date = ?, dispatch_date = ?, status = ?, site_clearance = ?, installation_client_scope = ?, remark = ?
                         WHERE id = ?
                     ");
                     $stmt->execute([
@@ -441,10 +459,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $customerId,
                         $leadName,
                         $coatingShadeId,
+                        $siliconColorId,
                         $startDate,
                         $dispatchDate,
                         $status,
                         $siteClearance,
+                        $installationClientScope,
                         $orderRemarkDb,
                         $saveId
                     ]);
@@ -452,7 +472,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $stmt = $pdo->prepare("
                         UPDATE production_orders
                         SET project_no = ?, project_name = ?, site_type_id = ?, order_no = ?, order_type = ?, total_window_qty = ?, inquiry_id = ?, customer_id = ?,
-                            lead_name = ?, coating_shade_id = ?, start_date = ?, dispatch_date = ?, status = ?, site_clearance = ?
+                            lead_name = ?, coating_shade_id = ?, silicon_color_id = ?, start_date = ?, dispatch_date = ?, status = ?, site_clearance = ?, installation_client_scope = ?
                         WHERE id = ?
                     ");
                     $stmt->execute([
@@ -466,10 +486,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $customerId,
                         $leadName,
                         $coatingShadeId,
+                        $siliconColorId,
                         $startDate,
                         $dispatchDate,
                         $status,
                         $siteClearance,
+                        $installationClientScope,
                         $saveId
                     ]);
                 }
@@ -478,7 +500,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $stmt = $pdo->prepare("
                         UPDATE production_orders
                         SET project_no = ?, project_name = ?, site_type_id = ?, order_no = ?, order_type = ?, total_window_qty = ?, inquiry_id = ?, customer_id = ?,
-                            lead_name = ?, coating_shade_id = ?, start_date = ?, dispatch_date = ?, status = ?, remark = ?
+                            lead_name = ?, coating_shade_id = ?, silicon_color_id = ?, start_date = ?, dispatch_date = ?, status = ?, installation_client_scope = ?, remark = ?
                         WHERE id = ?
                     ");
                     $stmt->execute([
@@ -492,9 +514,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $customerId,
                         $leadName,
                         $coatingShadeId,
+                        $siliconColorId,
                         $startDate,
                         $dispatchDate,
                         $status,
+                        $installationClientScope,
                         $orderRemarkDb,
                         $saveId
                     ]);
@@ -502,7 +526,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $stmt = $pdo->prepare("
                         UPDATE production_orders
                         SET project_no = ?, project_name = ?, site_type_id = ?, order_no = ?, order_type = ?, total_window_qty = ?, inquiry_id = ?, customer_id = ?,
-                            lead_name = ?, coating_shade_id = ?, start_date = ?, dispatch_date = ?, status = ?
+                            lead_name = ?, coating_shade_id = ?, silicon_color_id = ?, start_date = ?, dispatch_date = ?, status = ?, installation_client_scope = ?
                         WHERE id = ?
                     ");
                     $stmt->execute([
@@ -516,9 +540,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $customerId,
                         $leadName,
                         $coatingShadeId,
+                        $siliconColorId,
                         $startDate,
                         $dispatchDate,
                         $status,
+                        $installationClientScope,
                         $saveId
                     ]);
                 }
@@ -551,8 +577,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $stmt = $pdo->prepare("
                 INSERT INTO production_orders
                     (project_no, project_name, site_type_id, order_no, order_type, parent_order_id, total_window_qty, inquiry_id, customer_id, lead_name,
-                     coating_shade_id, start_date, dispatch_date, status, site_clearance, remark, is_active, created_by)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+                     coating_shade_id, silicon_color_id, start_date, dispatch_date, status, site_clearance, installation_client_scope, remark, is_active, created_by)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
             ");
             $stmt->execute([
                 $projectNo,
@@ -566,10 +592,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $customerId,
                 $leadName,
                 $coatingShadeId,
+                $siliconColorId,
                 $startDate,
                 $dispatchDate,
                 $status,
                 $siteClearance !== null ? $siteClearance : 0,
+                $installationClientScope,
                 $orderRemarkDb,
                 $createdBy
             ]);
@@ -630,10 +658,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'total_window_qty' => $totalWindowQty ?? 0,
                 'customer_id' => (int) ($customerId ?? 0),
                 'coating_shade_id' => (int) ($coatingShadeId ?? 0),
+                'silicon_color_id' => (int) ($siliconColorId ?? 0),
                 'start_date' => $startDate ?? '',
                 'dispatch_date' => $dispatchDate ?? '',
                 'status' => $status ?? 'Pending',
                 'site_clearance' => !empty($_POST['site_clearance']) ? 1 : 0,
+                'installation_client_scope' => !empty($_POST['installation_client_scope']) ? 1 : 0,
                 'remark' => trim((string) ($_POST['remark'] ?? '')),
                 'order_no' => $orderNo ?? '',
             ];
@@ -649,6 +679,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 $customers = $pdo->query("SELECT id, customer_name, customer_code FROM customers WHERE is_active = 1 ORDER BY customer_name")->fetchAll(PDO::FETCH_ASSOC);
 $coatingShades = $pdo->query("SELECT id, shade_name FROM coating_shades WHERE is_active = 1 ORDER BY shade_name")->fetchAll(PDO::FETCH_ASSOC);
+$siliconColors = $pdo->query("SELECT id, color_name FROM silicon_colors WHERE is_active = 1 ORDER BY color_name")->fetchAll(PDO::FETCH_ASSOC);
 $siteTypes = $pdo->query("SELECT id, site_type_name FROM site_types WHERE is_active = 1 ORDER BY site_type_name")->fetchAll(PDO::FETCH_ASSOC);
 
 $defaultProjectNo = $editRow['project_no'] ?? '';
@@ -688,6 +719,11 @@ if ($formCustomerId > 0) {
     $custPnRow = $cstPn->fetch(PDO::FETCH_ASSOC) ?: [];
     $customerNameForProject = trim(html_entity_decode((string) ($custPnRow['customer_name'] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
     $customerCodeForProject = trim(html_entity_decode((string) ($custPnRow['customer_code'] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+    if ($customerCodeForProject !== '') {
+        $customerCodeForProject = preg_match('/\d{4}/', $customerCodeForProject, $mCode4)
+            ? $mCode4[0]
+            : substr($customerCodeForProject, 0, 4);
+    }
 }
 $formProjectName = $editRow['project_name'] ?? '';
 // Sub create: Project Name / No. from customer (e.g. "1845-R3 & R7"), else parent
@@ -729,6 +765,9 @@ $formInquiryId = (int) ($editRow['inquiry_id'] ?? $inquiryId);
 $formShadeId = $poDraft
     ? (int) ($poDraft['coating_shade_id'] ?? 0)
     : ($isSubCreate ? 0 : (int) ($editRow['coating_shade_id'] ?? 0));
+$formSiliconColorId = $poDraft
+    ? (int) ($poDraft['silicon_color_id'] ?? 0)
+    : ($isSubCreate ? 0 : (int) ($editRow['silicon_color_id'] ?? 0));
 $formStartDate = $poDraft
     ? (string) ($poDraft['start_date'] ?? '')
     : ($isSubCreate ? '' : (string) ($editRow['start_date'] ?? ''));
@@ -738,6 +777,9 @@ $formDispatchDate = $poDraft
 $formSiteClearance = $poDraft
     ? (!empty($poDraft['site_clearance']))
     : ((int) ($editRow['site_clearance'] ?? 0) === 1);
+$formInstallClientScope = $poDraft
+    ? (!empty($poDraft['installation_client_scope']))
+    : ((int) ($editRow['installation_client_scope'] ?? 0) === 1);
 $formRemark = $poDraft ? trim((string) ($poDraft['remark'] ?? '')) : ''; // draft keeps remark; else add-new blank
 $canSiteClearance = canManageSiteClearance($pdo);
 $formSiteTypeId = $poDraft
@@ -857,6 +899,14 @@ include dirname(__DIR__) . '/includes/header.php';
     grid-template-columns: 1fr 1fr 1fr;
     gap: 1rem;
 }
+.po-form-card .form-grid-2 > div,
+.po-form-card .form-grid-3 > div {
+    min-width: 0;
+}
+body > .select2-container--bootstrap-5 {
+    width: auto !important;
+    max-width: calc(100vw - 24px);
+}
 @media (max-width: 768px) {
     .po-form-card .form-grid-2,
     .po-form-card .form-grid-3 {
@@ -929,7 +979,7 @@ include dirname(__DIR__) . '/includes/header.php';
                     </div>
                     <div>
                         <label class="lms-label">Order Type <span class="required">*</span></label>
-                        <select name="order_type" class="lms-control js-select2" required data-placeholder="Select Order Type">
+                        <select name="order_type" id="order_type" class="lms-control js-select2" required data-placeholder="Select Order Type">
                             <option value="">Select Order Type</option>
                             <?php foreach ($orderTypeOptions as $ot): ?>
                                 <option value="<?= htmlspecialchars($ot) ?>" <?= $formOrderType === $ot ? 'selected' : '' ?>>
@@ -1079,8 +1129,8 @@ include dirname(__DIR__) . '/includes/header.php';
 
                 <!-- Status & Remarks -->
                 <div class="form-section-title"><i class="bi bi-sliders"></i> Status &amp; Remarks</div>
-                <div class="form-grid-2 mb-3">
-                    <div>
+                <div class="row g-3 mb-3">
+                    <div class="col-md-4">
                         <label class="lms-label">Status</label>
                         <select name="status" class="lms-control js-select2" data-placeholder="Select Status">
                             <?php foreach (['Pending', 'Completed'] as $st): ?>
@@ -1089,8 +1139,30 @@ include dirname(__DIR__) . '/includes/header.php';
                         </select>
                     </div>
 
+                    <?php $isRetailInit = (strcasecmp((string) $formOrderType, 'Retail') === 0); ?>
+                    <div class="col-md-4" id="installationScopeWrap" style="<?= $isRetailInit ? 'display:none;' : '' ?>">
+                        <label class="lms-label">Installation Scope</label>
+                        <div class="form-check mt-2">
+                            <input class="form-check-input" type="checkbox" name="installation_client_scope" id="installation_client_scope" value="1"
+                                   <?= ($formInstallClientScope && !$isRetailInit) ? 'checked' : '' ?>>
+                            <label class="form-check-label fw-semibold" for="installation_client_scope">Installation in Client Scope</label>
+                        </div>
+                    </div>
+
+                    <div class="col-md-4" id="siliconColorWrap" style="<?= $isRetailInit ? '' : 'display:none;' ?>">
+                        <label class="lms-label">Silicon Color <span class="required">*</span></label>
+                        <select name="silicon_color_id" id="silicon_color_id" class="lms-control js-select2" data-placeholder="Select Silicon Color" <?= $isRetailInit ? 'required' : '' ?>>
+                            <option value="">Select Silicon Color</option>
+                            <?php foreach ($siliconColors as $sc): ?>
+                                <option value="<?= (int) $sc['id'] ?>" <?= $formSiliconColorId === (int) $sc['id'] ? 'selected' : '' ?>>
+                                    <?= htmlspecialchars($sc['color_name']) ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+
                     <?php if ($canSiteClearance): ?>
-                    <div>
+                    <div class="col-md-4">
                         <label class="lms-label">Site Clearance</label>
                         <div class="form-check mt-2">
                             <input class="form-check-input" type="checkbox" name="site_clearance" id="site_clearance" value="1"
@@ -1105,9 +1177,6 @@ include dirname(__DIR__) . '/includes/header.php';
                     <label class="lms-label"><?= $editId ? 'Add Remark' : 'Remark' ?></label>
                     <textarea name="remark" class="lms-control" rows="2" maxlength="2000"
                               placeholder="<?= $editId ? 'Add a new remark (optional)' : 'Enter remark (optional)' ?>"><?= htmlspecialchars($formRemark) ?></textarea>
-                    <?php if ($editId): ?>
-                        <div class="form-text">Existing remarks stay on the production order card. This adds a new one.</div>
-                    <?php endif; ?>
                 </div>
             </div>
 
@@ -1146,8 +1215,10 @@ include dirname(__DIR__) . '/includes/header.php';
         const ta = document.createElement('textarea');
         ta.innerHTML = String(opt.getAttribute('data-code') || '');
         const code = String(ta.value || '').trim();
+        const codeMatch = code.match(/\d{4}/);
+        const code4 = codeMatch ? codeMatch[0] : code.slice(0, 4);
         if (projName) projName.value = name.toUpperCase();
-        if (projNo) projNo.value = code.toUpperCase();
+        if (projNo) projNo.value = code4.toUpperCase();
     }
     document.addEventListener('DOMContentLoaded', function () {
         const cust = document.getElementById('customer_id');
@@ -1167,6 +1238,88 @@ include dirname(__DIR__) . '/includes/header.php';
         if (!isEdit && cust.value && !hasProj) {
             syncProjectFieldsFromCustomer();
         }
+    });
+    function syncOrderTypeFields() {
+        const ot = document.getElementById('order_type');
+        const instWrap = document.getElementById('installationScopeWrap');
+        const instChk = document.getElementById('installation_client_scope');
+        const scWrap = document.getElementById('siliconColorWrap');
+        const scSel = document.getElementById('silicon_color_id');
+        if (!ot) return;
+        const isRetail = String(ot.value || '').trim().toLowerCase() === 'retail';
+        if (instWrap) instWrap.style.display = isRetail ? 'none' : '';
+        if (isRetail && instChk) instChk.checked = false;
+        if (scWrap) scWrap.style.display = isRetail ? '' : 'none';
+        if (scSel) {
+            scSel.required = isRetail;
+            if (!isRetail) {
+                scSel.value = '';
+                if (window.jQuery && jQuery.fn.select2) {
+                    jQuery(scSel).val('').trigger('change.select2');
+                }
+            }
+        }
+    }
+    document.addEventListener('DOMContentLoaded', function () {
+        const ot = document.getElementById('order_type');
+        if (!ot) return;
+        if (window.jQuery && jQuery.fn.select2) {
+            jQuery(ot).on('change select2:select', syncOrderTypeFields);
+        } else {
+            ot.addEventListener('change', syncOrderTypeFields);
+        }
+        syncOrderTypeFields();
+
+        // Type-ahead on focused Select2 controls (e.g. Tab to Order Type -> type 'R' for Retail, Tab to Site Type -> type 'B' for Bungalow)
+        let typeBuf = '';
+        let typeTimer = null;
+        let lastEl = null;
+        document.addEventListener('keydown', function (e) {
+            const selSpan = e.target && e.target.closest ? e.target.closest('#productionOrderForm .select2-selection--single') : null;
+            if (!selSpan) return;
+            if (e.ctrlKey || e.altKey || e.metaKey) return;
+            const key = e.key || '';
+            if (key.length !== 1 || !/^[a-z0-9]$/i.test(key)) return;
+            const container = selSpan.closest('.select2-container');
+            if (!container || container.classList.contains('select2-container--open')) return;
+            const select = container.previousElementSibling;
+            if (!select || select.tagName !== 'SELECT' || select.disabled) return;
+
+            e.preventDefault();
+            e.stopPropagation();
+
+            if (lastEl !== select) {
+                typeBuf = '';
+                lastEl = select;
+            }
+            typeBuf += key.toLowerCase();
+            clearTimeout(typeTimer);
+            typeTimer = setTimeout(function () { typeBuf = ''; }, 700);
+
+            const opts = Array.from(select.options).filter(o => o.value !== '' && !o.disabled);
+            let match = opts.find(o => o.textContent.trim().toLowerCase().startsWith(typeBuf));
+            if (!match && typeBuf.length > 1) {
+                // Retry with just the latest character (or cycle if repeating same letter)
+                const ch = key.toLowerCase();
+                typeBuf = ch;
+                const sameStarts = opts.filter(o => o.textContent.trim().toLowerCase().startsWith(ch));
+                if (sameStarts.length > 1) {
+                    const curIdx = sameStarts.findIndex(o => o.value === select.value);
+                    match = sameStarts[(curIdx + 1) % sameStarts.length];
+                } else {
+                    match = sameStarts[0] || null;
+                }
+            }
+            if (match) {
+                if (window.jQuery && jQuery.fn.select2) {
+                    jQuery(select).val(match.value).trigger('change');
+                } else {
+                    select.value = match.value;
+                    select.dispatchEvent(new Event('change', { bubbles: true }));
+                }
+                selSpan.focus();
+            }
+        }, true);
     });
 })();
 </script>

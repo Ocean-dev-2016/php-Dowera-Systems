@@ -474,7 +474,7 @@ function ensurePendingProductionEntryNotifications(PDO $pdo, int $userId, bool $
         $uName = trim((string) ($uRow['name'] ?? ''));
         $uUser = trim((string) ($uRow['username'] ?? ''));
         $ordSt = $pdo->prepare("
-            SELECT po.id, po.project_no, po.project_name
+            SELECT po.id, po.project_no, po.project_name, COALESCE(po.installation_client_scope, 0) AS installation_client_scope
             FROM production_orders po
             WHERE COALESCE(po.is_active, 1) = 1
               AND (
@@ -494,7 +494,7 @@ function ensurePendingProductionEntryNotifications(PDO $pdo, int $userId, bool $
         $ordSt->execute([$userId, $uName, $uName, $uUser, $uUser, $userId, $userId, $userId]);
         $orders = $ordSt->fetchAll(PDO::FETCH_ASSOC) ?: [];
     } else {
-        $orders = $pdo->query("SELECT id, project_no, project_name FROM production_orders WHERE COALESCE(is_active, 1) = 1 ORDER BY id DESC LIMIT 200")->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        $orders = $pdo->query("SELECT id, project_no, project_name, COALESCE(installation_client_scope, 0) AS installation_client_scope FROM production_orders WHERE COALESCE(is_active, 1) = 1 ORDER BY id DESC LIMIT 200")->fetchAll(PDO::FETCH_ASSOC) ?: [];
     }
     $clearStmt = $pdo->prepare("
         UPDATE notifications
@@ -595,6 +595,10 @@ function ensurePendingProductionEntryNotifications(PDO $pdo, int $userId, bool $
     $pendingByProject = [];
     foreach ($orders as $o) {
         $oid = (int) $o['id'];
+        $isClientScope = !empty($o['installation_client_scope']);
+        if ($isClientScope && $roleSlug === 'final_measurement_planning') {
+            continue; // Gautam does not handle Client Scope orders
+        }
         if (!empty($holdOrderIds[$oid])) {
             continue;
         }
@@ -607,6 +611,7 @@ function ensurePendingProductionEntryNotifications(PDO $pdo, int $userId, bool $
         $miOk = $isStageSet('measurement_inform', $plans['measurement_inform'] ?? null);
         $fpaOk = $isStageSet('final_production_approval', $plans['final_production_approval'] ?? null);
         $dollyOk = $isStageSet('final_production_size', $plans['final_production_size'] ?? null);
+        $dollyCompleteOk = $dollyOk && !empty($plans['final_production_size']['complete_date']);
         $dishaOk = $isStageSet('production_report_print', $plans['production_report_print'] ?? null);
         $crossCheckOk = $isStageSet('production_report_cross_check', $plans['production_report_cross_check'] ?? null);
         $dispatchOk = $isStageSet('dispatch', $plans['dispatch'] ?? null);
@@ -616,17 +621,23 @@ function ensurePendingProductionEntryNotifications(PDO $pdo, int $userId, bool $
             if ($type === 'glass_ordered_qty' || $type === 'glass_exp_delivery' || $type === 'material_lifting' || $type === 'glass_lifting') {
                 continue; // removed — merged into other stages
             }
+            if ($isClientScope && $type === 'measurement_inform') {
+                continue; // hidden for everyone when Installation in Client Scope is checked
+            }
             $locked = false;
             if ($type === 'final_measurement') {
-                $locked = !$miOk;
-            } elseif (in_array($type, ['final_production_size', 'production_report_print'], true)) {
+                $locked = !$isClientScope && !$miOk;
+            } elseif ($type === 'final_production_size') {
                 $locked = !$fpaOk;
+            } elseif ($type === 'production_report_print') {
+                $locked = !$fpaOk || !$dollyCompleteOk;
             } elseif ($type === 'production_report_cross_check') {
                 $locked = !($dollyOk && $dishaOk);
             } elseif ($type === 'production_planning_report') {
                 $locked = !$crossCheckOk;
             } elseif ($type === 'installation') {
-                $locked = !$dispatchOk;
+                // Client Scope: installation is handled by Lead Person, so notify even before Dispatch.
+                $locked = !$isClientScope && !$dispatchOk;
             }
             if ($locked) {
                 continue;
@@ -2117,11 +2128,16 @@ function planningSharedViewTypes(?string $roleSlug = null): array {
             'glass_type_plant_site',
         ];
     }
-    // Jay: view FPA + Jyoti's Glass Order Status (date / vendor / estimation)
+    // Jay: view FPA + Jyoti's Glass Order Status + Cross check, Material Coating, Hardware Status, Fabrication, Quality Check
     if ($roleSlug === 'production_planning_report_planning') {
         return [
             'final_production_approval',
+            'production_report_cross_check',
+            'material_coating',
+            'hardware_status',
             'glass_order',
+            'fabrication',
+            'quality_check',
         ];
     }
     // Gautam: view Measurements + FPA + Final Production Size; entry = Final Measurement + Installation
@@ -2232,7 +2248,7 @@ function getUserPlanningAccess(PDO $pdo, ?int $userId = null): array {
  */
 function ensureProductionOrdersSchema(PDO $pdo): void {
     static $ready = false;
-    if ($ready || !empty($_SESSION['_prod_orders_schema_v9'])) {
+    if ($ready || !empty($_SESSION['_prod_orders_schema_v11'])) {
         $ready = true;
         return;
     }
@@ -2250,10 +2266,12 @@ function ensureProductionOrdersSchema(PDO $pdo): void {
             `customer_id` int(11) DEFAULT NULL,
             `lead_name` varchar(200) DEFAULT NULL,
             `coating_shade_id` int(11) DEFAULT NULL,
+            `silicon_color_id` int(11) DEFAULT NULL,
             `start_date` date DEFAULT NULL,
             `dispatch_date` date DEFAULT NULL,
             `status` enum('Pending','In Production','Completed') NOT NULL DEFAULT 'Pending',
             `site_clearance` tinyint(1) NOT NULL DEFAULT 0,
+            `installation_client_scope` tinyint(1) NOT NULL DEFAULT 0,
             `remark` text DEFAULT NULL,
             `is_active` tinyint(1) NOT NULL DEFAULT 1,
             `created_by` int(11) DEFAULT NULL,
@@ -2275,11 +2293,13 @@ function ensureProductionOrdersSchema(PDO $pdo): void {
     // Upgrade existing installs
     $cols = [
         'coating_shade_id' => "ALTER TABLE production_orders ADD COLUMN coating_shade_id INT(11) DEFAULT NULL AFTER lead_name",
-        'start_date' => "ALTER TABLE production_orders ADD COLUMN start_date DATE DEFAULT NULL AFTER coating_shade_id",
+        'silicon_color_id' => "ALTER TABLE production_orders ADD COLUMN silicon_color_id INT(11) DEFAULT NULL AFTER coating_shade_id",
+        'start_date' => "ALTER TABLE production_orders ADD COLUMN start_date DATE DEFAULT NULL AFTER silicon_color_id",
         'dispatch_date' => "ALTER TABLE production_orders ADD COLUMN dispatch_date DATE DEFAULT NULL AFTER start_date",
         'site_type_id' => "ALTER TABLE production_orders ADD COLUMN site_type_id INT(11) DEFAULT NULL AFTER project_name",
         'site_clearance' => "ALTER TABLE production_orders ADD COLUMN site_clearance TINYINT(1) NOT NULL DEFAULT 0 AFTER site_type_id",
-        'remark' => "ALTER TABLE production_orders ADD COLUMN remark TEXT DEFAULT NULL AFTER site_clearance",
+        'installation_client_scope' => "ALTER TABLE production_orders ADD COLUMN installation_client_scope TINYINT(1) NOT NULL DEFAULT 0 AFTER site_clearance",
+        'remark' => "ALTER TABLE production_orders ADD COLUMN remark TEXT DEFAULT NULL AFTER installation_client_scope",
         'order_no' => "ALTER TABLE production_orders ADD COLUMN order_no VARCHAR(80) DEFAULT NULL AFTER site_type_id",
         'order_type' => "ALTER TABLE production_orders ADD COLUMN order_type VARCHAR(20) DEFAULT NULL AFTER order_no",
         'parent_order_id' => "ALTER TABLE production_orders ADD COLUMN parent_order_id INT(11) DEFAULT NULL AFTER order_type",
@@ -2325,9 +2345,64 @@ function ensureProductionOrdersSchema(PDO $pdo): void {
         $_SESSION['_prod_orders_schema_v5'],
         $_SESSION['_prod_orders_schema_v6'],
         $_SESSION['_prod_orders_schema_v7'],
-        $_SESSION['_prod_orders_schema_v8']
+        $_SESSION['_prod_orders_schema_v8'],
+        $_SESSION['_prod_orders_schema_v10']
     );
-    $_SESSION['_prod_orders_schema_v9'] = 1;
+    $_SESSION['_prod_orders_schema_v11'] = 1;
+    $ready = true;
+}
+
+/**
+ * Ensure silicon_colors master table, default colors, and permissions exist (idempotent).
+ */
+function ensureSiliconColorsSchema(PDO $pdo): void {
+    static $ready = false;
+    if ($ready || !empty($_SESSION['_silicon_colors_ready_v1'])) {
+        $ready = true;
+        return;
+    }
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS `silicon_colors` (
+            `id` int(11) NOT NULL AUTO_INCREMENT,
+            `color_name` varchar(100) NOT NULL,
+            `description` text DEFAULT NULL,
+            `is_active` tinyint(1) DEFAULT 1,
+            `created_by` int(11) DEFAULT NULL,
+            `created_at` timestamp DEFAULT CURRENT_TIMESTAMP,
+            `updated_at` timestamp DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            PRIMARY KEY (`id`),
+            UNIQUE KEY `color_name` (`color_name`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    ");
+    $defaults = ['Black', 'White', 'Grey', 'Brown', 'Sales person will inform', 'Transparent'];
+    $insColor = $pdo->prepare("INSERT IGNORE INTO silicon_colors (color_name, is_active) VALUES (?, 1)");
+    foreach ($defaults as $c) {
+        $insColor->execute([$c]);
+    }
+    try {
+        $permSeed = [
+            ['silicon_colors', 'view', 'View Silicon Colors'],
+            ['silicon_colors', 'add', 'Add Silicon Color'],
+            ['silicon_colors', 'edit', 'Edit Silicon Color'],
+            ['silicon_colors', 'delete', 'Delete Silicon Color'],
+        ];
+        $insPerm = $pdo->prepare("INSERT IGNORE INTO permissions (module, permission_key, label) VALUES (?, ?, ?)");
+        foreach ($permSeed as $p) {
+            $insPerm->execute($p);
+        }
+        $permIds = $pdo->query("SELECT id FROM permissions WHERE module = 'silicon_colors'")->fetchAll(PDO::FETCH_COLUMN);
+        $roleIds = $pdo->query("SELECT id FROM roles WHERE role_slug IN ('super_admin','admin')")->fetchAll(PDO::FETCH_COLUMN);
+        if ($roleIds && $permIds) {
+            $link = $pdo->prepare("INSERT IGNORE INTO role_permissions (role_id, permission_id) VALUES (?, ?)");
+            foreach ($roleIds as $rid) {
+                foreach ($permIds as $pid) {
+                    $link->execute([(int) $rid, (int) $pid]);
+                }
+            }
+        }
+    } catch (Throwable $e) {
+    }
+    $_SESSION['_silicon_colors_ready_v1'] = 1;
     $ready = true;
 }
 

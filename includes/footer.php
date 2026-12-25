@@ -454,6 +454,10 @@ if (sidebar && sidebarToggle) {
         e.preventDefault();
         e.stopPropagation();
         ensureBrowserNotifPermission();
+        const willOpen = !dd.classList.contains('open');
+        if (willOpen && typeof window.closeTopbarSettings === 'function') {
+            window.closeTopbarSettings();
+        }
         dd.classList.toggle('open');
         if (dd.classList.contains('open')) refresh(false, true);
     });

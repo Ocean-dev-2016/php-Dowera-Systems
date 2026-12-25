@@ -2,6 +2,9 @@
 require_once dirname(__DIR__) . '/config/db.php';
 require_once dirname(__DIR__) . '/includes/functions.php';
 requireAuth();
+if (!empty($_SESSION['user_id'])) {
+    loadUserPermissions($pdo, (int) $_SESSION['user_id']);
+}
 requirePermission('attendance', 'view');
 
 $pageTitle = 'Attendance Management';
@@ -13,7 +16,7 @@ $toDate = $_GET['to_date'] ?? date('Y-m-d');
 
 // Fetch Users for filtering (if super admin)
 $roleSlug = $_SESSION['role_slug'] ?? ($_SESSION['role'] ?? '');
-$isManager = ($roleSlug === 'super_admin' || $roleSlug === 'admin');
+$isManager = ($roleSlug === 'super_admin' || $roleSlug === 'admin' || can('attendance', 'view_all'));
 $userId    = (int)$_SESSION['user_id'];
 $dealerId  = $_SESSION['dealer_id'] ?? null;
 $userIdFilter = isset($_GET['user_id']) ? (int)$_GET['user_id'] : null;
@@ -121,12 +124,6 @@ include '../includes/header.php';
                     </tr>
                 </thead>
                 <tbody>
-                    <?php if (empty($attendance)): ?>
-                    <tr>
-                        <td colspan="7" class="text-center py-5 text-muted">No attendance records found for this period.</td>
-                    </tr>
-                    <?php endif; ?>
-
                     <?php foreach ($attendance as $row): 
                         // Initial Calculation of Status
                         $configInTime = $row['config_in_time'] ?: '09:00:00';

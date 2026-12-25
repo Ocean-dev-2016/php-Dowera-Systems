@@ -271,7 +271,7 @@ $activeNav = $activeNav ?? '';
             <?php endif; ?>
         <?php endif; ?>
 
-        <?php if (can('dealers','view') || can('architects','view') || can('customers','view') || can('countries','view') || can('states','view') || can('cities','view') || can('sources','view') || can('site_types','view') || can('coating_shades','view') || can('glass_vendors','view') || can('planning_statuses','view')): ?>
+        <?php if (can('dealers','view') || can('architects','view') || can('customers','view') || can('countries','view') || can('states','view') || can('cities','view') || can('sources','view') || can('site_types','view') || can('coating_shades','view') || can('silicon_colors','view') || can('glass_vendors','view') || can('planning_statuses','view')): ?>
         <div class="nav-section-label mt-3">Masters</div>
             <?php if (can('dealers','view')): ?>
             <a href="<?= BASE_URL ?>pages/dealers.php" class="nav-item <?= ($activeNav==='dealers') ? 'active' : '' ?>">
@@ -325,6 +325,12 @@ $activeNav = $activeNav ?? '';
             <a href="<?= BASE_URL ?>pages/coating_shades.php" class="nav-item <?= ($activeNav==='coating_shades') ? 'active' : '' ?>">
                 <div class="nav-icon"><i class="bi bi-palette2"></i></div>
                 Coating Shades
+            </a>
+            <?php endif; ?>
+            <?php if (can('silicon_colors','view')): ?>
+            <a href="<?= BASE_URL ?>pages/silicon_colors.php" class="nav-item <?= ($activeNav==='silicon_colors') ? 'active' : '' ?>">
+                <div class="nav-icon"><i class="bi bi-droplet-half"></i></div>
+                Silicon Colors
             </a>
             <?php endif; ?>
             <?php if (can('glass_vendors','view')): ?>
@@ -642,8 +648,17 @@ $activeNav = $activeNav ?? '';
         const settingsDrop = document.getElementById('settingsDropdown');
         const settingsClose= document.getElementById('settingsClose');
 
-        function openSettings()  { settingsBtn.classList.add('active');  settingsDrop.classList.add('open'); }
+        function closeNotifications() {
+            const notifDrop = document.getElementById('notifDropdown');
+            if (notifDrop) notifDrop.classList.remove('open');
+        }
+        function openSettings()  {
+            closeNotifications();
+            settingsBtn.classList.add('active');
+            settingsDrop.classList.add('open');
+        }
         function closeSettings() { settingsBtn.classList.remove('active'); settingsDrop.classList.remove('open'); }
+        window.closeTopbarSettings = closeSettings;
 
         settingsBtn.addEventListener('click', (e) => {
             e.stopPropagation();

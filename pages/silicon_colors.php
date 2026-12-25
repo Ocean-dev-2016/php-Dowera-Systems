@@ -1,0 +1,213 @@
+<?php
+defined('BASEPATH') or define('BASEPATH', true);
+if (session_status() === PHP_SESSION_NONE) session_start();
+require_once __DIR__ . '/../config/db.php';
+require_once __DIR__ . '/../includes/functions.php';
+
+$pageTitle = 'Silicon Colors';
+$activeNav = 'silicon_colors';
+
+requireAuth();
+ensureSiliconColorsSchema($pdo);
+
+try {
+    $permIds = $pdo->query("SELECT id FROM permissions WHERE module = 'silicon_colors'")->fetchAll(PDO::FETCH_COLUMN);
+
+    // Grant to admin roles + current user's role
+    $roleIds = $pdo->query("SELECT id FROM roles WHERE role_slug IN ('super_admin','admin')")->fetchAll(PDO::FETCH_COLUMN);
+    $currentUserId = (int) ($_SESSION['user_id'] ?? 0);
+    if ($currentUserId > 0) {
+        $ur = $pdo->prepare("SELECT role_id FROM users WHERE id = ? LIMIT 1");
+        $ur->execute([$currentUserId]);
+        $currentRoleId = (int) ($ur->fetchColumn() ?: 0);
+        if ($currentRoleId > 0) {
+            $roleIds[] = $currentRoleId;
+        }
+    }
+    $roleIds = array_values(array_unique(array_map('intval', $roleIds)));
+
+    if ($roleIds && $permIds) {
+        $link = $pdo->prepare("INSERT IGNORE INTO role_permissions (role_id, permission_id) VALUES (?, ?)");
+        foreach ($roleIds as $rid) {
+            foreach ($permIds as $pid) {
+                $link->execute([(int) $rid, (int) $pid]);
+            }
+        }
+    }
+
+    if ($currentUserId > 0) {
+        loadUserPermissions($pdo, $currentUserId);
+    }
+} catch (Throwable $e) {
+}
+
+requirePermission('silicon_colors', 'view');
+
+$canAdd = can('silicon_colors', 'add');
+$canEdit = can('silicon_colors', 'edit');
+$canDelete = can('silicon_colors', 'delete');
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $action = $_POST['action'] ?? '';
+
+    if ($action === 'save' && ($canAdd || $canEdit)) {
+        $id = (int) ($_POST['id'] ?? 0);
+        $name = trim((string) ($_POST['color_name'] ?? ''));
+        $desc = trim((string) ($_POST['description'] ?? ''));
+
+        if ($name === '') {
+            setFlash('danger', 'Silicon Color Name is required');
+            redirect('pages/silicon_colors.php' . ($id > 0 ? '?edit=' . $id : ''));
+        }
+
+        $dup = $pdo->prepare("SELECT id FROM silicon_colors WHERE LOWER(color_name) = LOWER(?) AND id <> ? LIMIT 1");
+        $dup->execute([sanitize($name), $id]);
+        if ($dup->fetchColumn()) {
+            setFlash('danger', 'Silicon Color Name already exists');
+            redirect('pages/silicon_colors.php' . ($id > 0 ? '?edit=' . $id : ''));
+        }
+
+        if ($id > 0) {
+            requirePermission('silicon_colors', 'edit');
+            $stmt = $pdo->prepare("UPDATE silicon_colors SET color_name=?, description=?, is_active=? WHERE id=?");
+            $stmt->execute([sanitize($name), sanitize($desc), !empty($_POST['is_active']) ? 1 : 0, $id]);
+            setFlash('success', 'Silicon Color updated');
+        } else {
+            requirePermission('silicon_colors', 'add');
+            $stmt = $pdo->prepare("INSERT INTO silicon_colors (color_name, description, is_active, created_by) VALUES (?, ?, 1, ?)");
+            $stmt->execute([sanitize($name), sanitize($desc), (int) ($_SESSION['user_id'] ?? 0) ?: null]);
+            setFlash('success', 'Silicon Color added');
+        }
+
+        redirect('pages/silicon_colors.php');
+    }
+
+    if ($action === 'delete' && $canDelete) {
+        requirePermission('silicon_colors', 'delete');
+        $id = (int) ($_POST['id'] ?? 0);
+        if ($id > 0) {
+            $pdo->prepare("UPDATE silicon_colors SET is_active=0 WHERE id=?")->execute([$id]);
+            setFlash('success', 'Silicon Color deleted');
+        }
+        redirect('pages/silicon_colors.php');
+    }
+}
+
+$editId = (int) ($_GET['edit'] ?? 0);
+$editRow = null;
+if ($editId > 0 && $canEdit) {
+    $stmt = $pdo->prepare("SELECT * FROM silicon_colors WHERE id=?");
+    $stmt->execute([$editId]);
+    $editRow = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+}
+
+$rows = $pdo->query("
+    SELECT * FROM silicon_colors
+    ORDER BY is_active DESC, color_name ASC
+")->fetchAll(PDO::FETCH_ASSOC);
+
+require_once __DIR__ . '/../includes/header.php';
+?>
+
+<div class="page-content">
+    <div class="d-flex align-items-center justify-content-between mb-3">
+        <h5 class="mb-0">Silicon Color Master</h5>
+        <a class="btn btn-sm btn-outline-secondary" href="<?= BASE_URL ?>pages/production.php">Go to Production</a>
+    </div>
+
+    <div class="row g-3">
+        <div class="col-lg-4">
+            <div class="card p-3">
+                <h6 class="mb-3"><?= $editRow ? 'Edit Silicon Color' : 'Add Silicon Color' ?></h6>
+                <?php if (!$editRow && !$canAdd): ?>
+                    <div class="text-muted" style="font-size:0.85rem;">You do not have permission to add.</div>
+                <?php else: ?>
+                <form method="post">
+                    <input type="hidden" name="action" value="save">
+                    <input type="hidden" name="id" value="<?= (int) ($editRow['id'] ?? 0) ?>">
+
+                    <div class="mb-2">
+                        <label class="lms-label">Silicon Color Name</label>
+                        <input class="lms-control" type="text" name="color_name"
+                               value="<?= htmlspecialchars($editRow['color_name'] ?? '') ?>"
+                               required maxlength="100" placeholder="e.g. Black, White, Grey">
+                    </div>
+
+                    <div class="mb-2">
+                        <label class="lms-label">Description</label>
+                        <textarea class="lms-control" name="description" rows="3" maxlength="500"><?= htmlspecialchars($editRow['description'] ?? '') ?></textarea>
+                    </div>
+
+                    <?php if ($editRow): ?>
+                    <div class="form-check mb-3">
+                        <input class="form-check-input" type="checkbox" id="is_active" name="is_active" <?= !empty($editRow['is_active']) ? 'checked' : '' ?>>
+                        <label class="form-check-label" for="is_active">Active</label>
+                    </div>
+                    <?php endif; ?>
+
+                    <div class="d-flex gap-2">
+                        <button class="btn btn-danger" type="submit"><?= $editRow ? 'Update' : 'Create' ?></button>
+                        <?php if ($editRow): ?>
+                            <a class="btn btn-outline-secondary" href="<?= BASE_URL ?>pages/silicon_colors.php">Cancel</a>
+                        <?php endif; ?>
+                    </div>
+                </form>
+                <?php endif; ?>
+            </div>
+        </div>
+
+        <div class="col-lg-8">
+            <div class="card p-3">
+                <h6 class="mb-3">List</h6>
+                <div class="table-responsive">
+                    <table class="table table-sm align-middle mb-0" data-no-datatable="1">
+                        <thead>
+                            <tr>
+                                <th style="width:70px;">#</th>
+                                <th>Silicon Color Name</th>
+                                <th>Description</th>
+                                <th style="width:120px;">Status</th>
+                                <th style="width:180px;">Action</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                        <?php if (!$rows): ?>
+                            <tr>
+                                <td colspan="5" class="text-center text-muted py-4">No silicon colors yet.</td>
+                            </tr>
+                        <?php else: ?>
+                            <?php foreach ($rows as $i => $r): ?>
+                                <tr>
+                                    <td><?= $i + 1 ?></td>
+                                    <td class="fw-medium"><?= htmlspecialchars($r['color_name']) ?></td>
+                                    <td><?= htmlspecialchars($r['description'] ?? '') ?></td>
+                                    <td>
+                                        <span class="badge <?= !empty($r['is_active']) ? 'bg-success' : 'bg-secondary' ?>">
+                                            <?= !empty($r['is_active']) ? 'Active' : 'Inactive' ?>
+                                        </span>
+                                    </td>
+                                    <td class="d-flex gap-2">
+                                        <?php if ($canEdit): ?>
+                                            <a class="btn btn-sm btn-outline-primary" href="<?= BASE_URL ?>pages/silicon_colors.php?edit=<?= (int) $r['id'] ?>">Edit</a>
+                                        <?php endif; ?>
+                                        <?php if ($canDelete && !empty($r['is_active'])): ?>
+                                            <form method="post" data-confirm="Delete this silicon color?">
+                                                <input type="hidden" name="action" value="delete">
+                                                <input type="hidden" name="id" value="<?= (int) $r['id'] ?>">
+                                                <button class="btn btn-sm btn-outline-danger" type="submit">Delete</button>
+                                            </form>
+                                        <?php endif; ?>
+                                    </td>
+                                </tr>
+                            <?php endforeach; ?>
+                        <?php endif; ?>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<?php require_once __DIR__ . '/../includes/footer.php'; ?>
+

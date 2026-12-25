@@ -30,6 +30,22 @@ function ensureColumnExists(PDO $pdo, string $table, string $column, string $alt
     }
 }
 
+// 0. production_orders.installation_client_scope & silicon_color_id
+runMigrationStep($pdo, 'production_orders.installation_client_scope', fn($p) =>
+    ensureColumnExists($p, 'production_orders', 'installation_client_scope',
+        "ALTER TABLE `production_orders` ADD COLUMN `installation_client_scope` TINYINT(1) NOT NULL DEFAULT 0 AFTER `site_clearance`"),
+    $results
+);
+runMigrationStep($pdo, 'production_orders.silicon_color_id', fn($p) =>
+    ensureColumnExists($p, 'production_orders', 'silicon_color_id',
+        "ALTER TABLE `production_orders` ADD COLUMN `silicon_color_id` INT(11) DEFAULT NULL AFTER `coating_shade_id`"),
+    $results
+);
+runMigrationStep($pdo, 'silicon_colors table & defaults', function ($p) {
+    ensureSiliconColorsSchema($p);
+    return 'Ready (Black, White, Grey, Brown, Sales person will inform, Transparent)';
+}, $results);
+
 // 1. production_order_planning: Check List Sign (pending_side) + lifting columns + reason
 runMigrationStep($pdo, 'production_order_planning.reason', fn($p) =>
     ensureColumnExists($p, 'production_order_planning', 'reason',
