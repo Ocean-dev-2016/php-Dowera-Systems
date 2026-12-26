@@ -2826,6 +2826,13 @@ require_once __DIR__ . '/../includes/header.php';
                                     <?php
                                     $inqId = (int) $inq['id'];
                                     if (($inq['status'] ?? '') === 'Won'):
+                                        $inqLeadType = trim((string) ($inq['lead_type'] ?? ''));
+                                        if (empty($inq['customer_id']) && ($inqLeadType === '' || strcasecmp($inqLeadType, 'Other') === 0) && can('inquiries', 'edit') && can('customers', 'add')): ?>
+                                            <button type="button" class="inq-btn-convert" title="Convert to Customer"
+                                                onclick="doConvertRedirect('customers', <?= $inqId ?>)">
+                                                <i class="bi bi-person-plus-fill"></i>
+                                            </button>
+                                        <?php endif;
                                         $existingPoId = $productionOrderByInquiry[$inqId] ?? null;
                                         if ($existingPoId && can('production', 'edit')): ?>
                                             <a class="inq-btn-prod" title="Open Production Order"
@@ -3025,6 +3032,13 @@ require_once __DIR__ . '/../includes/header.php';
                     </div>
                     <div class="inq-card-actions">
                         <?php if (($inq['status'] ?? '') === 'Won'):
+                            $inqLeadType = trim((string) ($inq['lead_type'] ?? ''));
+                            if (empty($inq['customer_id']) && ($inqLeadType === '' || strcasecmp($inqLeadType, 'Other') === 0) && can('inquiries', 'edit') && can('customers', 'add')): ?>
+                                <button type="button" class="inq-btn-convert" title="Convert to Customer"
+                                    onclick="doConvertRedirect('customers', <?= (int) $inq['id'] ?>)">
+                                    <i class="bi bi-person-plus-fill"></i>
+                                </button>
+                            <?php endif;
                             $existingPoId = $productionOrderByInquiry[(int) $inq['id']] ?? null;
                             if ($existingPoId && can('production', 'edit')): ?>
                                 <a class="inq-btn-prod" title="Open Production Order"
@@ -3183,6 +3197,13 @@ require_once __DIR__ . '/../includes/header.php';
                                     </div>
                                     <div class="inq-actions">
                                         <?php if (($inq['status'] ?? '') === 'Won'):
+                                            $inqLeadType = trim((string) ($inq['lead_type'] ?? ''));
+                                            if (empty($inq['customer_id']) && ($inqLeadType === '' || strcasecmp($inqLeadType, 'Other') === 0) && can('inquiries', 'edit') && can('customers', 'add')): ?>
+                                                <button type="button" class="inq-btn-convert" title="Convert to Customer"
+                                                    onclick="doConvertRedirect('customers', <?= (int) $inq['id'] ?>)">
+                                                    <i class="bi bi-person-plus-fill"></i>
+                                                </button>
+                                            <?php endif;
                                             $existingPoId = $productionOrderByInquiry[(int) $inq['id']] ?? null;
                                             if ($existingPoId && can('production', 'edit')): ?>
                                                 <a class="inq-btn-prod" title="Open Production Order"

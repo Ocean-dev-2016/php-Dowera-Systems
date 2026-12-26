@@ -30,6 +30,7 @@ try {
         ['customers', 'view', 'View Customers'], ['customers', 'add', 'Add Customer'], ['customers', 'edit', 'Edit Customer'], ['customers', 'delete', 'Delete Customer'], ['customers', 'view_all', 'View All Customers'],
         ['dealers', 'view', 'View Dealers'], ['dealers', 'add', 'Add Dealer'], ['dealers', 'edit', 'Edit Dealer'], ['dealers', 'delete', 'Delete Dealer'],
         ['architects', 'view', 'View Architects'], ['architects', 'add', 'Add Architect'], ['architects', 'edit', 'Edit Architect'], ['architects', 'delete', 'Delete Architect'],
+        ['dashboard', 'view', 'View Dashboard'],
     ];
     $ins = $pdo->prepare("INSERT IGNORE INTO permissions (module, permission_key, label) VALUES (?,?,?)");
     foreach ($permSeed as $p) $ins->execute($p);
@@ -104,6 +105,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $desc
             ]);
             $currentRoleId = (int)$pdo->lastInsertId();
+            if ($currentRoleId <= 0) {
+                $find = $pdo->prepare("SELECT id FROM roles WHERE role_slug = ? LIMIT 1");
+                $find->execute([$roleSlug]);
+                $currentRoleId = (int) ($find->fetchColumn() ?: 0);
+            }
+            grantDefaultNewRolePermissions($pdo, $currentRoleId);
             setFlash('success', 'Role created successfully.');
         } elseif ($_POST['action'] === 'update_role') {
             requirePermission('roles', 'edit');

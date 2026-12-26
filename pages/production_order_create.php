@@ -889,6 +889,28 @@ include dirname(__DIR__) . '/includes/header.php';
 .po-form-card .lms-label .required {
     color: var(--red-primary);
 }
+.po-form-card .po-check-field {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 0.5rem;
+    min-height: 42px;
+    margin: 0;
+    padding: 0;
+}
+.po-form-card .po-check-field .form-check-input {
+    float: none;
+    margin: 0;
+    position: static;
+    flex: 0 0 auto;
+}
+.po-form-card .po-check-field .form-check-label {
+    margin: 0;
+    line-height: 1.2;
+}
+.po-form-card .po-install-scope-shift {
+    padding-left: 1.35rem;
+}
 .po-form-card .form-grid-2 {
     display: grid;
     grid-template-columns: 1fr 1fr;
@@ -1140,9 +1162,9 @@ body > .select2-container--bootstrap-5 {
                     </div>
 
                     <?php $isRetailInit = (strcasecmp((string) $formOrderType, 'Retail') === 0); ?>
-                    <div class="col-md-4" id="installationScopeWrap" style="<?= $isRetailInit ? 'display:none;' : '' ?>">
+                    <div class="col-md-4 po-install-scope-shift" id="installationScopeWrap" style="<?= $isRetailInit ? 'display:none;' : '' ?>">
                         <label class="lms-label">Installation Scope</label>
-                        <div class="form-check mt-2">
+                        <div class="po-check-field">
                             <input class="form-check-input" type="checkbox" name="installation_client_scope" id="installation_client_scope" value="1"
                                    <?= ($formInstallClientScope && !$isRetailInit) ? 'checked' : '' ?>>
                             <label class="form-check-label fw-semibold" for="installation_client_scope">Installation in Client Scope</label>
@@ -1164,7 +1186,7 @@ body > .select2-container--bootstrap-5 {
                     <?php if ($canSiteClearance): ?>
                     <div class="col-md-4">
                         <label class="lms-label">Site Clearance</label>
-                        <div class="form-check mt-2">
+                        <div class="po-check-field">
                             <input class="form-check-input" type="checkbox" name="site_clearance" id="site_clearance" value="1"
                                    <?= $formSiteClearance ? 'checked' : '' ?>>
                             <label class="form-check-label fw-semibold" for="site_clearance">Site Clearance done</label>

@@ -621,7 +621,7 @@ function ensurePendingProductionEntryNotifications(PDO $pdo, int $userId, bool $
             if ($type === 'glass_ordered_qty' || $type === 'glass_exp_delivery' || $type === 'material_lifting' || $type === 'glass_lifting') {
                 continue; // removed — merged into other stages
             }
-            if ($isClientScope && $type === 'measurement_inform') {
+            if ($isClientScope && in_array($type, ['measurement_inform', 'installation'], true)) {
                 continue; // hidden for everyone when Installation in Client Scope is checked
             }
             $locked = false;
@@ -889,6 +889,15 @@ function productionGrantPermission(PDO $pdo, int $roleId, int $permissionId): vo
         ->execute([productionNextRowId($pdo, 'role_permissions'), $roleId, $permissionId]);
 }
 
+/** New roles always start with Dashboard → View so login can land on the dashboard. */
+function grantDefaultNewRolePermissions(PDO $pdo, int $roleId): void {
+    if ($roleId <= 0) {
+        return;
+    }
+    $dashId = productionPermissionId($pdo, 'dashboard', 'view', 'View Dashboard');
+    productionGrantPermission($pdo, $roleId, $dashId);
+}
+
 /**
  * Separate submenu rights:
  * Production Dashboard → view
@@ -1011,8 +1020,8 @@ function ensureProductionPlanningSchema(PDO $pdo): void {
             `planning_type` varchar(50) NOT NULL,
             `old_status_id` int(11) DEFAULT NULL,
             `new_status_id` int(11) DEFAULT NULL,
-            `old_status_name` varchar(120) DEFAULT NULL,
-            `new_status_name` varchar(120) DEFAULT NULL,
+            `old_status_name` varchar(1000) DEFAULT NULL,
+            `new_status_name` varchar(1000) DEFAULT NULL,
             `changed_by` int(11) DEFAULT NULL,
             `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
             PRIMARY KEY (`id`),
@@ -1048,9 +1057,11 @@ function ensureProductionPlanningExtraCols(PDO $pdo): void {
     if ($ready) {
         return;
     }
-    if (!empty($_SESSION['_prod_plan_extra_cols_v12'])) {
+    if (!empty($_SESSION['_prod_plan_extra_cols_v15'])) {
         try {
-            $pdo->query("SELECT `hold_action` FROM production_order_planning LIMIT 1");
+            $pdo->query("SELECT `site_estimation_no` FROM production_order_planning LIMIT 1");
+            $pdo->query("SELECT `plant_status_id` FROM production_order_planning LIMIT 1");
+            $pdo->query("SELECT `site_status_id` FROM production_order_planning LIMIT 1");
             $ready = true;
             return;
         } catch (Throwable $e) {
@@ -1065,11 +1076,16 @@ function ensureProductionPlanningExtraCols(PDO $pdo): void {
         'site_qty' => "ALTER TABLE production_order_planning ADD COLUMN site_qty INT(11) DEFAULT NULL AFTER plant_qty",
         'vendor_id' => "ALTER TABLE production_order_planning ADD COLUMN vendor_id INT(11) DEFAULT NULL AFTER site_qty",
         'estimation_no' => "ALTER TABLE production_order_planning ADD COLUMN estimation_no VARCHAR(120) DEFAULT NULL AFTER vendor_id",
-        'reason' => "ALTER TABLE production_order_planning ADD COLUMN reason TEXT DEFAULT NULL AFTER estimation_no",
+        'site_order_date' => "ALTER TABLE production_order_planning ADD COLUMN site_order_date DATE DEFAULT NULL AFTER estimation_no",
+        'site_vendor_id' => "ALTER TABLE production_order_planning ADD COLUMN site_vendor_id INT(11) DEFAULT NULL AFTER site_order_date",
+        'site_estimation_no' => "ALTER TABLE production_order_planning ADD COLUMN site_estimation_no VARCHAR(120) DEFAULT NULL AFTER site_vendor_id",
+        'reason' => "ALTER TABLE production_order_planning ADD COLUMN reason TEXT DEFAULT NULL AFTER site_estimation_no",
         'frame_lifting' => "ALTER TABLE production_order_planning ADD COLUMN frame_lifting VARCHAR(40) DEFAULT NULL AFTER reason",
         'glass_lifting' => "ALTER TABLE production_order_planning ADD COLUMN glass_lifting VARCHAR(40) DEFAULT NULL AFTER frame_lifting",
         'pending_side' => "ALTER TABLE production_order_planning ADD COLUMN pending_side VARCHAR(20) DEFAULT NULL AFTER glass_lifting",
         'hold_action' => "ALTER TABLE production_order_planning ADD COLUMN hold_action TEXT DEFAULT NULL AFTER pending_side",
+        'plant_status_id' => "ALTER TABLE production_order_planning ADD COLUMN plant_status_id INT(11) DEFAULT NULL AFTER hold_action",
+        'site_status_id' => "ALTER TABLE production_order_planning ADD COLUMN site_status_id INT(11) DEFAULT NULL AFTER plant_status_id",
     ];
     foreach ($cols as $col => $ddl) {
         try {
@@ -1128,7 +1144,31 @@ function ensureProductionPlanningExtraCols(PDO $pdo): void {
         $_SESSION['_prod_plan_extra_cols_v10'],
         $_SESSION['_prod_plan_extra_cols_v11']
     );
-    $_SESSION['_prod_plan_extra_cols_v12'] = 1;
+    unset($_SESSION['_prod_plan_extra_cols_v12']);
+    unset($_SESSION['_prod_plan_extra_cols_v13']);
+    unset($_SESSION['_prod_plan_extra_cols_v14']);
+    // Existing Glass received rows: copy the saved shared status onto Plant and Site.
+    try {
+        $pdo->query("SELECT `plant_status_id` FROM production_order_planning LIMIT 1");
+        $pdo->exec("
+            UPDATE production_order_planning
+            SET plant_status_id = COALESCE(plant_status_id, status_id),
+                site_status_id = COALESCE(site_status_id, status_id)
+            WHERE planning_type = 'glass_received'
+              AND status_id IS NOT NULL
+              AND (plant_status_id IS NULL OR site_status_id IS NULL)
+        ");
+    } catch (Throwable $eGrStatus) {
+    }
+    try {
+        $histNameCol = $pdo->query("SHOW COLUMNS FROM production_planning_history LIKE 'new_status_name'")->fetch(PDO::FETCH_ASSOC);
+        $histNameType = strtolower((string) ($histNameCol['Type'] ?? ''));
+        if ($histNameType !== '' && strpos($histNameType, 'varchar(1000)') === false && strpos($histNameType, 'text') === false) {
+            $pdo->exec("ALTER TABLE production_planning_history MODIFY old_status_name VARCHAR(1000) DEFAULT NULL, MODIFY new_status_name VARCHAR(1000) DEFAULT NULL");
+        }
+    } catch (Throwable $eHistLen) {
+    }
+    $_SESSION['_prod_plan_extra_cols_v15'] = 1;
     $ready = true;
 }
 
@@ -1144,10 +1184,16 @@ function productionPlanningLookupMaps(PDO $pdo, array $planRows): array {
     foreach ($planRows as $r) {
         $sid = (int) ($r['status_id'] ?? 0);
         if ($sid > 0) $statusIds[$sid] = $sid;
+        $psid = (int) ($r['plant_status_id'] ?? 0);
+        if ($psid > 0) $statusIds[$psid] = $psid;
+        $ssid = (int) ($r['site_status_id'] ?? 0);
+        if ($ssid > 0) $statusIds[$ssid] = $ssid;
         $uid = (int) ($r['updated_by'] ?? 0);
         if ($uid > 0) $userIds[$uid] = $uid;
         $vid = (int) ($r['vendor_id'] ?? 0);
         if ($vid > 0) $vendorIds[$vid] = $vid;
+        $svid = (int) ($r['site_vendor_id'] ?? 0);
+        if ($svid > 0) $vendorIds[$svid] = $svid;
         $oid = (int) ($r['production_order_id'] ?? 0);
         if ($oid > 0) $orderIds[$oid] = $oid;
     }
@@ -1667,7 +1713,16 @@ function ensureRawMaterialPlanners(PDO $pdo): void {
         }
         $_SESSION['_marshal_removed_v1'] = 1;
     }
-    if ($ready || !empty($_SESSION['_planning_seeded_v35'])) {
+    // Gautam: Glass received Status (Site Received Qty) — keep mapped even after seed
+    try {
+        $gautamRoleId = (int) ($pdo->query("SELECT id FROM roles WHERE role_slug = 'final_measurement_planning' LIMIT 1")->fetchColumn() ?: 0);
+        if ($gautamRoleId > 0) {
+            $pdo->prepare("INSERT IGNORE INTO planning_type_roles (planning_type, role_id) VALUES ('glass_received', ?)")
+                ->execute([$gautamRoleId]);
+        }
+    } catch (Throwable $eGautamGlassRecv) {
+    }
+    if ($ready || !empty($_SESSION['_planning_seeded_v36'])) {
         $ready = true;
         return;
     }
@@ -1798,10 +1853,11 @@ function ensureRawMaterialPlanners(PDO $pdo): void {
                 $_SESSION['_planning_seeded_v31'],
                 $_SESSION['_planning_seeded_v32'],
                 $_SESSION['_planning_seeded_v33'],
-                $_SESSION['_planning_seeded_v34']
+                $_SESSION['_planning_seeded_v34'],
+                $_SESSION['_planning_seeded_v35']
             );
             unset($_SESSION['_prod_perm_loaded']);
-            $_SESSION['_planning_seeded_v35'] = 1;
+            $_SESSION['_planning_seeded_v36'] = 1;
             $ready = true;
             return;
         }
@@ -2039,6 +2095,7 @@ function ensureRawMaterialPlanners(PDO $pdo): void {
         $map->execute(['glass_order_intimation', $jayRole]);
         $map->execute(['glass_type_plant_site', $jayRole]);
         $map->execute(['glass_received', $jayRole]);
+        $map->execute(['glass_received', $fmRole]); // Gautam (Site Received Qty)
         $map->execute(['expected_completion', $jayRole]); // Jay (shared with Tejas)
         $map->execute(['packing', $jayRole]);
         $map->execute(['dispatch', $jayRole]);
@@ -2108,10 +2165,11 @@ function ensureRawMaterialPlanners(PDO $pdo): void {
             $_SESSION['_planning_seeded_v31'],
             $_SESSION['_planning_seeded_v32'],
             $_SESSION['_planning_seeded_v33'],
-            $_SESSION['_planning_seeded_v34']
+            $_SESSION['_planning_seeded_v34'],
+            $_SESSION['_planning_seeded_v35']
         );
         unset($_SESSION['_prod_perm_loaded']);
-        $_SESSION['_planning_seeded_v35'] = 1;
+        $_SESSION['_planning_seeded_v36'] = 1;
         $ready = true;
     } catch (Throwable $e) {
     }
@@ -2140,7 +2198,7 @@ function planningSharedViewTypes(?string $roleSlug = null): array {
             'quality_check',
         ];
     }
-    // Gautam: view Measurements + FPA + Final Production Size; entry = Final Measurement + Installation
+    // Gautam: view Measurements + FPA + Final Production Size; entry = Final Measurement + Installation + Glass received
     if ($roleSlug === 'final_measurement_planning') {
         return [
             'measurement_inform',

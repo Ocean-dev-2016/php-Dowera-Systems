@@ -617,6 +617,8 @@ function resetCustomerForm() {
     document.getElementById('assigned_to').value = CURRENT_USER_ID;
     document.getElementById('customer_is_active').checked = true;
     document.getElementById('converted_from_inq_id').value = '';
+    var remarksEl = document.getElementById('remarks');
+    if (remarksEl) remarksEl.rows = 2;
 }
 
 function editCustomer(c) {
@@ -635,6 +637,7 @@ function editCustomer(c) {
     document.getElementById('gst_no').value = c.gst_no || '';
     document.getElementById('assigned_to').value = (c.assigned_to === null || typeof c.assigned_to === 'undefined') ? '' : String(c.assigned_to);
     document.getElementById('remarks').value = c.remarks || '';
+    document.getElementById('remarks').rows = 2;
     document.getElementById('customer_is_active').checked = String(c.is_active) === '1';
 
     var country = document.getElementById('country_id');
@@ -792,6 +795,7 @@ document.addEventListener('DOMContentLoaded', function() {
     document.getElementById('address').value = cid.basic_address || '';
     if (document.getElementById('pincode')) document.getElementById('pincode').value = cid.basic_pincode || '';
     document.getElementById('remarks').value = (cid.notes || cid.remarks || '') + (cid.inquiry_no ? '\nConverted from Inquiry ' + cid.inquiry_no : '') + (cid.source_name ? '\nSource: ' + cid.source_name : '');
+    document.getElementById('remarks').rows = 4;
     document.getElementById('assigned_to').value = cid.assigned_to || '';
 
     // Load locations

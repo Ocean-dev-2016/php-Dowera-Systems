@@ -52,6 +52,29 @@ runMigrationStep($pdo, 'production_order_planning.reason', fn($p) =>
         "ALTER TABLE `production_order_planning` ADD COLUMN `reason` TEXT DEFAULT NULL AFTER `estimation_no`"),
     $results
 );
+runMigrationStep($pdo, 'production_order_planning.site_order_date', fn($p) =>
+    ensureColumnExists($p, 'production_order_planning', 'site_order_date',
+        "ALTER TABLE `production_order_planning` ADD COLUMN `site_order_date` DATE DEFAULT NULL AFTER `estimation_no`"),
+    $results
+);
+runMigrationStep($pdo, 'production_order_planning.site_vendor_id', fn($p) =>
+    ensureColumnExists($p, 'production_order_planning', 'site_vendor_id',
+        "ALTER TABLE `production_order_planning` ADD COLUMN `site_vendor_id` INT(11) DEFAULT NULL AFTER `site_order_date`"),
+    $results
+);
+runMigrationStep($pdo, 'production_order_planning.site_estimation_no', fn($p) =>
+    ensureColumnExists($p, 'production_order_planning', 'site_estimation_no',
+        "ALTER TABLE `production_order_planning` ADD COLUMN `site_estimation_no` VARCHAR(120) DEFAULT NULL AFTER `site_vendor_id`"),
+    $results
+);
+runMigrationStep($pdo, 'planning_type_roles.glass_received -> Gautam', function ($p) {
+    $fmRoleId = (int) ($p->query("SELECT id FROM roles WHERE role_slug = 'final_measurement_planning' LIMIT 1")->fetchColumn() ?: 0);
+    if ($fmRoleId > 0) {
+        $p->prepare("INSERT IGNORE INTO planning_type_roles (planning_type, role_id) VALUES ('glass_received', ?)")->execute([$fmRoleId]);
+        return 'Mapped glass_received to Gautam';
+    }
+    return 'Role not found (skipped)';
+}, $results);
 
 runMigrationStep($pdo, 'production_order_planning.remark→reason', function ($p) {
     try {
