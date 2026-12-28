@@ -413,7 +413,7 @@ include '../includes/header.php';
                         <?php if (can('customers','edit') || can('customers','delete')): ?>
                         <td class="text-end pe-4">
                             <?php if (can('customers','edit')): ?>
-                                <button class="btn btn-sm btn-outline-primary me-1" onclick='editCustomer(<?= json_encode($c, JSON_UNESCAPED_SLASHES); ?>)'>
+                                <button class="btn btn-sm btn-outline-primary me-1" onclick='editCustomer(<?= json_encode($c, JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>)'>
                                     <i class="bi bi-pencil"></i>
                                 </button>
                             <?php endif; ?>

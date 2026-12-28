@@ -2926,6 +2926,14 @@ if ($filterOrderType === '' || strcasecmp($filterOrderType, 'All') === 0) {
 } elseif (!in_array($filterOrderType, $orderTypeFilterOptions, true)) {
     $filterOrderType = 'All';
 }
+$fpaFilterOptions = [
+    'done' => 'Entry Done',
+    'none' => 'Entry Pending',
+];
+$filterFpa = trim((string) ($_GET['fpa'] ?? ''));
+if (!isset($fpaFilterOptions[$filterFpa])) {
+    $filterFpa = 'All';
+}
 $sortBy = trim((string) ($_GET['sort'] ?? 'order_no_desc'));
 $allowedSorts = ['order_no_asc', 'order_no_desc'];
 if (!in_array($sortBy, $allowedSorts, true)) {
@@ -3020,6 +3028,15 @@ if ($filterOrderType !== '' && $filterOrderType !== 'All') {
     $where[] = 'order_type = ?';
     $params[] = $filterOrderType;
 }
+if ($filterFpa !== 'All') {
+    $fpaExists = $filterFpa === 'done' ? 'EXISTS' : 'NOT EXISTS';
+    $where[] = "$fpaExists (
+        SELECT 1 FROM production_order_planning fpa
+        JOIN planning_status_masters fpas ON fpas.id = fpa.status_id
+        WHERE fpa.production_order_id = production_orders.id
+          AND fpa.planning_type = 'final_production_approval'
+    )";
+}
 // Date range filter: Dispatch Date (fallback Start Date)
 // From / To Date → Created Date (created_at)
 if ($filterDateFrom !== '' && $filterDateTo !== '') {
@@ -3087,7 +3104,7 @@ $stmt->execute($params);
 $orders = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
 // Site Clearance Pending: keep parent + sub family together (same nesting as Production Orders)
-if (!empty($isSiteClearancePendingView) && $orders) {
+if (!empty($isSiteClearancePendingView) && $orders && $filterFpa === 'All') {
     $haveIds = [];
     foreach ($orders as $oFam) {
         $hid = (int) ($oFam['id'] ?? 0);
@@ -5392,6 +5409,15 @@ html:not([data-theme="light"]) .prod-hold-action-text {
                     <option value="Completed" <?= $filterStatus === 'Completed' ? 'selected' : '' ?>>Completed</option>
                 </select>
             </div>
+            <div class="col-md-2 col-6 prod-filter-fpa">
+                <label class="form-label text-muted small fw-bold mb-1">Final Approval</label>
+                <select name="fpa" id="prodFilterFpa" class="form-select js-select2" data-placeholder="Final Approval" data-search="off" data-allow-clear="off">
+                    <option value="All" <?= $filterFpa === 'All' ? 'selected' : '' ?>>All</option>
+                    <?php foreach ($fpaFilterOptions as $fpaOptKey => $fpaOptName): ?>
+                        <option value="<?= $fpaOptKey ?>" <?= $filterFpa === $fpaOptKey ? 'selected' : '' ?>><?= $fpaOptName ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
             <div class="col-md-2 col-6 prod-filter-sort">
                 <label class="form-label text-muted small fw-bold mb-1">Sort by Order No.</label>
                 <select name="sort" id="prodFilterSort" class="form-select js-select2" data-placeholder="Sort" data-search="off" data-allow-clear="off">
@@ -5463,6 +5489,13 @@ html:not([data-theme="light"]) .prod-hold-action-text {
             width: 100% !important;
             max-width: 140px;
         }
+        .prod-filter-fpa {
+            max-width: 165px;
+        }
+        .prod-filter-fpa .select2-container {
+            width: 100% !important;
+            max-width: 165px;
+        }
         .prod-filter-clearance {
             max-width: 140px;
         }
@@ -5488,6 +5521,8 @@ html:not([data-theme="light"]) .prod-hold-action-text {
             .prod-filter-sort,
             .prod-filter-status,
             .prod-filter-clearance,
+            .prod-filter-fpa,
+            .prod-filter-fpa .select2-container,
             .prod-filter-date,
             .prod-filter-reset-wrap { max-width: none; }
             .prod-filter-ordertype .select2-container,
@@ -5505,6 +5540,7 @@ html:not([data-theme="light"]) .prod-hold-action-text {
                 work: 'All',
                 clearance: <?= !empty($isSiteClearancePendingView) ? "'No'" : "''" ?>,
                 status: <?= !empty($isSiteClearancePendingView) ? "'All'" : "'Pending'" ?>,
+                fpa: 'All',
                 sort: 'order_no_desc',
                 date_from: '',
                 date_to: ''
@@ -5520,6 +5556,7 @@ html:not([data-theme="light"]) .prod-hold-action-text {
                 var work = val(document.getElementById('prodFilterWork')) || 'All';
                 var clearance = val(document.getElementById('prodFilterClearance')) || 'All';
                 var status = val(document.getElementById('prodFilterStatus')) || 'All';
+                var fpa = val(document.getElementById('prodFilterFpa')) || 'All';
                 var sort = val(document.getElementById('prodFilterSort')) || 'order_no_desc';
                 var df = val(document.getElementById('prodFilterDateFrom'));
                 var dt = val(document.getElementById('prodFilterDateTo'));
@@ -5532,6 +5569,7 @@ html:not([data-theme="light"]) .prod-hold-action-text {
                     || work !== DEFAULTS.work
                     || (DEFAULTS.clearance !== '' && clearance !== DEFAULTS.clearance)
                     || status !== DEFAULTS.status
+                    || fpa !== DEFAULTS.fpa
                     || sort !== DEFAULTS.sort
                     || df !== DEFAULTS.date_from
                     || dt !== DEFAULTS.date_to;
@@ -5571,7 +5609,7 @@ html:not([data-theme="light"]) .prod-hold-action-text {
                         }
                     });
                 }
-                ['prodFilterOrderType', 'prodFilterWork', 'prodFilterClearance', 'prodFilterStatus', 'prodFilterSort', 'prodFilterDateFrom', 'prodFilterDateTo'].forEach(function (id) {
+                ['prodFilterOrderType', 'prodFilterWork', 'prodFilterClearance', 'prodFilterStatus', 'prodFilterFpa', 'prodFilterSort', 'prodFilterDateFrom', 'prodFilterDateTo'].forEach(function (id) {
                     var el = document.getElementById(id);
                     if (!el) return;
                     el.addEventListener('change', function () {
@@ -5580,7 +5618,7 @@ html:not([data-theme="light"]) .prod-hold-action-text {
                     });
                 });
                 if (window.jQuery) {
-                    jQuery('#prodFilterOrderType, #prodFilterWork, #prodFilterClearance, #prodFilterStatus, #prodFilterSort')
+                    jQuery('#prodFilterOrderType, #prodFilterWork, #prodFilterClearance, #prodFilterStatus, #prodFilterFpa, #prodFilterSort')
                         .on('change select2:select select2:clear', function () {
                             syncReset();
                             submitForm();
