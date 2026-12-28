@@ -365,11 +365,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
+foreach (['inquiry_id', 'assigned_to', 'status', 'followup_status_id'] as $filterKey) {
+    if (($_GET[$filterKey] ?? null) === 'all') {
+        unset($_GET[$filterKey]);
+    }
+}
 $filterInquiryId = (int)($_GET['inquiry_id'] ?? 0);
 $filterStatus = trim((string)($_GET['status'] ?? ''));
 $filterFollowupStatusId = (int)($_GET['followup_status_id'] ?? 0);
 $filterFrom = trim((string)($_GET['from'] ?? ''));
 $filterTo = trim((string)($_GET['to'] ?? ''));
+$filterAssigned = trim((string)($_GET['assigned_to'] ?? ''));
 
 $inqWhere = ["i.is_active = 1"];
 $inqParams = [];
@@ -434,6 +440,32 @@ if ($roleSlug === 'dealer' && $dealerId) {
     $params[] = $userId;
     $params[] = $userId;
 }
+
+$assigneeStmt = $pdo->prepare("
+    SELECT DISTINCT u.id, u.name
+    FROM followups f
+    JOIN inquiries i ON i.id = f.inquiry_id
+    LEFT JOIN users u ON u.id = i.assigned_to
+    WHERE " . implode(" AND ", $where) . "
+    ORDER BY u.name
+");
+$assigneeStmt->execute($params);
+$assignees = [];
+$hasUnassigned = false;
+foreach ($assigneeStmt->fetchAll(PDO::FETCH_ASSOC) as $assignee) {
+    if (empty($assignee['id'])) {
+        $hasUnassigned = true;
+        continue;
+    }
+    $assignees[] = $assignee;
+}
+
+if ($filterAssigned === 'unassigned') {
+    $where[] = "(i.assigned_to IS NULL OR i.assigned_to = 0 OR NOT EXISTS (SELECT 1 FROM users ua WHERE ua.id = i.assigned_to))";
+} elseif ((int)$filterAssigned > 0) {
+    $where[] = "i.assigned_to = ?";
+    $params[] = (int)$filterAssigned;
+}
 if ($filterInquiryId > 0) {
     $where[] = "f.inquiry_id = ?";
     $params[] = $filterInquiryId;
@@ -474,7 +506,8 @@ $sql = "
         fs.color2 AS followup_status_color2,
         fs.text_color AS followup_status_text_color,
         done.name AS done_by_name,
-        cre.name AS created_by_name
+        cre.name AS created_by_name,
+        asg.name AS assigned_name
     FROM followups f
     JOIN inquiries i ON i.id = f.inquiry_id
     LEFT JOIN dealers d ON i.dealer_id = d.id
@@ -483,6 +516,7 @@ $sql = "
     LEFT JOIN inquiry_statuses fs ON fs.id = f.followup_status_id
     LEFT JOIN users done ON done.id = f.done_by
     LEFT JOIN users cre ON cre.id = f.created_by
+    LEFT JOIN users asg ON asg.id = i.assigned_to
 ";
 if ($where) {
     $sql .= " WHERE " . implode(" AND ", $where);
@@ -506,12 +540,68 @@ require_once __DIR__ . '/../includes/header.php';
         </div>
     </div>
 
+    <style>
+        .fu-filter-form {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 0.5rem;
+            align-items: end;
+        }
+        .fu-filter-form > div { min-width: 0; }
+        .fu-filter-form .lms-label { white-space: nowrap; }
+        .fu-filter-actions { grid-column: 1 / -1; display: flex; gap: 0.5rem; }
+        .fu-filter-actions .btn { white-space: nowrap; }
+        body > .select2-container--bootstrap-5 {
+            width: auto !important;
+            min-width: 220px;
+            max-width: min(420px, calc(100vw - 24px));
+        }
+        .fu-filter-form .select2-container--bootstrap-5 .select2-selection--single,
+        .fu-edit-form .select2-container--bootstrap-5 .select2-selection--single {
+            min-height: 42px !important;
+            height: 42px !important;
+            border-radius: var(--radius-sm);
+        }
+        .fu-filter-form .select2-container--bootstrap-5 .select2-selection--single .select2-selection__rendered,
+        .fu-edit-form .select2-container--bootstrap-5 .select2-selection--single .select2-selection__rendered {
+            display: block !important;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .fu-filter-form .select2-selection__placeholder { color: var(--text-primary) !important; }
+        .fu-filter-form .lms-control,
+        .fu-edit-form input.lms-control { height: 42px; }
+        .fu-filter-actions .btn { height: 42px; display: inline-flex; align-items: center; }
+        @media (max-width: 575.98px) {
+            .fu-filter-form { grid-template-columns: minmax(0, 1fr); }
+        }
+        @media (min-width: 1200px) {
+            .fu-filter-form {
+                grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1fr) auto;
+            }
+            .fu-filter-actions { grid-column: auto; }
+            .fu-filter-form .lms-control {
+                padding-left: 0.6rem;
+                font-size: 0.8rem;
+                height: 42px;
+            }
+            .fu-filter-form select.lms-control { padding-right: 1.4rem; background-position: right 0.45rem center; }
+            .fu-filter-form .select2-container--bootstrap-5 .select2-selection--single {
+                padding: 0 1.6rem 0 0.6rem !important;
+                font-size: 0.8rem;
+                background-position: right 0.45rem center;
+            }
+            .fu-filter-form input.lms-control { padding-right: 0.4rem; }
+            .fu-filter-actions .btn { height: 42px; display: inline-flex; align-items: center; padding: 0 0.75rem; font-size: 0.8rem; }
+        }
+    </style>
     <div class="card p-3 mb-3">
-        <form method="get" class="row g-2 align-items-end">
-            <div class="col-lg-3 col-md-6">
+        <form method="get" class="fu-filter-form">
+            <div>
                 <label class="lms-label">Inquiry</label>
-                <select class="lms-control" name="inquiry_id">
-                    <option value="">All Inquiries</option>
+                <select class="lms-control js-select2" name="inquiry_id" data-placeholder="All Inquiries" data-allow-clear="off">
+                    <option value="all">All Inquiries</option>
                     <?php foreach ($inquiries as $inq): ?>
                         <option value="<?= (int)$inq['id'] ?>" <?= $filterInquiryId === (int)$inq['id'] ? 'selected' : '' ?>>
                             <?= htmlspecialchars($inq['inquiry_no'] . ' - ' . $inq['lead_name']) ?>
@@ -519,19 +609,33 @@ require_once __DIR__ . '/../includes/header.php';
                     <?php endforeach; ?>
                 </select>
             </div>
-            <div class="col-lg-2 col-md-6">
+            <div>
+                <label class="lms-label">Assigned To</label>
+                <select class="lms-control js-select2" name="assigned_to" data-placeholder="All Staff" data-allow-clear="off">
+                    <option value="all">All Staff</option>
+                    <?php foreach ($assignees as $assignee): ?>
+                        <option value="<?= (int)$assignee['id'] ?>" <?= (int)$filterAssigned === (int)$assignee['id'] ? 'selected' : '' ?>>
+                            <?= htmlspecialchars((string)$assignee['name']) ?>
+                        </option>
+                    <?php endforeach; ?>
+                    <?php if ($hasUnassigned || $filterAssigned === 'unassigned'): ?>
+                        <option value="unassigned" <?= $filterAssigned === 'unassigned' ? 'selected' : '' ?>>Unassigned</option>
+                    <?php endif; ?>
+                </select>
+            </div>
+            <div>
                 <label class="lms-label">Workflow Status</label>
-                <select class="lms-control" name="status">
-                    <option value="">All</option>
+                <select class="lms-control js-select2" name="status" data-placeholder="All" data-allow-clear="off" data-search="off">
+                    <option value="all">All</option>
                     <?php foreach ($workflowStatuses as $st): ?>
                         <option value="<?= $st ?>" <?= $filterStatus === $st ? 'selected' : '' ?>><?= $st ?></option>
                     <?php endforeach; ?>
                 </select>
             </div>
-            <div class="col-lg-3 col-md-6">
+            <div>
                 <label class="lms-label">Follow-up Status</label>
-                <select class="lms-control" name="followup_status_id">
-                    <option value="">All</option>
+                <select class="lms-control js-select2" name="followup_status_id" data-placeholder="All" data-allow-clear="off">
+                    <option value="all">All</option>
                     <?php foreach ($followupStatuses as $fs): ?>
                         <option value="<?= (int)$fs['id'] ?>" <?= $filterFollowupStatusId === (int)$fs['id'] ? 'selected' : '' ?>>
                             <?= htmlspecialchars($fs['status_name']) ?>
@@ -539,36 +643,35 @@ require_once __DIR__ . '/../includes/header.php';
                     <?php endforeach; ?>
                 </select>
             </div>
-            <div class="col-lg-2 col-md-6">
+            <div>
                 <label class="lms-label">From Date</label>
                 <input class="lms-control" type="date" name="from" value="<?= htmlspecialchars($filterFrom) ?>">
             </div>
-            <div class="col-lg-2 col-md-6">
+            <div>
                 <label class="lms-label">To Date</label>
                 <input class="lms-control" type="date" name="to" value="<?= htmlspecialchars($filterTo) ?>">
             </div>
-            <div class="col-12 d-flex gap-2">
+            <div class="fu-filter-actions">
                 <button class="btn btn-danger" type="submit">Apply Filters</button>
                 <a class="btn btn-outline-secondary" href="<?= BASE_URL ?>pages/followups.php">Reset</a>
             </div>
         </form>
     </div>
 
+    <?php $showFollowupForm = ($editRow || $canAdd); ?>
     <div class="row g-3">
+        <?php if ($showFollowupForm): ?>
         <div class="col-lg-4">
             <div class="card p-3">
                 <h6 class="mb-3"><?= $editRow ? 'Edit Follow-up' : 'Add Follow-up' ?></h6>
-                <?php if (!$editRow && !$canAdd): ?>
-                    <div class="text-muted" style="font-size:0.85rem;">You do not have permission to add follow-ups.</div>
-                <?php else: ?>
-                <form method="post">
+                <form method="post" class="fu-edit-form">
                     <input type="hidden" name="action" value="save">
                     <input type="hidden" name="id" value="<?= (int)($editRow['id'] ?? 0) ?>">
                     <input type="hidden" name="return_q" value="<?= htmlspecialchars($returnQuery) ?>">
 
                     <div class="mb-2">
                         <label class="lms-label">Inquiry <span class="required">*</span></label>
-                        <select class="lms-control" name="inquiry_id" required>
+                        <select class="lms-control js-select2" name="inquiry_id" required data-placeholder="Select Inquiry">
                             <option value="">Select Inquiry</option>
                             <?php foreach ($inquiries as $inq): ?>
                                 <?php
@@ -595,7 +698,7 @@ require_once __DIR__ . '/../includes/header.php';
                     <div class="row g-2 mt-1">
                         <div class="col-6">
                             <label class="lms-label">Type</label>
-                            <select class="lms-control" name="followup_type">
+                            <select class="lms-control js-select2" name="followup_type" data-placeholder="Select Type" data-allow-clear="off" data-search="off">
                                 <?php foreach ($followupTypes as $tp): ?>
                                     <option value="<?= $tp ?>" <?= (($editRow['followup_type'] ?? 'Call') === $tp) ? 'selected' : '' ?>><?= $tp ?></option>
                                 <?php endforeach; ?>
@@ -603,7 +706,7 @@ require_once __DIR__ . '/../includes/header.php';
                         </div>
                         <div class="col-6">
                             <label class="lms-label">Workflow Status</label>
-                            <select class="lms-control" name="status">
+                            <select class="lms-control js-select2" name="status" data-placeholder="Select Status" data-allow-clear="off" data-search="off">
                                 <?php foreach ($workflowStatuses as $st): ?>
                                     <option value="<?= $st ?>" <?= (($editRow['status'] ?? 'Scheduled') === $st) ? 'selected' : '' ?>><?= $st ?></option>
                                 <?php endforeach; ?>
@@ -613,7 +716,7 @@ require_once __DIR__ . '/../includes/header.php';
 
                     <div class="mb-2 mt-2">
                         <label class="lms-label">Follow-up Status</label>
-                        <select class="lms-control" name="followup_status_id">
+                        <select class="lms-control js-select2" name="followup_status_id" data-placeholder="Select Status">
                             <option value="">Select Status</option>
                             <?php foreach ($followupStatuses as $fs): ?>
                                 <?php
@@ -653,11 +756,11 @@ require_once __DIR__ . '/../includes/header.php';
                         <?php endif; ?>
                     </div>
                 </form>
-                <?php endif; ?>
             </div>
         </div>
+        <?php endif; ?>
 
-        <div class="col-lg-8">
+        <div class="<?= $showFollowupForm ? 'col-lg-8' : 'col-12' ?>">
             <div class="card p-3">
                 <h6 class="mb-3">Follow-up List</h6>
                 <div class="table-responsive">
@@ -666,6 +769,7 @@ require_once __DIR__ . '/../includes/header.php';
                             <tr>
                                 <th style="width:60px;">#</th>
                                 <th>Inquiry</th>
+                                <th style="width:130px;">Assigned To</th>
                                 <th style="width:150px;">Follow-up</th>
                                 <th style="width:100px;">Type</th>
                                 <th style="width:110px;">Workflow</th>
@@ -689,6 +793,7 @@ require_once __DIR__ . '/../includes/header.php';
                                     <div class="fw-semibold"><?= htmlspecialchars($r['inquiry_no']) ?></div>
                                     <div class="text-muted" style="font-size:0.75rem;"><?= htmlspecialchars((string)$r['lead_name']) ?></div>
                                 </td>
+                                <td><?= htmlspecialchars((string)($r['assigned_name'] ?: '-')) ?></td>
                                 <td>
                                     <div><?= date('d M Y', strtotime($r['followup_date'])) ?></div>
                                     <div class="text-muted" style="font-size:0.75rem;"><?= $r['followup_time'] ? date('h:i A', strtotime((string)$r['followup_time'])) : '-' ?></div>

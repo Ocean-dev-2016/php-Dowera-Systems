@@ -919,7 +919,11 @@ if ($isAjaxLive) {
             $out[] = $item;
         }
         $fpaHolds = [];
+        $fpaApproved = [];
         if ($orderIds) {
+            foreach ($orderIds as $fpaOid) {
+                $fpaApproved[(string) $fpaOid] = 0;
+            }
             $phHold = implode(',', array_fill(0, count($orderIds), '?'));
             $holdLive = $pdo->prepare("
                 SELECT pop.production_order_id, pps.status_name, pop.updated_at
@@ -935,10 +939,12 @@ if ($isAjaxLive) {
                 if ($holdOid <= 0) {
                     continue;
                 }
-                $fpaHolds[(string) $holdOid] = (strtolower(trim((string) ($holdRow['status_name'] ?? ''))) === 'hold') ? 1 : 0;
+                $fpaLiveName = strtolower(trim((string) ($holdRow['status_name'] ?? '')));
+                $fpaHolds[(string) $holdOid] = ($fpaLiveName === 'hold') ? 1 : 0;
+                $fpaApproved[(string) $holdOid] = in_array($fpaLiveName, ['go ahead', 'priority'], true) ? 1 : 0;
             }
         }
-        echo json_encode(['ok' => true, 'rows' => $out, 'fpa_holds' => $fpaHolds, 'ts' => time()]);
+        echo json_encode(['ok' => true, 'rows' => $out, 'fpa_holds' => $fpaHolds, 'fpa_approved' => $fpaApproved, 'ts' => time()]);
     } catch (Throwable $e) {
         echo json_encode(['ok' => false, 'rows' => [], 'msg' => $e->getMessage()]);
     }
@@ -1171,6 +1177,9 @@ foreach ($planningColumns as $qcPriorKey => $_qcPriorLbl) {
 }
 $dateOnlyStages = ['final_production_size', 'production_report_print', 'production_report_cross_check'];
 $dispatchGateStages = ['installation'];
+// Every stage after Final Production Approval waits for Go ahead / Priority
+$planningColumnKeys = array_keys($planningColumns);
+$fpaGateStages = array_slice($planningColumnKeys, (int) array_search('final_production_approval', $planningColumnKeys, true) + 1);
 
 /** First missing stage before Quality Check (null = all set). Glass order path skipped for NA / Customer Scope. */
 $findQcMissingPrior = static function (array $planCellsAll) use ($qcPriorTypes, $planningColumns, $planningStageOwners): ?array {
@@ -1637,7 +1646,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     throw new Exception('Final Production Approval is on Hold. You cannot update entries.');
                 }
             }
-            // Size / Print stages unlock only after Final Production Approval entry
+            // Stages after Final Production Approval unlock only on Go ahead / Priority
             // Super admin may bypass stage gates (UI already unlocks for them)
             $bypassGates = (($_SESSION['role_slug'] ?? '') === 'super_admin');
             // Gautam Final Measurement unlocks only after Marshal/Lead Informing to take Measurements (ignored for Client Scope orders)
@@ -1648,11 +1657,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     throw new Exception('Informing to take Measurements must be set before Final Measurement entry.');
                 }
             }
-            if (!$bypassGates && in_array($type, ['final_production_size', 'production_report_print'], true)) {
-                $fpaChk = $pdo->prepare("SELECT status_id FROM production_order_planning WHERE production_order_id = ? AND planning_type = 'final_production_approval' AND status_id IS NOT NULL LIMIT 1");
+            if (!$bypassGates && in_array($type, $fpaGateStages, true)) {
+                $fpaChk = $pdo->prepare("
+                    SELECT pps.status_name
+                    FROM production_order_planning pop
+                    JOIN planning_status_masters pps ON pps.id = pop.status_id
+                    WHERE pop.production_order_id = ? AND pop.planning_type = 'final_production_approval'
+                    ORDER BY pop.updated_at DESC
+                    LIMIT 1
+                ");
                 $fpaChk->execute([$orderId]);
-                if (!(int) $fpaChk->fetchColumn()) {
-                    throw new Exception('Final Production Approval must be set before this entry.');
+                $fpaChkName = strtolower(trim((string) ($fpaChk->fetchColumn() ?: '')));
+                if (!in_array($fpaChkName, ['go ahead', 'priority'], true)) {
+                    throw new Exception('Final Production Approval must be Go ahead or Priority before this entry.');
                 }
             }
             if (!$bypassGates && $type === 'production_report_print') {
@@ -6066,7 +6083,7 @@ $planOwners = [
             }
         }
         $measurementInformUnlocked = !empty($planCellsAll['measurement_inform']['set']) || $isSuperAdmin || $isClientScopeInstall;
-        $fpaUnlocked = !empty($planCellsAll['final_production_approval']['set']) || $isSuperAdmin;
+        $fpaUnlocked = in_array(strtolower(trim((string) ($o['final_production_approval_status_name'] ?? ''))), ['go ahead', 'priority'], true) || $isSuperAdmin;
         $fpsCompleteDone = !empty($planCellsAll['final_production_size']['complete_date'])
             || strcasecmp(trim((string) ($planCellsAll['final_production_size']['status'] ?? '')), 'Complete') === 0
             || $isSuperAdmin;
@@ -6471,7 +6488,7 @@ $planOwners = [
             $dispatchHeadFocus = in_array($dispFocusBase, ['dispatch done', 'ready for dispatch'], true);
         }
     ?>
-    <article class="prod-order-card<?= $isAdminView ? ' is-admin-view-card' : ' is-user-view-card' ?><?= $isPriorityProject ? ' is-priority' : '' ?><?= $dispatchProjectClass ?><?= $cardExpanded ? ' is-expanded' : ' is-collapsed' ?><?= $isSubOrder ? ' is-sub-order' : '' ?><?= $isParentGroup ? ' is-parent-group' : '' ?><?= (!empty($o['_install_pending_top']) && $isAdminView) ? ' is-install-pending-top' : '' ?>" data-order-id="<?= (int) $o['id'] ?>" data-window-qty="<?= (int) $o['total_window_qty'] ?>" data-gt-plant-qty="<?= (int) ($planCellsAll['glass_type_plant_site']['plant_qty'] ?? 0) ?>" data-gt-site-qty="<?= (int) ($planCellsAll['glass_type_plant_site']['site_qty'] ?? 0) ?>" data-parent-id="<?= (int) ($o['parent_order_id'] ?? 0) ?>" data-measurement-inform-set="<?= $measurementInformUnlocked ? '1' : '0' ?>" data-fpa-set="<?= $fpaUnlocked ? '1' : '0' ?>" data-dolly-disha-set="<?= $dollyDishaDone ? '1' : '0' ?>" data-cross-check-set="<?= $crossCheckDone ? '1' : '0' ?>" data-ppr-set="<?= $pprUnlocked ? '1' : '0' ?>" data-qc-priors-set="<?= $qcPriorsUnlocked ? '1' : '0' ?>" data-entered-types="<?= htmlspecialchars(implode(',', array_keys(array_filter($planCellsAll, static fn($pc) => !empty($pc['set'])))), ENT_QUOTES) ?>" data-dispatch-set="<?= $dispatchUnlocked ? '1' : '0' ?>" data-fpa-hold="<?= $isHoldProject ? '1' : '0' ?>" data-dispatch-head-focus="<?= $dispatchHeadFocus ? '1' : '0' ?>" data-planned-dispatch="<?= htmlspecialchars($plannedDispatchYmd) ?>" data-actual-dispatch="<?= htmlspecialchars($actualDispatchYmd) ?>">
+    <article class="prod-order-card<?= $isAdminView ? ' is-admin-view-card' : ' is-user-view-card' ?><?= $isPriorityProject ? ' is-priority' : '' ?><?= $dispatchProjectClass ?><?= $cardExpanded ? ' is-expanded' : ' is-collapsed' ?><?= $isSubOrder ? ' is-sub-order' : '' ?><?= $isParentGroup ? ' is-parent-group' : '' ?><?= (!empty($o['_install_pending_top']) && $isAdminView) ? ' is-install-pending-top' : '' ?>" data-order-id="<?= (int) $o['id'] ?>" data-window-qty="<?= (int) $o['total_window_qty'] ?>" data-gt-plant-qty="<?= (int) ($planCellsAll['glass_type_plant_site']['plant_qty'] ?? 0) ?>" data-gt-site-qty="<?= (int) ($planCellsAll['glass_type_plant_site']['site_qty'] ?? 0) ?>" data-parent-id="<?= (int) ($o['parent_order_id'] ?? 0) ?>" data-measurement-inform-set="<?= $measurementInformUnlocked ? '1' : '0' ?>" data-fpa-set="<?= $fpaUnlocked ? '1' : '0' ?>" data-fps-complete-set="<?= $fpsCompleteDone ? '1' : '0' ?>" data-dolly-disha-set="<?= $dollyDishaDone ? '1' : '0' ?>" data-cross-check-set="<?= $crossCheckDone ? '1' : '0' ?>" data-ppr-set="<?= $pprUnlocked ? '1' : '0' ?>" data-qc-priors-set="<?= $qcPriorsUnlocked ? '1' : '0' ?>" data-entered-types="<?= htmlspecialchars(implode(',', array_keys(array_filter($planCellsAll, static fn($pc) => !empty($pc['set'])))), ENT_QUOTES) ?>" data-dispatch-set="<?= $dispatchUnlocked ? '1' : '0' ?>" data-fpa-hold="<?= $isHoldProject ? '1' : '0' ?>" data-dispatch-head-focus="<?= $dispatchHeadFocus ? '1' : '0' ?>" data-planned-dispatch="<?= htmlspecialchars($plannedDispatchYmd) ?>" data-actual-dispatch="<?= htmlspecialchars($actualDispatchYmd) ?>">
         <div class="prod-order-head" role="button" tabindex="0" data-role="order-toggle" aria-expanded="<?= $cardExpanded ? 'true' : 'false' ?>" title="Expand / collapse project">
             <div class="prod-order-sr" title="Order No."><?= htmlspecialchars(trim((string) ($o['order_no'] ?? '')) ?: '—') ?></div>
             <div class="prod-order-head-main">
@@ -6924,7 +6941,7 @@ $planOwners = [
                     || (is_array($visiblePlanningTypes) && in_array($ptype, $visiblePlanningTypes, true));
                 $histRows = $showMeta ? ($planningHistoryMap[(int) $o['id']][$ptype] ?? []) : [];
                 $needsMeasurementInform = ($ptype === 'final_measurement');
-                $needsFpa = in_array($ptype, ['final_production_size', 'production_report_print'], true);
+                $needsFpa = in_array($ptype, $fpaGateStages, true);
                 $needsFpsComplete = ($ptype === 'production_report_print');
                 $needsDollyDisha = ($ptype === 'production_report_cross_check');
                 $needsCrossCheck = ($ptype === 'production_planning_report');
@@ -6950,20 +6967,20 @@ $planOwners = [
                 $toastLock = false;
                 $lockPerson = '';
                 $lockMsg = '';
-                if ($needsPpr && !$pprUnlocked) {
+                if ($needsFpa && !$fpaUnlocked) {
+                    $toastLock = true;
+                    $lockPerson = trim((string) ($planOwners['final_production_approval'] ?? 'Marshal')) ?: 'Marshal';
+                    $lockMsg = $lockPerson . ' has not made the entry for Final Production Approval yet'
+                        . ($lockProjectLabel !== '' ? (' for ' . $lockProjectLabel) : '') . '.';
+                } elseif ($needsPpr && !$pprUnlocked) {
                     $toastLock = true;
                     $lockPerson = $pprOwnerName;
-                    $lockMsg = $pprOwnerName . ' has not entered Production Planning as per Report yet'
+                    $lockMsg = $pprOwnerName . ' has not made the entry for Production Planning as per Report yet'
                         . ($lockProjectLabel !== '' ? (' for ' . $lockProjectLabel) : '') . '.';
                 } elseif ($needsQcPriors && !$qcPriorsUnlocked && $qcMissingPrior) {
                     $toastLock = true;
                     $lockPerson = $qcLockOwner;
-                    $lockMsg = $qcLockOwner . ' has not entered ' . $qcLockLabel . ' yet'
-                        . ($lockProjectLabel !== '' ? (' for ' . $lockProjectLabel) : '') . '.';
-                } elseif ($needsFpa && !$fpaUnlocked) {
-                    $toastLock = true;
-                    $lockPerson = trim((string) ($planOwners['final_production_approval'] ?? 'Marshal')) ?: 'Marshal';
-                    $lockMsg = $lockPerson . ' has not entered Final Production Approval yet'
+                    $lockMsg = $qcLockOwner . ' has not made the entry for ' . $qcLockLabel . ' yet'
                         . ($lockProjectLabel !== '' ? (' for ' . $lockProjectLabel) : '') . '.';
                 } elseif ($needsFpsComplete && !$fpsCompleteDone) {
                     $toastLock = true;
@@ -7017,16 +7034,21 @@ $planOwners = [
                             <span class="prod-entered-flag" title="Entry done" data-role="entered-flag"><i class="bi bi-check2-circle"></i></span>
                         <?php endif; ?>
                         <?php if ($isMyStage): ?>
+                            <?php
+                            $openStageCall = "openPlanningUpdate(" . (int) $o['id'] . ", '" . htmlspecialchars($o['project_no'], ENT_QUOTES) . "', '" . htmlspecialchars($ptype, ENT_QUOTES) . "', " . (int) $pc['status_id'] . ", " . (int) ($pc['measured_qty'] ?? ($pc['ordered_qty'] ?? 0)) . ", '" . htmlspecialchars((string) ($pc['status_date'] ?? ''), ENT_QUOTES) . "', " . (int) $o['total_window_qty'] . ", '" . htmlspecialchars((string) ($pc['complete_date'] ?? ''), ENT_QUOTES) . "', " . (int) ($pc['plant_qty'] ?? 0) . ", " . (int) ($pc['site_qty'] ?? 0) . ", " . (int) ($pc['vendor_id'] ?? 0) . ", '" . htmlspecialchars((string) ($pc['estimation_no'] ?? ''), ENT_QUOTES) . "')";
+                            ?>
                             <?php if ($stageLocked && $toastLock): ?>
                             <button type="button" class="prod-stage-icon is-locked" title="<?= htmlspecialchars($lockMsg) ?>"
                                     data-role="lock-toast-btn"
+                                    data-open-call="<?= $openStageCall ?>"
                                     onclick="return false;">
                                 <i class="bi bi-pencil-square"></i>
                             </button>
                             <?php else: ?>
                             <button type="button" class="prod-stage-icon" title="<?= $stageLocked ? htmlspecialchars($lockMsg) : 'Update' ?>"
                                     <?= $stageLocked ? 'disabled' : '' ?>
-                                    onclick="<?= $stageLocked ? 'return false;' : '' ?>openPlanningUpdate(<?= (int) $o['id'] ?>, '<?= htmlspecialchars($o['project_no'], ENT_QUOTES) ?>', '<?= htmlspecialchars($ptype, ENT_QUOTES) ?>', <?= (int) $pc['status_id'] ?>, <?= (int) ($pc['measured_qty'] ?? ($pc['ordered_qty'] ?? 0)) ?>, '<?= htmlspecialchars((string) ($pc['status_date'] ?? ''), ENT_QUOTES) ?>', <?= (int) $o['total_window_qty'] ?>, '<?= htmlspecialchars((string) ($pc['complete_date'] ?? ''), ENT_QUOTES) ?>', <?= (int) ($pc['plant_qty'] ?? 0) ?>, <?= (int) ($pc['site_qty'] ?? 0) ?>, <?= (int) ($pc['vendor_id'] ?? 0) ?>, '<?= htmlspecialchars((string) ($pc['estimation_no'] ?? ''), ENT_QUOTES) ?>')">
+                                    data-open-call="<?= $openStageCall ?>"
+                                    onclick="<?= $stageLocked ? 'return false;' : '' ?><?= $openStageCall ?>">
                                 <i class="bi bi-pencil-square"></i>
                             </button>
                             <?php endif; ?>
@@ -7482,6 +7504,8 @@ const PLANNING_LIVE_URL = '<?= BASE_URL ?>pages/production.php?ajax=planning_liv
 const CURRENT_USER_ID = <?= (int) $currentUserId ?>;
 const IS_ADMIN_VIEW = <?= $isAdminView ? 'true' : 'false' ?>;
 const IS_ADMIN_ROLE = <?= $isAdminRole ? 'true' : 'false' ?>;
+const IS_SUPER_ADMIN = <?= $isSuperAdmin ? 'true' : 'false' ?>;
+const FPA_GATE_STAGES = <?= json_encode(array_values($fpaGateStages)) ?>;
 const IS_GAUTAM_USER = <?= $isGautamUser ? 'true' : 'false' ?>;
 const FPA_HOLD_MSG = 'Final Production Approval is on Hold. You cannot update entries.';
 const CAN_CLEAR_PLANNING = <?= !empty($canClearPlanningEntry) ? 'true' : 'false' ?>;
@@ -8328,18 +8352,18 @@ function projectLabelFromOrderCard(orderCard) {
 function stageLockPendingMsg(personOrMsg, projectLabel) {
     const raw = String(personOrMsg || '').trim();
     if (raw && /cannot update entries/i.test(raw)) return raw;
-    if (raw && /has not entered/i.test(raw)) return raw;
+    if (raw && /has not (?:entered|made the entry for)/i.test(raw)) return raw;
     if (raw && /[.!]$/.test(raw)) return raw;
     const who = raw || 'This person';
     const proj = String(projectLabel || '').trim();
-    return who + ' has not entered Production Planning as per Report yet'
+    return who + ' has not made the entry for Production Planning as per Report yet'
         + (proj ? (' for ' + proj) : '') + '.';
 }
 
 function fpaPendingLockMsg(orderCard) {
     const person = stageOwnerName('final_production_approval');
     const proj = projectLabelFromOrderCard(orderCard);
-    return person + ' has not entered Final Production Approval yet' + (proj ? (' for ' + proj) : '') + '.';
+    return person + ' has not made the entry for Final Production Approval yet' + (proj ? (' for ' + proj) : '') + '.';
 }
 
 function fpsPendingLockMsg() {
@@ -8364,6 +8388,9 @@ function dispatchPendingLockMsg() {
 
 function orderFpsComplete(orderCard) {
     if (!orderCard) return false;
+    if (IS_SUPER_ADMIN) return true;
+    const fpsFlag = orderCard.getAttribute('data-fps-complete-set');
+    if (fpsFlag !== null) return fpsFlag === '1';
     const fpsCard = orderCard.querySelector('.prod-stage-card[data-planning-type="final_production_size"]');
     if (!fpsCard) return false;
     if (String(fpsCard.getAttribute('data-fps-complete') || '') === '1') return true;
@@ -8381,6 +8408,42 @@ function clearStageToastLock(stageCard) {
     if (!btn) return;
     btn.classList.remove('is-locked');
     if (btn.getAttribute('data-role') === 'lock-toast-btn') btn.removeAttribute('data-role');
+    const openCall = btn.getAttribute('data-open-call');
+    if (openCall) btn.setAttribute('onclick', openCall);
+}
+
+function syncFpaGateLocks(orderCard) {
+    if (!orderCard || IS_SUPER_ADMIN) return;
+    if (!IS_ADMIN_ROLE && orderCard.getAttribute('data-fpa-hold') === '1') return;
+    const fpaOk = orderCard.getAttribute('data-fpa-set') === '1';
+    const proj = projectLabelFromOrderCard(orderCard);
+    orderCard.querySelectorAll('.prod-stage-card[data-needs-fpa="1"]').forEach(stageCard => {
+        const needs = (name) => stageCard.getAttribute('data-needs-' + name) === '1';
+        const done = (name) => orderCard.getAttribute('data-' + name) === '1';
+        if (!fpaOk) {
+            setStageToastLock(stageCard, fpaPendingLockMsg(orderCard), stageOwnerName('final_production_approval'));
+        } else if (needs('ppr') && !done('ppr-set')) {
+            const who = stageOwnerName('production_planning_report');
+            setStageToastLock(stageCard, stageLockPendingMsg(who, proj), who);
+        } else if (needs('qc-priors')) {
+            syncQualityCheckLock(orderCard);
+        } else if (needs('fps-complete') && !orderFpsComplete(orderCard)) {
+            setStageToastLock(stageCard, fpsPendingLockMsg(), stageOwnerName('final_production_size'));
+        } else if (needs('dispatch') && !done('dispatch-set')) {
+            setStageToastLock(stageCard, dispatchPendingLockMsg(), stageOwnerName('dispatch'));
+        } else if (needs('cross-check') && !done('cross-check-set')) {
+            setStageToastLock(stageCard, crossCheckPendingLockMsg(), stageOwnerName('production_report_cross_check'));
+        } else if (needs('dolly-disha') && !done('dolly-disha-set')) {
+            setStageToastLock(stageCard, dollyDishaPendingLockMsg(), '');
+        } else {
+            clearStageToastLock(stageCard);
+            const btn = stageCard.querySelector('.prod-stage-icon:not(.is-clear)');
+            if (btn) {
+                btn.disabled = false;
+                btn.title = 'Update';
+            }
+        }
+    });
 }
 
 function setStageToastLock(stageCard, msg, person) {
@@ -8487,6 +8550,10 @@ function syncQualityCheckLock(orderCard) {
     orderCard.setAttribute('data-qc-priors-set', unlocked ? '1' : '0');
     const btn = qcCard.querySelector('.prod-stage-icon:not(.is-clear)');
     const proj = projectLabelFromOrderCard(orderCard);
+    if (!IS_SUPER_ADMIN && qcCard.getAttribute('data-needs-fpa') === '1' && orderCard.getAttribute('data-fpa-set') !== '1') {
+        setStageToastLock(qcCard, fpaPendingLockMsg(orderCard), stageOwnerName('final_production_approval'));
+        return;
+    }
     if (unlocked) {
         qcCard.classList.remove('is-stage-locked');
         qcCard.removeAttribute('data-lock-person');
@@ -8500,9 +8567,9 @@ function syncQualityCheckLock(orderCard) {
                 || String(orderCard.querySelector('.prod-order-no')?.textContent || '').trim();
             const wq = Number(orderCard.getAttribute('data-window-qty') || 0);
             const oid = Number(orderCard.getAttribute('data-order-id') || 0);
-            btn.setAttribute('onclick',
+            btn.setAttribute('onclick', btn.getAttribute('data-open-call') || (
                 "openPlanningUpdate(" + oid + ", '" + String(projectNo).replace(/'/g, "\\'") + "', 'quality_check', 0, 0, '', " + wq + ", '', 0, 0, 0, '')"
-            );
+            ));
         }
     } else {
         const msg = miss.owner + ' has not entered ' + miss.label + ' yet' + (proj ? (' for ' + proj) : '') + '.';
@@ -8584,7 +8651,7 @@ function openPlanningUpdate(orderId, projectNo, planningType, currentStatusId, m
             return;
         }
     }
-    if (type === 'final_production_size' || type === 'production_report_print') {
+    if (!IS_SUPER_ADMIN && FPA_GATE_STAGES.includes(type)) {
         const orderCard = document.querySelector('.prod-order-card[data-order-id="' + orderId + '"]');
         if (orderCard && orderCard.getAttribute('data-fpa-set') !== '1') {
             showStageLockToast(fpaPendingLockMsg(orderCard));
@@ -9199,6 +9266,18 @@ function setHeadCheckDisplay(el, show) {
 
 function applyPlanningLiveRow(row) {
     if (!row) return;
+    applyPlanningLiveRowState(row);
+    if (IS_SUPER_ADMIN) return;
+    const orderCard = document.querySelector('.prod-order-card[data-order-id="' + row.order_id + '"]');
+    if (!orderCard) return;
+    if (!IS_ADMIN_ROLE && orderCard.getAttribute('data-fpa-hold') === '1') {
+        syncFpaHoldLocks(orderCard);
+    } else if (orderCard.getAttribute('data-fpa-set') !== '1') {
+        syncFpaGateLocks(orderCard);
+    }
+}
+
+function applyPlanningLiveRowState(row) {
     if (row.order_status) {
         const orderCard = document.querySelector('.prod-order-card[data-order-id="' + row.order_id + '"]');
         if (orderCard) {
@@ -9285,40 +9364,22 @@ function applyPlanningLiveRow(row) {
             }
             const fpaHeadLbl = orderCard.querySelector('.prod-head-check[data-check-type="final_production_approval"]');
             if (fpaHeadLbl) fpaHeadLbl.style.display = (isPriority || isHold || isGoAhead) ? 'none' : '';
-            const fpaSet = String(row.status || '').trim() !== '' && String(row.status || '').trim().toLowerCase() !== 'not set';
+            const fpaSet = IS_SUPER_ADMIN || (!row.cleared && (isGoAhead || isPriority));
             orderCard.setAttribute('data-fpa-set', fpaSet ? '1' : '0');
             orderCard.setAttribute('data-fpa-hold', isHold ? '1' : '0');
             if (isHold) syncFpaHoldLocks(orderCard);
             orderCard.querySelectorAll('.prod-stage-card').forEach(function (stageCard) {
                 syncHoldActionField(stageCard, null);
             });
-            orderCard.querySelectorAll('.prod-stage-card[data-needs-fpa="1"]').forEach(stageCard => {
-                const btn = stageCard.querySelector('.prod-stage-icon:not(.is-clear)');
-                const lockEl = stageCard.querySelector('[data-role="stage-lock"]');
-                const needsFpsComp = stageCard.getAttribute('data-needs-fps-complete') === '1';
-                const fpsCompDone = !needsFpsComp || orderFpsComplete(orderCard);
-                if (fpaSet && fpsCompDone) {
-                    clearStageToastLock(stageCard);
-                    if (btn) {
-                        btn.disabled = false;
-                        btn.title = 'Update';
-                        const oc = btn.getAttribute('onclick') || '';
-                        btn.setAttribute('onclick', oc.replace(/^return false;/, ''));
-                    }
-                    if (lockEl) lockEl.remove();
-                } else if (!fpaSet) {
-                    setStageToastLock(stageCard, fpaPendingLockMsg(orderCard), stageOwnerName('final_production_approval'));
-                } else {
-                    setStageToastLock(stageCard, fpsPendingLockMsg(), stageOwnerName('final_production_size'));
-                }
-            });
+            syncFpaGateLocks(orderCard);
         }
     }
     if (row.planning_type === 'final_production_size' || row.planning_type === 'production_report_print') {
         const orderCard = document.querySelector('.prod-order-card[data-order-id="' + row.order_id + '"]');
         if (orderCard) {
             if (row.planning_type === 'final_production_size') {
-                const fpsComplete = !!(row.complete_date_disp || row.complete_date || String(row.status || '').trim().toLowerCase().startsWith('complete'));
+                const fpsComplete = !row.cleared && !!(row.complete_date_disp || row.complete_date || String(row.status || '').trim().toLowerCase().startsWith('complete'));
+                orderCard.setAttribute('data-fps-complete-set', (fpsComplete || IS_SUPER_ADMIN) ? '1' : '0');
                 const fpaCardSet = orderCard.getAttribute('data-fpa-set') !== '0';
                 orderCard.querySelectorAll('.prod-stage-card[data-needs-fps-complete="1"]').forEach(stageCard => {
                     const btn = stageCard.querySelector('.prod-stage-icon:not(.is-clear)');
@@ -10160,7 +10221,11 @@ function applyPlanningLiveRow(row) {
         const qcOk = !needsQcPriors || (orderCard && orderCard.getAttribute('data-qc-priors-set') === '1');
         const dispOk = !needsDisp || (orderCard && orderCard.getAttribute('data-dispatch-set') === '1');
         const unlocked = miOk && fpaOk && fpsOk && ddOk && ccOk && pprOk && qcOk && dispOk;
-        if (needsPpr && !pprOk) {
+        const openCall = "openPlanningUpdate(" + Number(row.order_id) + ", '" + String(projectNo).replace(/'/g, "\\'") + "', '" + String(row.planning_type).replace(/'/g, "\\'") + "', " + Number(row.status_id || 0) + ", " + mq + ", '" + sd.replace(/'/g, "\\'") + "', " + wq + ", '" + cd.replace(/'/g, "\\'") + "', " + pq + ", " + sq + ", " + vid + ", '" + est + "')";
+        if (!editBtn.classList.contains('is-clear')) editBtn.setAttribute('data-open-call', openCall);
+        if (needsFpa && !fpaOk) {
+            setStageToastLock(card, fpaPendingLockMsg(orderCard), stageOwnerName('final_production_approval'));
+        } else if (needsPpr && !pprOk) {
             const pprPerson = stageOwnerName('production_planning_report');
             const pprLockMsg = stageLockPendingMsg(pprPerson, projectLabelFromOrderCard(orderCard));
             card.classList.add('is-stage-locked');
@@ -10173,8 +10238,6 @@ function applyPlanningLiveRow(row) {
             editBtn.setAttribute('onclick', 'return false;');
         } else if (needsQcPriors && !qcOk) {
             syncQualityCheckLock(orderCard);
-        } else if (needsFpa && !fpaOk) {
-            setStageToastLock(card, fpaPendingLockMsg(orderCard), stageOwnerName('final_production_approval'));
         } else if (needsFpsComp && !fpsOk) {
             setStageToastLock(card, fpsPendingLockMsg(), stageOwnerName('final_production_size'));
         } else if (needsDisp && !dispOk) {
@@ -10194,9 +10257,7 @@ function applyPlanningLiveRow(row) {
             editBtn.classList.remove('is-locked');
             editBtn.disabled = !unlocked;
             editBtn.title = unlocked ? 'Update' : '';
-            editBtn.setAttribute('onclick',
-                (unlocked ? '' : 'return false;') + "openPlanningUpdate(" + Number(row.order_id) + ", '" + String(projectNo).replace(/'/g, "\\'") + "', '" + String(row.planning_type).replace(/'/g, "\\'") + "', " + Number(row.status_id || 0) + ", " + mq + ", '" + sd.replace(/'/g, "\\'") + "', " + wq + ", '" + cd.replace(/'/g, "\\'") + "', " + pq + ", " + sq + ", " + vid + ", '" + est + "')"
-            );
+            editBtn.setAttribute('onclick', (unlocked ? '' : 'return false;') + openCall);
         }
     }
 
@@ -10358,6 +10419,17 @@ async function refreshPlanningLive(forceHistory) {
         const res = await fetch(url, { credentials: 'same-origin', cache: 'no-store' });
         const data = await res.json();
         if (!data || !data.ok || !Array.isArray(data.rows)) return;
+        const fpaApprovedMap = (data.fpa_approved && typeof data.fpa_approved === 'object') ? data.fpa_approved : {};
+        if (!IS_SUPER_ADMIN) {
+            Object.keys(fpaApprovedMap).forEach(function (oid) {
+                const orderCard = document.querySelector('.prod-order-card[data-order-id="' + oid + '"]');
+                if (!orderCard) return;
+                const next = String(fpaApprovedMap[oid]) === '1' ? '1' : '0';
+                if (orderCard.getAttribute('data-fpa-set') === next) return;
+                orderCard.setAttribute('data-fpa-set', next);
+                syncFpaGateLocks(orderCard);
+            });
+        }
         data.rows.forEach(applyPlanningLiveRow);
         let holdReleased = false;
         const holdMap = (data.fpa_holds && typeof data.fpa_holds === 'object') ? data.fpa_holds : {};

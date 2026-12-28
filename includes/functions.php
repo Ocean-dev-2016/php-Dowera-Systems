@@ -568,6 +568,7 @@ function ensurePendingProductionEntryNotifications(PDO $pdo, int $userId, bool $
     };
 
     $holdOrderIds = [];
+    $approvedOrderIds = [];
     try {
         $holdSt = $pdo->prepare("
             SELECT pop.production_order_id, pps.status_name, pop.updated_at
@@ -586,10 +587,16 @@ function ensurePendingProductionEntryNotifications(PDO $pdo, int $userId, bool $
             if ($holdOid > 0 && $holdName === 'hold') {
                 $holdOrderIds[$holdOid] = true;
             }
+            if ($holdOid > 0 && in_array($holdName, ['go ahead', 'priority'], true)) {
+                $approvedOrderIds[$holdOid] = true;
+            }
         }
     } catch (Throwable $eHold) {
         $holdOrderIds = [];
     }
+
+    $stageKeys = array_keys($labels);
+    $fpaGateStages = array_slice($stageKeys, (int) array_search('final_production_approval', $stageKeys, true) + 1);
 
     // Group pending stages by project so reminder reads project-wise
     $pendingByProject = [];
@@ -609,7 +616,7 @@ function ensurePendingProductionEntryNotifications(PDO $pdo, int $userId, bool $
         $projectName = trim((string) ($o['project_name'] ?? ''));
         $plans = $planBy[$oid] ?? [];
         $miOk = $isStageSet('measurement_inform', $plans['measurement_inform'] ?? null);
-        $fpaOk = $isStageSet('final_production_approval', $plans['final_production_approval'] ?? null);
+        $fpaOk = !empty($approvedOrderIds[$oid]);
         $dollyOk = $isStageSet('final_production_size', $plans['final_production_size'] ?? null);
         $dollyCompleteOk = $dollyOk && !empty($plans['final_production_size']['complete_date']);
         $dishaOk = $isStageSet('production_report_print', $plans['production_report_print'] ?? null);
@@ -623,6 +630,9 @@ function ensurePendingProductionEntryNotifications(PDO $pdo, int $userId, bool $
             }
             if ($isClientScope && in_array($type, ['measurement_inform', 'installation'], true)) {
                 continue; // hidden for everyone when Installation in Client Scope is checked
+            }
+            if (!$fpaOk && in_array($type, $fpaGateStages, true)) {
+                continue;
             }
             $locked = false;
             if ($type === 'final_measurement') {
