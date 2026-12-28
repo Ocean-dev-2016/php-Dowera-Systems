@@ -216,7 +216,9 @@ if ($roleSlug === 'dealer' && $dealerId) {
     $visWhere .= " AND (v.created_by = $userId OR u.dealer_id = $dealerId)";
     $attWhere .= " AND (a.user_id = $userId OR u.dealer_id = $dealerId)";
 } elseif (!$isManager) {
-    $visWhere .= " AND v.created_by = $userId";
+    if (!can('visits', 'view_all')) {
+        $visWhere .= " AND v.created_by = $userId";
+    }
     $attWhere .= " AND a.user_id = $userId";
 }
 

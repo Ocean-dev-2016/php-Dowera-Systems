@@ -29,7 +29,7 @@ $sql = "
 $params = [$fromDate, $toDate];
 
 $roleSlug = $_SESSION['role_slug'] ?? ($_SESSION['role'] ?? '');
-$isManager = ($roleSlug === 'super_admin' || $roleSlug === 'admin');
+$isManager = ($roleSlug === 'super_admin' || $roleSlug === 'admin' || can('visits', 'view_all'));
 $userId    = (int)$_SESSION['user_id'];
 $dealerId  = $_SESSION['dealer_id'] ?? null;
 
