@@ -3231,6 +3231,23 @@ if ($orders) {
         array_values($customerAssignMap)
     ), static fn($v) => $v > 0)));
     $assignedUserMap = [];
+    $leadPersonMap = [];
+    foreach ($pdo->query("
+        SELECT u.id, u.name, u.username
+        FROM users u
+        JOIN roles r ON r.id = u.role_id
+        WHERE r.role_slug = 'sales_executive'
+    ")->fetchAll(PDO::FETCH_ASSOC) as $row) {
+        $lpName = trim((string) ($row['name'] ?? '')) ?: trim((string) ($row['username'] ?? ''));
+        if ($lpName === '') {
+            continue;
+        }
+        $leadPersonMap['id:' . (int) $row['id']] = $lpName;
+        $leadPersonMap['n:' . strtolower($lpName)] = $lpName;
+        if (trim((string) ($row['username'] ?? '')) !== '') {
+            $leadPersonMap['n:' . strtolower(trim((string) $row['username']))] = $lpName;
+        }
+    }
     if ($assignedUserIds) {
         $ph = implode(',', array_fill(0, count($assignedUserIds), '?'));
         $st = $pdo->prepare("SELECT id, name, username FROM users WHERE id IN ($ph)");
@@ -3378,6 +3395,9 @@ if ($orders) {
             ? (int) $inquiryAssignMap[$iid]
             : (($cid > 0 && !empty($customerAssignMap[$cid])) ? (int) $customerAssignMap[$cid] : 0);
         $ordRow['assigned_lead_name'] = $assignUid > 0 ? (string) ($assignedUserMap[$assignUid] ?? '') : '';
+        $ordRow['measurement_lead_name'] = $assignUid > 0
+            ? (string) ($leadPersonMap['id:' . $assignUid] ?? '')
+            : (string) ($leadPersonMap['n:' . strtolower(trim((string) ($ordRow['lead_name'] ?? '')))] ?? '');
         if (!empty($flatByOrder[$oid])) {
             $ordRow = array_merge($ordRow, $flatByOrder[$oid]);
         }
@@ -6970,6 +6990,10 @@ $planOwners = [
                     } elseif ($ptype === 'installation' && $assignedLeadDisplay !== '—') {
                         $owners = $assignedLeadDisplay . ' / Marshal';
                     }
+                } elseif ($ptype === 'measurement_inform' && !empty($o['measurement_lead_name'])) {
+                    $owners = $o['measurement_lead_name'];
+                } elseif ($ptype === 'final_measurement' && !empty($o['measurement_lead_name'])) {
+                    $owners = $o['measurement_lead_name'] . ' / ' . $owners;
                 } elseif ($ptype === 'measurement_inform' && $assignedLeadDisplay !== '' && $assignedLeadDisplay !== '—') {
                     $owners = 'Marshal / ' . $assignedLeadDisplay;
                 } elseif ($ptype === 'installation' && $assignedLeadDisplay !== '' && $assignedLeadDisplay !== '—') {
