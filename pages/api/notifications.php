@@ -35,6 +35,9 @@ function fallbackNotificationUrl(array $row): string {
     if ($refType === 'production') {
         return BASE_URL . 'pages/production.php';
     }
+    if ($refType === 'leave') {
+        return BASE_URL . 'pages/leaves.php';
+    }
     return BASE_URL . 'pages/dashboard.php';
 }
 

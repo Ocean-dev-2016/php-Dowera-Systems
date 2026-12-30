@@ -271,7 +271,7 @@ $activeNav = $activeNav ?? '';
             <?php endif; ?>
         <?php endif; ?>
 
-        <?php if (can('dealers','view') || can('architects','view') || can('customers','view') || can('countries','view') || can('states','view') || can('cities','view') || can('sources','view') || can('site_types','view') || can('coating_shades','view') || can('silicon_colors','view') || can('glass_vendors','view') || can('planning_statuses','view')): ?>
+        <?php if (can('dealers','view') || can('architects','view') || can('customers','view') || can('countries','view') || can('states','view') || can('cities','view') || can('sources','view') || can('site_types','view') || can('coating_shades','view') || can('silicon_colors','view') || can('glass_vendors','view') || can('planning_statuses','view') || can('leave_types','view')): ?>
         <div class="nav-section-label mt-3">Masters</div>
             <?php if (can('dealers','view')): ?>
             <a href="<?= BASE_URL ?>pages/dealers.php" class="nav-item <?= ($activeNav==='dealers') ? 'active' : '' ?>">
@@ -333,6 +333,12 @@ $activeNav = $activeNav ?? '';
                 Silicon Colors
             </a>
             <?php endif; ?>
+            <?php if (can('leave_types','view')): ?>
+            <a href="<?= BASE_URL ?>pages/leave_types.php" class="nav-item <?= ($activeNav==='leave_types') ? 'active' : '' ?>">
+                <div class="nav-icon"><i class="bi bi-calendar-check"></i></div>
+                Leave Types
+            </a>
+            <?php endif; ?>
             <?php if (can('glass_vendors','view')): ?>
             <a href="<?= BASE_URL ?>pages/glass_vendors.php" class="nav-item <?= ($activeNav==='glass_vendors') ? 'active' : '' ?>">
                 <div class="nav-icon"><i class="bi bi-building"></i></div>
@@ -359,12 +365,20 @@ $activeNav = $activeNav ?? '';
             <?php endif; ?>
         <?php endif; ?>
 
-        <?php if (can('attendance','view')): ?>
+        <?php if (can('attendance','view') || can('leaves','view')): ?>
         <div class="nav-section-label mt-3">HR & Attendance</div>
+        <?php if (can('attendance','view')): ?>
         <a href="<?= BASE_URL ?>pages/attendance.php" class="nav-item <?= ($activeNav==='attendance') ? 'active' : '' ?>">
             <div class="nav-icon"><i class="bi bi-clock-fill"></i></div>
             Attendance
         </a>
+        <?php endif; ?>
+        <?php if (can('leaves','view')): ?>
+        <a href="<?= BASE_URL ?>pages/leaves.php" class="nav-item <?= ($activeNav==='leaves') ? 'active' : '' ?>">
+            <div class="nav-icon"><i class="bi bi-calendar2-minus-fill"></i></div>
+            Leaves
+        </a>
+        <?php endif; ?>
         <?php endif; ?>
 
         <?php if (can('reports','view')): ?>

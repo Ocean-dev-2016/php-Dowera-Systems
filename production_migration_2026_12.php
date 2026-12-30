@@ -45,6 +45,10 @@ runMigrationStep($pdo, 'silicon_colors table & defaults', function ($p) {
     ensureSiliconColorsSchema($p);
     return 'Ready (Black, White, Grey, Brown, Sales person will inform, Transparent)';
 }, $results);
+runMigrationStep($pdo, 'leave_types & leaves tables + permissions', function ($p) {
+    ensureLeavesSchema($p);
+    return 'Ready (Emergency Leave + notifications.reference_type=leave)';
+}, $results);
 
 // 1. production_order_planning: Check List Sign (pending_side) + lifting columns + reason
 runMigrationStep($pdo, 'production_order_planning.reason', fn($p) =>

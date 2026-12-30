@@ -321,7 +321,7 @@ function ensureNotificationsSchema(PDO $pdo): void {
     try { $pdo->query("SELECT read_at FROM notifications LIMIT 1"); }
     catch (Throwable $e) { try { $pdo->exec("ALTER TABLE notifications ADD COLUMN read_at DATETIME NULL DEFAULT NULL AFTER is_read"); } catch (Throwable $e2) {} }
     try {
-        $pdo->exec("ALTER TABLE notifications MODIFY COLUMN reference_type enum('inquiry','followup','visit','attendance','production') DEFAULT NULL");
+        $pdo->exec("ALTER TABLE notifications MODIFY COLUMN reference_type enum('inquiry','followup','visit','attendance','production','leave') DEFAULT NULL");
     } catch (Throwable $e) {}
 
     $ready = true;
@@ -358,7 +358,7 @@ function pushNotification(
     $allowedTypes = ['Followup Reminder', 'Inquiry Assigned', 'Visit Reminder', 'System', 'Other'];
     if (!in_array($type, $allowedTypes, true)) $type = 'Other';
 
-    $allowedRefs = ['inquiry', 'followup', 'visit', 'attendance', 'production'];
+    $allowedRefs = ['inquiry', 'followup', 'visit', 'attendance', 'production', 'leave'];
     if ($referenceType !== null && !in_array($referenceType, $allowedRefs, true)) {
         $referenceType = null;
     }
@@ -405,6 +405,59 @@ function pushNotification(
     }
 
     return $inserted;
+}
+
+/**
+ * After admin approve/reject, mark the original leave-request notifications as read
+ * and show the decision on those same notifications.
+ */
+function resolveLeaveRequestNotifications(PDO $pdo, int $leaveId, string $status, string $remark = ''): void {
+    if ($leaveId <= 0) {
+        return;
+    }
+    $status = trim($status);
+    if (!in_array($status, ['Approved', 'Rejected', 'Cancelled'], true)) {
+        return;
+    }
+
+    try {
+        ensureNotificationsSchema($pdo);
+        $newTitle = 'Leave ' . $status;
+        $statusText = ($status === 'Cancelled') ? 'Leave Cancelled' : ('Admin ' . $status);
+        $remark = trim($remark);
+        if ($remark !== '') {
+            $statusText .= ' — ' . $remark;
+        }
+
+        $st = $pdo->prepare("
+            SELECT id, message
+            FROM notifications
+            WHERE reference_id = ?
+              AND title = 'New Leave Request'
+              AND (reference_type = 'leave' OR reference_type IS NULL OR reference_type = '')
+        ");
+        $st->execute([$leaveId]);
+        $rows = $st->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        if (!$rows) {
+            return;
+        }
+
+        $upd = $pdo->prepare("
+            UPDATE notifications
+            SET title = ?, message = ?, reference_type = 'leave', is_read = 1, read_at = NOW()
+            WHERE id = ?
+        ");
+        foreach ($rows as $row) {
+            $msg = trim((string) ($row['message'] ?? ''));
+            if ($msg === '') {
+                $msg = $statusText;
+            } elseif (stripos($msg, $statusText) === false) {
+                $msg = rtrim($msg, " \t.") . '. ' . $statusText . '.';
+            }
+            $upd->execute([$newTitle, $msg, (int) $row['id']]);
+        }
+    } catch (Throwable $eLeaveNotif) {
+    }
 }
 
 /**
@@ -2471,6 +2524,124 @@ function ensureSiliconColorsSchema(PDO $pdo): void {
     } catch (Throwable $e) {
     }
     $_SESSION['_silicon_colors_ready_v1'] = 1;
+    $ready = true;
+}
+
+/**
+ * Ensure leave_types & leaves tables, default leave types, and permissions exist (idempotent).
+ */
+function ensureLeavesSchema(PDO $pdo): void {
+    static $ready = false;
+    if ($ready || !empty($_SESSION['_leaves_schema_v2'])) {
+        $ready = true;
+        try {
+            foreach (['max_days', 'is_paid', 'description'] as $dropCol) {
+                $colReady = $pdo->query("SHOW COLUMNS FROM leave_types LIKE " . $pdo->quote($dropCol))->fetch(PDO::FETCH_ASSOC);
+                if ($colReady) {
+                    $pdo->exec("ALTER TABLE leave_types DROP COLUMN `$dropCol`");
+                }
+            }
+        } catch (Throwable $eLeaveColsReady) {
+        }
+        return;
+    }
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS `leave_types` (
+            `id` int(11) NOT NULL AUTO_INCREMENT,
+            `type_name` varchar(100) NOT NULL,
+            `is_active` tinyint(1) NOT NULL DEFAULT 1,
+            `created_by` int(11) DEFAULT NULL,
+            `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            `updated_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            PRIMARY KEY (`id`),
+            UNIQUE KEY `type_name` (`type_name`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    ");
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS `leaves` (
+            `id` int(11) NOT NULL AUTO_INCREMENT,
+            `user_id` int(11) NOT NULL,
+            `leave_type_id` int(11) NOT NULL,
+            `from_date` date NOT NULL,
+            `to_date` date NOT NULL,
+            `total_days` decimal(5,1) NOT NULL DEFAULT 1.0,
+            `is_half_day` tinyint(1) NOT NULL DEFAULT 0,
+            `reason` text NOT NULL,
+            `status` enum('Pending','Approved','Rejected','Cancelled') NOT NULL DEFAULT 'Pending',
+            `action_remark` text DEFAULT NULL,
+            `approved_by` int(11) DEFAULT NULL,
+            `approved_at` datetime DEFAULT NULL,
+            `created_by` int(11) DEFAULT NULL,
+            `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            `updated_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            PRIMARY KEY (`id`),
+            KEY `idx_leaves_user` (`user_id`),
+            KEY `idx_leaves_type` (`leave_type_id`),
+            KEY `idx_leaves_status` (`status`),
+            KEY `idx_leaves_dates` (`from_date`, `to_date`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    ");
+
+    try {
+        foreach (['max_days', 'is_paid', 'description'] as $dropCol) {
+            $col = $pdo->query("SHOW COLUMNS FROM leave_types LIKE " . $pdo->quote($dropCol))->fetch(PDO::FETCH_ASSOC);
+            if ($col) {
+                $pdo->exec("ALTER TABLE leave_types DROP COLUMN `$dropCol`");
+            }
+        }
+    } catch (Throwable $eLeaveCols) {
+    }
+
+    $defaultTypes = [
+        'Emergency Leave',
+    ];
+    $insType = $pdo->prepare("INSERT IGNORE INTO leave_types (type_name, is_active) VALUES (?, 1)");
+    foreach ($defaultTypes as $dt) {
+        $insType->execute([$dt]);
+    }
+
+    try {
+        $permSeed = [
+            ['leave_types', 'view', 'View Leave Types'],
+            ['leave_types', 'add', 'Add Leave Type'],
+            ['leave_types', 'edit', 'Edit Leave Type'],
+            ['leave_types', 'delete', 'Delete Leave Type'],
+            ['leaves', 'view', 'View Leaves'],
+            ['leaves', 'add', 'Apply / Add Leave'],
+            ['leaves', 'edit', 'Edit Leave'],
+            ['leaves', 'delete', 'Delete Leave'],
+            ['leaves', 'approval', 'Approve / Reject Leaves'],
+            ['leaves', 'view_all', 'View All Leaves'],
+        ];
+        $insPerm = $pdo->prepare("INSERT IGNORE INTO permissions (module, permission_key, label) VALUES (?, ?, ?)");
+        foreach ($permSeed as $p) {
+            $insPerm->execute($p);
+        }
+
+        $link = $pdo->prepare("INSERT IGNORE INTO role_permissions (role_id, permission_id) VALUES (?, ?)");
+        $adminHrRoles = $pdo->query("SELECT id FROM roles WHERE role_slug IN ('super_admin','admin','EMPLOYEE PERFORMANCE')")->fetchAll(PDO::FETCH_COLUMN) ?: [];
+        $allLeavePermIds = $pdo->query("SELECT id FROM permissions WHERE module IN ('leave_types','leaves')")->fetchAll(PDO::FETCH_COLUMN) ?: [];
+        foreach ($adminHrRoles as $rid) {
+            foreach ($allLeavePermIds as $pid) {
+                $link->execute([(int) $rid, (int) $pid]);
+            }
+        }
+
+        $staffRoles = $pdo->query("SELECT id FROM roles WHERE role_slug NOT IN ('super_admin','admin','EMPLOYEE PERFORMANCE','dealer')")->fetchAll(PDO::FETCH_COLUMN) ?: [];
+        $staffPermIds = $pdo->query("SELECT id FROM permissions WHERE module = 'leaves' AND permission_key IN ('view','add','edit')")->fetchAll(PDO::FETCH_COLUMN) ?: [];
+        foreach ($staffRoles as $rid) {
+            foreach ($staffPermIds as $pid) {
+                $link->execute([(int) $rid, (int) $pid]);
+            }
+        }
+    } catch (Throwable $e) {
+    }
+    try {
+        $pdo->exec("ALTER TABLE notifications MODIFY COLUMN reference_type ENUM('inquiry','followup','visit','attendance','production','leave') DEFAULT NULL");
+    } catch (Throwable $eRef) {
+    }
+    unset($_SESSION['_leaves_schema_v1']);
+    $_SESSION['_leaves_schema_v2'] = 1;
     $ready = true;
 }
 

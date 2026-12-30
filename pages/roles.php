@@ -21,6 +21,8 @@ try {
         ['planning_statuses','view','View Planning Status Masters'], ['planning_statuses','add','Add Planning Status'], ['planning_statuses','edit','Edit Planning Status'], ['planning_statuses','delete','Delete Planning Status'],
         ['followups','view','View Follow-ups'], ['followups','add','Add Follow-up'], ['followups','edit','Edit Follow-up'],
         ['attendance','view','View Attendance'], ['attendance','add','Add Attendance'], ['attendance','view_all','View All Attendance'],
+        ['leave_types','view','View Leave Types'], ['leave_types','add','Add Leave Type'], ['leave_types','edit','Edit Leave Type'], ['leave_types','delete','Delete Leave Type'],
+        ['leaves','view','View Leaves'], ['leaves','add','Apply / Add Leave'], ['leaves','edit','Edit Leave'], ['leaves','delete','Delete Leave'], ['leaves','approval','Approve / Reject Leaves'], ['leaves','view_all','View All Leaves'],
         ['visits','view','View Visits'], ['visits','add','Add Visit'], ['visits','edit','Edit Visit'], ['visits','delete','Delete Visit'], ['visits','view_all','View All Visits'],
         ['reports','view','View Reports'],
         ['inquiry_statuses','view','View Inquiry Status Master'], ['inquiry_statuses','edit','Manage Inquiry Status Master'],
