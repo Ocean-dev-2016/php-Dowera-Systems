@@ -381,13 +381,14 @@ $inqWhere = ["i.is_active = 1"];
 $inqParams = [];
 $roleSlug = $_SESSION['role_slug'] ?? ($_SESSION['role'] ?? '');
 $isManager = ($roleSlug === 'super_admin' || $roleSlug === 'admin');
+$canViewAllFollowups = ($isManager || can('followups', 'view_all'));
 $userId    = (int)$_SESSION['user_id'];
 $dealerId  = $_SESSION['dealer_id'] ?? null;
 
 if ($roleSlug === 'dealer' && $dealerId) {
     $inqWhere[] = "i.dealer_id = ?";
     $inqParams[] = (int)$dealerId;
-} elseif (!$isManager && !can('followups', 'view_all')) {
+} elseif (!$canViewAllFollowups) {
     $inqWhere[] = "(i.assigned_to = ? OR i.created_by = ?)";
     $inqParams[] = $userId;
     $inqParams[] = $userId;
@@ -435,7 +436,7 @@ $params = [];
 if ($roleSlug === 'dealer' && $dealerId) {
     $where[] = "i.dealer_id = ?";
     $params[] = (int)$dealerId;
-} elseif (!$isManager && !can('followups', 'view_all')) {
+} elseif (!$canViewAllFollowups) {
     $where[] = "(i.assigned_to = ? OR f.created_by = ?)";
     $params[] = $userId;
     $params[] = $userId;
@@ -460,11 +461,13 @@ foreach ($assigneeStmt->fetchAll(PDO::FETCH_ASSOC) as $assignee) {
     $assignees[] = $assignee;
 }
 
-if ($filterAssigned === 'unassigned') {
-    $where[] = "(i.assigned_to IS NULL OR i.assigned_to = 0 OR NOT EXISTS (SELECT 1 FROM users ua WHERE ua.id = i.assigned_to))";
-} elseif ((int)$filterAssigned > 0) {
-    $where[] = "i.assigned_to = ?";
-    $params[] = (int)$filterAssigned;
+if ($canViewAllFollowups) {
+    if ($filterAssigned === 'unassigned') {
+        $where[] = "(i.assigned_to IS NULL OR i.assigned_to = 0 OR NOT EXISTS (SELECT 1 FROM users ua WHERE ua.id = i.assigned_to))";
+    } elseif ((int)$filterAssigned > 0) {
+        $where[] = "i.assigned_to = ?";
+        $params[] = (int)$filterAssigned;
+    }
 }
 if ($filterInquiryId > 0) {
     $where[] = "f.inquiry_id = ?";
@@ -492,6 +495,7 @@ $sql = "
         f.*,
         i.inquiry_no,
         i.lead_type,
+        i.client_name,
         COALESCE(
             CASE
                 WHEN i.lead_type='Dealer' THEN d.dealer_name
@@ -578,7 +582,9 @@ require_once __DIR__ . '/../includes/header.php';
         }
         @media (min-width: 1200px) {
             .fu-filter-form {
-                grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1fr) auto;
+                grid-template-columns: <?= $canViewAllFollowups
+                    ? 'minmax(0, 1.3fr) minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1fr) auto'
+                    : 'minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1fr) auto' ?>;
             }
             .fu-filter-actions { grid-column: auto; }
             .fu-filter-form .lms-control {
@@ -609,6 +615,7 @@ require_once __DIR__ . '/../includes/header.php';
                     <?php endforeach; ?>
                 </select>
             </div>
+            <?php if ($canViewAllFollowups): ?>
             <div>
                 <label class="lms-label">Assigned To</label>
                 <select class="lms-control js-select2" name="assigned_to" data-placeholder="All Staff" data-allow-clear="off">
@@ -623,6 +630,7 @@ require_once __DIR__ . '/../includes/header.php';
                     <?php endif; ?>
                 </select>
             </div>
+            <?php endif; ?>
             <div>
                 <label class="lms-label">Workflow Status</label>
                 <select class="lms-control js-select2" name="status" data-placeholder="All" data-allow-clear="off" data-search="off">
@@ -661,7 +669,7 @@ require_once __DIR__ . '/../includes/header.php';
     <?php $showFollowupForm = ($editRow || $canAdd); ?>
     <div class="row g-3">
         <?php if ($showFollowupForm): ?>
-        <div class="col-lg-4">
+        <div class="<?= $isManager ? 'col-12 order-2' : 'col-lg-4' ?>">
             <div class="card p-3">
                 <h6 class="mb-3"><?= $editRow ? 'Edit Follow-up' : 'Add Follow-up' ?></h6>
                 <form method="post" class="fu-edit-form">
@@ -760,7 +768,7 @@ require_once __DIR__ . '/../includes/header.php';
         </div>
         <?php endif; ?>
 
-        <div class="<?= $showFollowupForm ? 'col-lg-8' : 'col-12' ?>">
+        <div class="<?= ($isManager || !$showFollowupForm) ? 'col-12 order-1' : 'col-lg-8' ?>">
             <div class="card p-3">
                 <h6 class="mb-3">Follow-up List</h6>
                 <div class="table-responsive">
@@ -769,7 +777,10 @@ require_once __DIR__ . '/../includes/header.php';
                             <tr>
                                 <th style="width:60px;">#</th>
                                 <th>Inquiry</th>
-                                <th style="width:130px;">Assigned To</th>
+                                <th style="width:160px;">Client Name</th>
+                                <?php if ($canViewAllFollowups): ?>
+                                    <th style="width:130px;">Assigned To</th>
+                                <?php endif; ?>
                                 <th style="width:150px;">Follow-up</th>
                                 <th style="width:100px;">Type</th>
                                 <th style="width:110px;">Workflow</th>
@@ -791,9 +802,11 @@ require_once __DIR__ . '/../includes/header.php';
                                 <td><?= $i + 1 ?></td>
                                 <td>
                                     <div class="fw-semibold"><?= htmlspecialchars($r['inquiry_no']) ?></div>
-                                    <div class="text-muted" style="font-size:0.75rem;"><?= htmlspecialchars((string)$r['lead_name']) ?></div>
                                 </td>
-                                <td><?= htmlspecialchars((string)($r['assigned_name'] ?: '-')) ?></td>
+                                <td><?= htmlspecialchars(trim((string)($r['client_name'] ?? '')) !== '' ? trim((string)$r['client_name']) : ((string)($r['lead_name'] ?: '-'))) ?></td>
+                                <?php if ($canViewAllFollowups): ?>
+                                    <td><?= htmlspecialchars((string)($r['assigned_name'] ?: '-')) ?></td>
+                                <?php endif; ?>
                                 <td>
                                     <div><?= date('d M Y', strtotime($r['followup_date'])) ?></div>
                                     <div class="text-muted" style="font-size:0.75rem;"><?= $r['followup_time'] ? date('h:i A', strtotime((string)$r['followup_time'])) : '-' ?></div>
