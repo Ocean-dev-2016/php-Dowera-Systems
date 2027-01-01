@@ -157,7 +157,8 @@ if (false) { // Disabled auto seed
 
 // User-wise filter: Super Admin and Admin (Manager) see all inquiries.
 $roleSlug = $_SESSION['role_slug'] ?? ($_SESSION['role'] ?? null);
-$isManager = ($roleSlug === 'super_admin');
+$isViewRole = (strcasecmp((string) $roleSlug, 'view') === 0);
+$isManager = ($roleSlug === 'super_admin' || $isViewRole);
 $userId = (int) $_SESSION['user_id'];
 
 $canViewAllInquiries = $isManager || can('inquiries', 'view_all');

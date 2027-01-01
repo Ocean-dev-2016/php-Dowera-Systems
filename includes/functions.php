@@ -2418,7 +2418,7 @@ function getUserPlanningAccess(PDO $pdo, ?int $userId = null): array {
     if ($roleSlug === '' && (int) ($_SESSION['user_id'] ?? 0) === $userId) {
         $roleSlug = (string) ($_SESSION['role_slug'] ?? ($_SESSION['role'] ?? ''));
     }
-    if ($roleSlug === 'super_admin' || $roleSlug === 'admin') {
+    if ($roleSlug === 'super_admin' || $roleSlug === 'admin' || strcasecmp($roleSlug, 'view') === 0) {
         return $cache[$userId] = [true, []];
     }
     $mapped = [];
