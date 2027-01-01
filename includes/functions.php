@@ -571,7 +571,7 @@ function ensurePendingProductionEntryNotifications(PDO $pdo, int $userId, bool $
     ])));
     $typePh = implode(',', array_fill(0, count($needTypes), '?'));
     $pSt = $pdo->prepare("
-        SELECT production_order_id, planning_type, status_id, measured_qty, status_date, complete_date, plant_qty, site_qty, frame_lifting, glass_lifting
+        SELECT production_order_id, planning_type, status_id, measured_qty, status_date, complete_date, plant_exp_date, site_exp_date, plant_qty, site_qty, frame_lifting, glass_lifting
         FROM production_order_planning
         WHERE production_order_id IN ($ph) AND planning_type IN ($typePh)
     ");
@@ -593,10 +593,12 @@ function ensurePendingProductionEntryNotifications(PDO $pdo, int $userId, bool $
             }
             $pq = (int) ($row['plant_qty'] ?? 0);
             $sq = (int) ($row['site_qty'] ?? 0);
-            if ($pq > 0 && empty($row['status_date'])) {
+            $plantExp = $row['plant_exp_date'] ?? ($row['status_date'] ?? null);
+            $siteExp = $row['site_exp_date'] ?? ($row['complete_date'] ?? null);
+            if ($pq > 0 && empty($plantExp)) {
                 return false;
             }
-            if ($sq > 0 && empty($row['complete_date'])) {
+            if ($sq > 0 && empty($siteExp)) {
                 return false;
             }
             return true;
@@ -1120,11 +1122,43 @@ function ensureProductionPlanningExtraCols(PDO $pdo): void {
     if ($ready) {
         return;
     }
-    if (!empty($_SESSION['_prod_plan_extra_cols_v15'])) {
+    if (!empty($_SESSION['_prod_plan_extra_cols_v17'])) {
         try {
             $pdo->query("SELECT `site_estimation_no` FROM production_order_planning LIMIT 1");
             $pdo->query("SELECT `plant_status_id` FROM production_order_planning LIMIT 1");
             $pdo->query("SELECT `site_status_id` FROM production_order_planning LIMIT 1");
+            $pdo->query("SELECT `plant_exp_date` FROM production_order_planning LIMIT 1");
+            $pdo->query("SELECT `site_exp_date` FROM production_order_planning LIMIT 1");
+            $pdo->query("SELECT `plant_order_date` FROM production_order_planning LIMIT 1");
+            $pdo->query("SELECT `plant_vendor_id` FROM production_order_planning LIMIT 1");
+            $pdo->query("SELECT `plant_estimation_no` FROM production_order_planning LIMIT 1");
+            try {
+                $pdo->exec("
+                    UPDATE production_order_planning
+                    SET plant_exp_date = COALESCE(plant_exp_date, status_date),
+                        site_exp_date = COALESCE(site_exp_date, complete_date),
+                        status_date = NULL,
+                        complete_date = NULL
+                    WHERE planning_type = 'glass_type_plant_site'
+                      AND (status_date IS NOT NULL OR complete_date IS NOT NULL)
+                ");
+            } catch (Throwable $eGtExpFast) {
+            }
+            try {
+                $pdo->exec("
+                    UPDATE production_order_planning
+                    SET plant_order_date = COALESCE(plant_order_date, status_date),
+                        plant_vendor_id = COALESCE(NULLIF(plant_vendor_id, 0), NULLIF(vendor_id, 0)),
+                        plant_estimation_no = COALESCE(NULLIF(TRIM(plant_estimation_no), ''), NULLIF(TRIM(estimation_no), '')),
+                        status_date = NULL,
+                        vendor_id = NULL,
+                        estimation_no = NULL,
+                        updated_at = updated_at
+                    WHERE planning_type = 'glass_order'
+                      AND (status_date IS NOT NULL OR vendor_id IS NOT NULL OR estimation_no IS NOT NULL)
+                ");
+            } catch (Throwable $eGoPlantFast) {
+            }
             $ready = true;
             return;
         } catch (Throwable $e) {
@@ -1149,6 +1183,11 @@ function ensureProductionPlanningExtraCols(PDO $pdo): void {
         'hold_action' => "ALTER TABLE production_order_planning ADD COLUMN hold_action TEXT DEFAULT NULL AFTER pending_side",
         'plant_status_id' => "ALTER TABLE production_order_planning ADD COLUMN plant_status_id INT(11) DEFAULT NULL AFTER hold_action",
         'site_status_id' => "ALTER TABLE production_order_planning ADD COLUMN site_status_id INT(11) DEFAULT NULL AFTER plant_status_id",
+        'plant_exp_date' => "ALTER TABLE production_order_planning ADD COLUMN plant_exp_date DATE DEFAULT NULL AFTER site_status_id",
+        'site_exp_date' => "ALTER TABLE production_order_planning ADD COLUMN site_exp_date DATE DEFAULT NULL AFTER plant_exp_date",
+        'plant_order_date' => "ALTER TABLE production_order_planning ADD COLUMN plant_order_date DATE DEFAULT NULL AFTER site_exp_date",
+        'plant_vendor_id' => "ALTER TABLE production_order_planning ADD COLUMN plant_vendor_id INT(11) DEFAULT NULL AFTER plant_order_date",
+        'plant_estimation_no' => "ALTER TABLE production_order_planning ADD COLUMN plant_estimation_no VARCHAR(120) DEFAULT NULL AFTER plant_vendor_id",
     ];
     foreach ($cols as $col => $ddl) {
         try {
@@ -1210,6 +1249,42 @@ function ensureProductionPlanningExtraCols(PDO $pdo): void {
     unset($_SESSION['_prod_plan_extra_cols_v12']);
     unset($_SESSION['_prod_plan_extra_cols_v13']);
     unset($_SESSION['_prod_plan_extra_cols_v14']);
+    unset($_SESSION['_prod_plan_extra_cols_v15']);
+    unset($_SESSION['_prod_plan_extra_cols_v16']);
+    // Glass Type expected delivery dates belong in plant_exp_date / site_exp_date.
+    try {
+        $pdo->query("SELECT `plant_exp_date` FROM production_order_planning LIMIT 1");
+        $pdo->query("SELECT `site_exp_date` FROM production_order_planning LIMIT 1");
+        $pdo->exec("
+            UPDATE production_order_planning
+            SET plant_exp_date = COALESCE(plant_exp_date, status_date),
+                site_exp_date = COALESCE(site_exp_date, complete_date),
+                status_date = NULL,
+                complete_date = NULL
+            WHERE planning_type = 'glass_type_plant_site'
+              AND (status_date IS NOT NULL OR complete_date IS NOT NULL)
+        ");
+    } catch (Throwable $eGtExp) {
+    }
+    // Glass Order plant date, vendor, and estimation belong in plant_* columns.
+    try {
+        $pdo->query("SELECT `plant_order_date` FROM production_order_planning LIMIT 1");
+        $pdo->query("SELECT `plant_vendor_id` FROM production_order_planning LIMIT 1");
+        $pdo->query("SELECT `plant_estimation_no` FROM production_order_planning LIMIT 1");
+        $pdo->exec("
+            UPDATE production_order_planning
+            SET plant_order_date = COALESCE(plant_order_date, status_date),
+                plant_vendor_id = COALESCE(NULLIF(plant_vendor_id, 0), NULLIF(vendor_id, 0)),
+                plant_estimation_no = COALESCE(NULLIF(TRIM(plant_estimation_no), ''), NULLIF(TRIM(estimation_no), '')),
+                status_date = NULL,
+                vendor_id = NULL,
+                estimation_no = NULL,
+                updated_at = updated_at
+            WHERE planning_type = 'glass_order'
+              AND (status_date IS NOT NULL OR vendor_id IS NOT NULL OR estimation_no IS NOT NULL)
+        ");
+    } catch (Throwable $eGoPlant) {
+    }
     // Existing Glass received rows: copy the saved shared status onto Plant and Site.
     try {
         $pdo->query("SELECT `plant_status_id` FROM production_order_planning LIMIT 1");
@@ -1231,7 +1306,7 @@ function ensureProductionPlanningExtraCols(PDO $pdo): void {
         }
     } catch (Throwable $eHistLen) {
     }
-    $_SESSION['_prod_plan_extra_cols_v15'] = 1;
+    $_SESSION['_prod_plan_extra_cols_v17'] = 1;
     $ready = true;
 }
 
@@ -1255,6 +1330,8 @@ function productionPlanningLookupMaps(PDO $pdo, array $planRows): array {
         if ($uid > 0) $userIds[$uid] = $uid;
         $vid = (int) ($r['vendor_id'] ?? 0);
         if ($vid > 0) $vendorIds[$vid] = $vid;
+        $pvid = (int) ($r['plant_vendor_id'] ?? 0);
+        if ($pvid > 0) $vendorIds[$pvid] = $pvid;
         $svid = (int) ($r['site_vendor_id'] ?? 0);
         if ($svid > 0) $vendorIds[$svid] = $svid;
         $oid = (int) ($r['production_order_id'] ?? 0);
@@ -1682,7 +1759,7 @@ function migrateLiftingIntoInstallation(PDO $pdo): void {
 
 /**
  * Merge legacy glass_exp_delivery into glass_type_plant_site, then drop the old stage.
- * Plant qty > 0 → status_date (plant exp); Site qty > 0 → complete_date (site exp).
+ * Plant qty > 0 → plant_exp_date; Site qty > 0 → site_exp_date.
  */
 function migrateGlassExpDeliveryIntoGlassType(PDO $pdo): void {
     try {
@@ -1699,15 +1776,15 @@ function migrateGlassExpDeliveryIntoGlassType(PDO $pdo): void {
 
         if ($expRows) {
             $getGt = $pdo->prepare("
-                SELECT id, status_date, complete_date, plant_qty, site_qty, status_id
+                SELECT id, status_date, complete_date, plant_exp_date, site_exp_date, plant_qty, site_qty, status_id
                 FROM production_order_planning
                 WHERE production_order_id = ? AND planning_type = 'glass_type_plant_site'
                 LIMIT 1
             ");
             $updGt = $pdo->prepare("
                 UPDATE production_order_planning
-                SET status_date = COALESCE(status_date, ?),
-                    complete_date = COALESCE(complete_date, ?),
+                SET plant_exp_date = COALESCE(plant_exp_date, ?),
+                    site_exp_date = COALESCE(site_exp_date, ?),
                     plant_qty = COALESCE(plant_qty, ?),
                     site_qty = COALESCE(site_qty, ?),
                     status_id = COALESCE(status_id, ?),
@@ -1717,7 +1794,7 @@ function migrateGlassExpDeliveryIntoGlassType(PDO $pdo): void {
             ");
             $insGt = $pdo->prepare("
                 INSERT INTO production_order_planning
-                    (production_order_id, planning_type, status_id, status_date, complete_date, plant_qty, site_qty, updated_by)
+                    (production_order_id, planning_type, status_id, plant_exp_date, site_exp_date, plant_qty, site_qty, updated_by)
                 VALUES (?, 'glass_type_plant_site', ?, ?, ?, ?, ?, ?)
             ");
             $enteredId = (int) ($pdo->query("SELECT id FROM planning_status_masters WHERE type='glass_type_plant_site' AND status_name='Entered' LIMIT 1")->fetchColumn() ?: 0);
@@ -2528,6 +2605,69 @@ function ensureSiliconColorsSchema(PDO $pdo): void {
 }
 
 /**
+ * Leave module menu/access:
+ * Admin keeps full rights. Other roles see Leaves only when rights are given.
+ */
+function ensureLeaveModuleRights(PDO $pdo): void {
+    static $ready = false;
+    if ($ready) {
+        return;
+    }
+    $ready = true;
+    try {
+        $permSeed = [
+            ['leave_types', 'view', 'View Leave Types'],
+            ['leave_types', 'add', 'Add Leave Type'],
+            ['leave_types', 'edit', 'Edit Leave Type'],
+            ['leave_types', 'delete', 'Delete Leave Type'],
+            ['leaves', 'view', 'View Leaves'],
+            ['leaves', 'add', 'Apply / Add Leave'],
+            ['leaves', 'edit', 'Edit Leave'],
+            ['leaves', 'delete', 'Delete Leave'],
+            ['leaves', 'approval', 'Approve / Reject Leaves'],
+            ['leaves', 'view_all', 'View All Leaves'],
+        ];
+        $allLeavePermIds = [];
+        foreach ($permSeed as $p) {
+            $allLeavePermIds[] = productionPermissionId($pdo, $p[0], $p[1], $p[2]);
+        }
+
+        $adminRoleIds = $pdo->query("SELECT id FROM roles WHERE role_slug IN ('super_admin','admin')")->fetchAll(PDO::FETCH_COLUMN) ?: [];
+        foreach ($adminRoleIds as $rid) {
+            foreach ($allLeavePermIds as $pid) {
+                productionGrantPermission($pdo, (int) $rid, (int) $pid);
+            }
+        }
+
+        $flag = $pdo->prepare("SELECT setting_value FROM settings WHERE setting_key = ? LIMIT 1");
+        $flag->execute(['leave_module_rights_v1']);
+        $done = (string) ($flag->fetchColumn() ?: '') === '1';
+        if ($done) {
+            return;
+        }
+
+        $pdo->exec("
+            DELETE rp FROM role_permissions rp
+            INNER JOIN permissions p ON p.id = rp.permission_id
+            INNER JOIN roles r ON r.id = rp.role_id
+            WHERE p.module IN ('leaves', 'leave_types')
+              AND r.role_slug NOT IN ('super_admin', 'admin')
+        ");
+
+        $exists = $pdo->prepare("SELECT id FROM settings WHERE setting_key = ? LIMIT 1");
+        $exists->execute(['leave_module_rights_v1']);
+        $settingId = (int) ($exists->fetchColumn() ?: 0);
+        if ($settingId > 0) {
+            $pdo->prepare("UPDATE settings SET setting_value = '1' WHERE id = ?")->execute([$settingId]);
+        } else {
+            $pdo->prepare("INSERT INTO settings (id, setting_key, setting_value, setting_group) VALUES (?, ?, '1', 'leave')")
+                ->execute([productionNextRowId($pdo, 'settings'), 'leave_module_rights_v1']);
+        }
+    } catch (Throwable $eLeaveRights) {
+    }
+}
+
+/**
  * Ensure leave_types & leaves tables, default leave types, and permissions exist (idempotent).
  */
 function ensureLeavesSchema(PDO $pdo): void {
@@ -2618,22 +2758,7 @@ function ensureLeavesSchema(PDO $pdo): void {
             $insPerm->execute($p);
         }
 
-        $link = $pdo->prepare("INSERT IGNORE INTO role_permissions (role_id, permission_id) VALUES (?, ?)");
-        $adminHrRoles = $pdo->query("SELECT id FROM roles WHERE role_slug IN ('super_admin','admin','EMPLOYEE PERFORMANCE')")->fetchAll(PDO::FETCH_COLUMN) ?: [];
-        $allLeavePermIds = $pdo->query("SELECT id FROM permissions WHERE module IN ('leave_types','leaves')")->fetchAll(PDO::FETCH_COLUMN) ?: [];
-        foreach ($adminHrRoles as $rid) {
-            foreach ($allLeavePermIds as $pid) {
-                $link->execute([(int) $rid, (int) $pid]);
-            }
-        }
-
-        $staffRoles = $pdo->query("SELECT id FROM roles WHERE role_slug NOT IN ('super_admin','admin','EMPLOYEE PERFORMANCE','dealer')")->fetchAll(PDO::FETCH_COLUMN) ?: [];
-        $staffPermIds = $pdo->query("SELECT id FROM permissions WHERE module = 'leaves' AND permission_key IN ('view','add','edit')")->fetchAll(PDO::FETCH_COLUMN) ?: [];
-        foreach ($staffRoles as $rid) {
-            foreach ($staffPermIds as $pid) {
-                $link->execute([(int) $rid, (int) $pid]);
-            }
-        }
+        ensureLeaveModuleRights($pdo);
     } catch (Throwable $e) {
     }
     try {

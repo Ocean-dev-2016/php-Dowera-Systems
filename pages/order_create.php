@@ -36,7 +36,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
     }
 }
 
-$customers = $pdo->query("SELECT id, customer_name AS company_name FROM customers ORDER BY customer_name")->fetchAll();
+$customers = $pdo->query("SELECT id, customer_name AS company_name FROM customers WHERE COALESCE(is_active, 1) = 1 ORDER BY customer_name")->fetchAll();
 $items = $pdo->query("SELECT id, item_name, unit, description FROM items ORDER BY item_name")->fetchAll();
 
 include '../includes/header.php';

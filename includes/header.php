@@ -4,6 +4,13 @@
 // Variables expected: $pageTitle (string), $activeNav (string)
 defined('BASEPATH') or die('No direct script access.');
 requireAuth();
+if (isset($pdo) && $pdo instanceof PDO) {
+    ensureLeaveModuleRights($pdo);
+    $leaveNavRole = (string) ($_SESSION['role_slug'] ?? ($_SESSION['role'] ?? ''));
+    if ($leaveNavRole !== 'super_admin' && !empty($_SESSION['user_id'])) {
+        loadUserPermissions($pdo, (int) $_SESSION['user_id']);
+    }
+}
 $currentUser = getCurrentUser($pdo);
 $activeNav = $activeNav ?? '';
 ?>

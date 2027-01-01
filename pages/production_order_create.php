@@ -294,6 +294,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($orderTypeDb === null && trim((string) ($parentOrderRow['order_type'] ?? '')) !== '') {
                 $orderTypeDb = trim((string) $parentOrderRow['order_type']);
             }
+            if (!$coatingShadeId && !empty($parentOrderRow['coating_shade_id'])) {
+                $coatingShadeId = (int) $parentOrderRow['coating_shade_id'];
+            }
         }
 
         if ($projectName === '' || $projectNo === '') {
@@ -338,6 +341,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $parentOrderRow = $existingMain;
                 $orderNoDb = nextSubProductionOrderNo($pdo, $existId);
                 $postInquiryId = null; // sub-orders do not share parent inquiry
+                if (!$coatingShadeId && !empty($existingMain['coating_shade_id'])) {
+                    $coatingShadeId = (int) $existingMain['coating_shade_id'];
+                }
             }
         }
 
@@ -678,7 +684,43 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $customers = $pdo->query("SELECT id, customer_name, customer_code FROM customers WHERE is_active = 1 ORDER BY customer_name")->fetchAll(PDO::FETCH_ASSOC);
+$customerLastShade = [];
+$lastShadeRows = $pdo->query("
+    SELECT po.customer_id, po.coating_shade_id
+    FROM production_orders po
+    INNER JOIN (
+        SELECT customer_id, MAX(id) AS last_id
+        FROM production_orders
+        WHERE COALESCE(is_active, 1) = 1
+          AND customer_id IS NOT NULL
+          AND customer_id > 0
+        GROUP BY customer_id
+    ) lastpo ON lastpo.last_id = po.id
+")->fetchAll(PDO::FETCH_ASSOC);
+foreach ($lastShadeRows as $lastShadeRow) {
+    $cidLast = (int) ($lastShadeRow['customer_id'] ?? 0);
+    if ($cidLast > 0) {
+        $customerLastShade[$cidLast] = (int) ($lastShadeRow['coating_shade_id'] ?? 0);
+    }
+}
 $coatingShades = $pdo->query("SELECT id, shade_name FROM coating_shades WHERE is_active = 1 ORDER BY shade_name")->fetchAll(PDO::FETCH_ASSOC);
+$shadeIdsInList = [];
+foreach ($coatingShades as $shRow) {
+    $shadeIdsInList[(int) ($shRow['id'] ?? 0)] = true;
+}
+foreach ($customerLastShade as $lastShadeId) {
+    $lastShadeId = (int) $lastShadeId;
+    if ($lastShadeId <= 0 || !empty($shadeIdsInList[$lastShadeId])) {
+        continue;
+    }
+    $stLastKeep = $pdo->prepare("SELECT id, shade_name FROM coating_shades WHERE id = ? LIMIT 1");
+    $stLastKeep->execute([$lastShadeId]);
+    $lastKeep = $stLastKeep->fetch(PDO::FETCH_ASSOC);
+    if ($lastKeep) {
+        $coatingShades[] = $lastKeep;
+        $shadeIdsInList[$lastShadeId] = true;
+    }
+}
 $siliconColors = $pdo->query("SELECT id, color_name FROM silicon_colors WHERE is_active = 1 ORDER BY color_name")->fetchAll(PDO::FETCH_ASSOC);
 $siteTypes = $pdo->query("SELECT id, site_type_name FROM site_types WHERE is_active = 1 ORDER BY site_type_name")->fetchAll(PDO::FETCH_ASSOC);
 
@@ -762,9 +804,33 @@ if ($formStatus === 'In Production') {
     $formStatus = 'Pending';
 }
 $formInquiryId = (int) ($editRow['inquiry_id'] ?? $inquiryId);
+$parentShadeId = (int) ($parentRow['coating_shade_id'] ?? 0);
 $formShadeId = $poDraft
     ? (int) ($poDraft['coating_shade_id'] ?? 0)
-    : ($isSubCreate ? 0 : (int) ($editRow['coating_shade_id'] ?? 0));
+    : ($isSubCreate ? $parentShadeId : (int) ($editRow['coating_shade_id'] ?? 0));
+if ($formShadeId <= 0 && $isSubCreate) {
+    $formShadeId = $parentShadeId;
+}
+if ($formShadeId <= 0 && $editId <= 0 && !$isSubCreate && empty($isWonMode) && $formCustomerId > 0) {
+    $formShadeId = (int) ($customerLastShade[$formCustomerId] ?? 0);
+}
+if ($formShadeId > 0) {
+    $shadeInList = false;
+    foreach ($coatingShades as $shRow) {
+        if ((int) ($shRow['id'] ?? 0) === $formShadeId) {
+            $shadeInList = true;
+            break;
+        }
+    }
+    if (!$shadeInList) {
+        $stShadeKeep = $pdo->prepare("SELECT id, shade_name FROM coating_shades WHERE id = ? LIMIT 1");
+        $stShadeKeep->execute([$formShadeId]);
+        $shadeKeep = $stShadeKeep->fetch(PDO::FETCH_ASSOC);
+        if ($shadeKeep) {
+            $coatingShades[] = $shadeKeep;
+        }
+    }
+}
 $formSiliconColorId = $poDraft
     ? (int) ($poDraft['silicon_color_id'] ?? 0)
     : ($isSubCreate ? 0 : (int) ($editRow['silicon_color_id'] ?? 0));
@@ -1038,6 +1104,7 @@ body > .select2-container--bootstrap-5 {
                             <?php foreach ($customers as $c): ?>
                                 <option value="<?= (int) $c['id'] ?>"
                                         data-code="<?= htmlspecialchars((string) ($c['customer_code'] ?? ''), ENT_QUOTES) ?>"
+                                        data-last-shade="<?= (int) ($customerLastShade[(int) $c['id']] ?? 0) ?>"
                                         <?= $formCustomerId === (int) $c['id'] ? 'selected' : '' ?>>
                                     <?= htmlspecialchars($c['customer_name']) ?>
                                 </option>
@@ -1046,7 +1113,7 @@ body > .select2-container--bootstrap-5 {
                     </div>
                     <div>
                         <label class="lms-label">Coating Shade <span class="required">*</span></label>
-                        <select name="coating_shade_id" class="lms-control js-select2" data-placeholder="Select Coating Shade" required>
+                        <select name="coating_shade_id" id="coating_shade_id" class="lms-control js-select2" data-placeholder="Select Coating Shade" required>
                             <option value="">Select Coating Shade</option>
                             <?php foreach ($coatingShades as $sh): ?>
                                 <option value="<?= (int) $sh['id'] ?>" <?= $formShadeId === (int) $sh['id'] ? 'selected' : '' ?>>
@@ -1242,13 +1309,39 @@ body > .select2-container--bootstrap-5 {
         if (projName) projName.value = name.toUpperCase();
         if (projNo) projNo.value = code4.toUpperCase();
     }
+    const poAutoLastShade = <?= ($editId <= 0 && empty($isWonMode) && empty($isSubCreate)) ? 'true' : 'false' ?>;
+    function setCoatingShadeValue(shadeId) {
+        const shadeSel = document.getElementById('coating_shade_id');
+        if (!shadeSel) return;
+        const val = shadeId > 0 ? String(shadeId) : '';
+        shadeSel.value = val;
+        if (window.jQuery && jQuery.fn.select2) {
+            jQuery(shadeSel).val(val).trigger('change.select2');
+        }
+    }
+    function syncShadeFromCustomer() {
+        if (!poAutoLastShade) return;
+        const cust = document.getElementById('customer_id');
+        if (!cust) return;
+        const opt = cust.options[cust.selectedIndex];
+        if (!opt || !opt.value) {
+            setCoatingShadeValue(0);
+            return;
+        }
+        const lastShade = parseInt(String(opt.getAttribute('data-last-shade') || '0'), 10) || 0;
+        setCoatingShadeValue(lastShade);
+    }
     document.addEventListener('DOMContentLoaded', function () {
         const cust = document.getElementById('customer_id');
         if (!cust) return;
+        function onCustomerChange() {
+            syncProjectFieldsFromCustomer();
+            syncShadeFromCustomer();
+        }
         if (window.jQuery && jQuery.fn.select2) {
-            jQuery(cust).on('change select2:select', syncProjectFieldsFromCustomer);
+            jQuery(cust).on('change select2:select', onCustomerChange);
         } else {
-            cust.addEventListener('change', syncProjectFieldsFromCustomer);
+            cust.addEventListener('change', onCustomerChange);
         }
         // Create only: if customer selected and project fields empty, fill once.
         // Edit: keep saved Project Name / Project No. (do not overwrite).
@@ -1259,6 +1352,10 @@ body > .select2-container--bootstrap-5 {
             || (projName && String(projName.value || '').trim() !== '');
         if (!isEdit && cust.value && !hasProj) {
             syncProjectFieldsFromCustomer();
+        }
+        const shadeSelInit = document.getElementById('coating_shade_id');
+        if (poAutoLastShade && cust.value && shadeSelInit && String(shadeSelInit.value || '').trim() === '') {
+            syncShadeFromCustomer();
         }
     });
     function syncOrderTypeFields() {

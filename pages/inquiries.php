@@ -829,8 +829,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_action'])) {
         $inqStmt->execute([$id]);
         $inq = $inqStmt->fetch(PDO::FETCH_ASSOC);
 
-        $leadType = trim((string) ($inq['lead_type'] ?? ''));
-        if (!$inq || !empty($inq['customer_id']) || ($inq['status'] ?? '') !== 'Won' || ($leadType !== '' && strcasecmp($leadType, 'Other') !== 0)) {
+        if (!$inq || !empty($inq['customer_id']) || ($inq['status'] ?? '') !== 'Won') {
             echo json_encode(['ok' => false, 'msg' => 'Convert to Customer is allowed only for Won inquiries.']);
             exit;
         }
@@ -2826,8 +2825,7 @@ require_once __DIR__ . '/../includes/header.php';
                                     <?php
                                     $inqId = (int) $inq['id'];
                                     if (($inq['status'] ?? '') === 'Won'):
-                                        $inqLeadType = trim((string) ($inq['lead_type'] ?? ''));
-                                        if (empty($inq['customer_id']) && ($inqLeadType === '' || strcasecmp($inqLeadType, 'Other') === 0) && can('inquiries', 'edit') && can('customers', 'add')): ?>
+                                        if (empty($inq['customer_id']) && can('inquiries', 'edit') && can('customers', 'add')): ?>
                                             <button type="button" class="inq-btn-convert" title="Convert to Customer"
                                                 onclick="doConvertRedirect('customers', <?= $inqId ?>)">
                                                 <i class="bi bi-person-plus-fill"></i>
@@ -3032,8 +3030,7 @@ require_once __DIR__ . '/../includes/header.php';
                     </div>
                     <div class="inq-card-actions">
                         <?php if (($inq['status'] ?? '') === 'Won'):
-                            $inqLeadType = trim((string) ($inq['lead_type'] ?? ''));
-                            if (empty($inq['customer_id']) && ($inqLeadType === '' || strcasecmp($inqLeadType, 'Other') === 0) && can('inquiries', 'edit') && can('customers', 'add')): ?>
+                            if (empty($inq['customer_id']) && can('inquiries', 'edit') && can('customers', 'add')): ?>
                                 <button type="button" class="inq-btn-convert" title="Convert to Customer"
                                     onclick="doConvertRedirect('customers', <?= (int) $inq['id'] ?>)">
                                     <i class="bi bi-person-plus-fill"></i>
@@ -3197,8 +3194,7 @@ require_once __DIR__ . '/../includes/header.php';
                                     </div>
                                     <div class="inq-actions">
                                         <?php if (($inq['status'] ?? '') === 'Won'):
-                                            $inqLeadType = trim((string) ($inq['lead_type'] ?? ''));
-                                            if (empty($inq['customer_id']) && ($inqLeadType === '' || strcasecmp($inqLeadType, 'Other') === 0) && can('inquiries', 'edit') && can('customers', 'add')): ?>
+                                            if (empty($inq['customer_id']) && can('inquiries', 'edit') && can('customers', 'add')): ?>
                                                 <button type="button" class="inq-btn-convert" title="Convert to Customer"
                                                     onclick="doConvertRedirect('customers', <?= (int) $inq['id'] ?>)">
                                                     <i class="bi bi-person-plus-fill"></i>

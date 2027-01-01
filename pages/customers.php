@@ -62,17 +62,13 @@ function inquiryCanConvertToCustomer(PDO $pdo, int $inqId): bool {
     if ($inqId <= 0 || !can('inquiries', 'edit') || !can('customers', 'add')) {
         return false;
     }
-    $stmt = $pdo->prepare("SELECT status, lead_type, customer_id, is_active FROM inquiries WHERE id = ?");
+    $stmt = $pdo->prepare("SELECT status, customer_id, is_active FROM inquiries WHERE id = ?");
     $stmt->execute([$inqId]);
     $inq = $stmt->fetch(PDO::FETCH_ASSOC);
     if (!$inq || (int) ($inq['is_active'] ?? 0) !== 1 || !empty($inq['customer_id'])) {
         return false;
     }
-    if (($inq['status'] ?? '') !== 'Won') {
-        return false;
-    }
-    $leadType = trim((string) ($inq['lead_type'] ?? ''));
-    return $leadType === '' || strcasecmp($leadType, 'Other') === 0;
+    return ($inq['status'] ?? '') === 'Won';
 }
 
 // Conversion data
@@ -336,6 +332,7 @@ if ($canViewAllCustomers) {
         SELECT c.*, u.name AS created_by_name
         FROM customers c
         LEFT JOIN users u ON u.id = c.created_by
+        WHERE COALESCE(c.is_active, 1) = 1
         ORDER BY c.id DESC
     ")->fetchAll();
 } else {
@@ -343,7 +340,8 @@ if ($canViewAllCustomers) {
         SELECT c.*, u.name AS created_by_name
         FROM customers c
         LEFT JOIN users u ON u.id = c.created_by
-        WHERE (c.assigned_to = ? OR c.created_by = ?)
+        WHERE COALESCE(c.is_active, 1) = 1
+          AND (c.assigned_to = ? OR c.created_by = ?)
         ORDER BY c.id DESC
     ");
     $stmt->execute([$userId, $userId]);
