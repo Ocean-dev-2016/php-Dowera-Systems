@@ -160,12 +160,16 @@ $roleSlug = $_SESSION['role_slug'] ?? ($_SESSION['role'] ?? null);
 $isManager = ($roleSlug === 'super_admin');
 $userId = (int) $_SESSION['user_id'];
 
+$canViewAllInquiries = $isManager || can('inquiries', 'view_all');
+$canViewAllFollowups = $isManager || can('followups', 'view_all');
+$canViewAllCustomers = $isManager || can('customers', 'view_all');
+
 // ── Status Bar Counts (from master) ──────────────────────────
 $statusCountsSql = "SELECT status, COUNT(*) as cnt FROM inquiries WHERE is_active=1";
 if ($roleSlug === 'dealer' && isset($_SESSION['dealer_id'])) {
     $dlrId = (int) $_SESSION['dealer_id'];
     $statusCountsSql .= " AND (dealer_id = $dlrId OR created_by = $userId OR assigned_to = $userId)";
-} elseif (!$isManager) {
+} elseif (!$canViewAllInquiries) {
     $statusCountsSql .= " AND (assigned_to = $userId OR created_by = $userId)";
 }
 $statusCountsSql .= " GROUP BY status";
@@ -184,9 +188,10 @@ if ($roleSlug === 'dealer' && isset($_SESSION['dealer_id'])) {
     $totalCustomers = (int) $pdo->query("SELECT COUNT(*) FROM customers WHERE is_active=1 AND assigned_to = $userId")->fetchColumn();
 } else {
     $masterWhere = $isManager ? "WHERE is_active=1" : "WHERE is_active=1 AND (assigned_to = $userId OR created_by = $userId)";
+    $customerWhere = $canViewAllCustomers ? "WHERE is_active=1" : "WHERE is_active=1 AND (assigned_to = $userId OR created_by = $userId)";
     $totalDealers = (int) $pdo->query("SELECT COUNT(*) FROM dealers $masterWhere")->fetchColumn();
     $totalArchitects = (int) $pdo->query("SELECT COUNT(*) FROM architects $masterWhere")->fetchColumn();
-    $totalCustomers = (int) $pdo->query("SELECT COUNT(*) FROM customers $masterWhere")->fetchColumn();
+    $totalCustomers = (int) $pdo->query("SELECT COUNT(*) FROM customers $customerWhere")->fetchColumn();
 }
 
 // ── Inquiries this week (Monday to Sunday) ───────────────────
@@ -196,7 +201,7 @@ $newThisWeekSql = "SELECT COUNT(*) FROM inquiries WHERE is_active=1 AND inquiry_
 if ($roleSlug === 'dealer' && isset($_SESSION['dealer_id'])) {
     $dlrId = (int) $_SESSION['dealer_id'];
     $newThisWeekSql .= " AND (dealer_id = $dlrId OR created_by = $userId OR assigned_to = $userId)";
-} elseif (!$isManager) {
+} elseif (!$canViewAllInquiries) {
     $newThisWeekSql .= " AND (assigned_to = $userId OR created_by = $userId)";
 }
 $newThisWeek = (int) $pdo->query($newThisWeekSql)->fetchColumn();
@@ -205,7 +210,7 @@ $fuWhere = "WHERE f.status IN ('Scheduled','Rescheduled') AND f.followup_date <=
 if ($roleSlug === 'dealer' && isset($_SESSION['dealer_id'])) {
     $dlrId = (int) $_SESSION['dealer_id'];
     $fuWhere .= " AND (i.dealer_id = $dlrId OR i.created_by = $userId OR i.assigned_to = $userId)";
-} elseif (!$isManager) {
+} elseif (!$canViewAllFollowups) {
     $fuWhere .= " AND (i.assigned_to = $userId OR i.created_by = $userId)";
 }
 $pendingFollowups = (int) $pdo->query("SELECT COUNT(*) FROM followups f JOIN inquiries i ON f.inquiry_id = i.id $fuWhere")->fetchColumn();
@@ -219,7 +224,9 @@ if ($roleSlug === 'dealer' && $dealerId) {
     if (!can('visits', 'view_all')) {
         $visWhere .= " AND v.created_by = $userId";
     }
-    $attWhere .= " AND a.user_id = $userId";
+    if (!can('attendance', 'view_all')) {
+        $attWhere .= " AND a.user_id = $userId";
+    }
 }
 
 $todayVisits = (int) $pdo->query("SELECT COUNT(*) FROM visits v JOIN users u ON v.created_by = u.id $visWhere")->fetchColumn();
@@ -230,7 +237,7 @@ $typeSql = "SELECT lead_type, COUNT(*) as cnt FROM inquiries WHERE is_active=1";
 if ($roleSlug === 'dealer' && isset($_SESSION['dealer_id'])) {
     $dlrId = (int) $_SESSION['dealer_id'];
     $typeSql .= " AND (dealer_id = $dlrId OR created_by = $userId OR assigned_to = $userId)";
-} elseif (!$isManager) {
+} elseif (!$canViewAllInquiries) {
     $typeSql .= " AND (assigned_to = $userId OR created_by = $userId)";
 }
 $typeSql .= " GROUP BY lead_type";
@@ -245,7 +252,7 @@ $recentWhere = "WHERE i.is_active = 1";
 if ($roleSlug === 'dealer' && isset($_SESSION['dealer_id'])) {
     $dlrId = (int) $_SESSION['dealer_id'];
     $recentWhere .= " AND (i.dealer_id = $dlrId OR i.created_by = $userId OR i.assigned_to = $userId)";
-} elseif (!$isManager) {
+} elseif (!$canViewAllInquiries) {
     $recentWhere .= " AND (i.assigned_to = $userId OR i.created_by = $userId)";
 }
 
@@ -268,7 +275,7 @@ $upFuWhere = "WHERE f.status IN ('Scheduled','Rescheduled') AND f.followup_date 
 if ($roleSlug === 'dealer' && isset($_SESSION['dealer_id'])) {
     $dlrId = (int) $_SESSION['dealer_id'];
     $upFuWhere .= " AND (i.dealer_id = $dlrId OR i.created_by = $userId OR i.assigned_to = $userId)";
-} elseif (!$isManager) {
+} elseif (!$canViewAllFollowups) {
     $upFuWhere .= " AND (i.assigned_to = $userId OR i.created_by = $userId)";
 }
 
