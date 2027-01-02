@@ -40,10 +40,25 @@ $st = $pdo->prepare("
 $st->execute($params);
 $rows = $st->fetchAll(PDO::FETCH_ASSOC) ?: [];
 
-$items = array_map(static function (array $r): array {
+$companyName = 'Dowera Systems';
+try {
+    $companySt = $pdo->prepare("SELECT setting_value FROM settings WHERE setting_key = 'company_name' LIMIT 1");
+    $companySt->execute();
+    $companyVal = trim((string)($companySt->fetchColumn() ?: ''));
+    if ($companyVal !== '') {
+        $companyName = $companyVal;
+    }
+} catch (Throwable $eCompany) {
+}
+
+$items = array_map(static function (array $r) use ($companyName): array {
+    $name = (string)($r['type_name'] ?? '');
     return [
-        'id' => (int)($r['id'] ?? 0),
-        'type_name' => (string)($r['type_name'] ?? ''),
+        'id' => (string)(int)($r['id'] ?? 0),
+        'name' => $name,
+        'company_id' => '1',
+        'company_name' => $companyName,
+        'type_name' => $name,
         'is_active' => ((int)($r['is_active'] ?? 0) === 1),
         'created_at' => (string)($r['created_at'] ?? ''),
     ];
