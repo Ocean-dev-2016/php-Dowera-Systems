@@ -9001,7 +9001,7 @@ function getVisibleOrderIds() {
 }
 
 function escHtml(str) {
-    return String(str || '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+    return String((str === null || str === undefined) ? '' : str).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 }
 
 function glassOrderSideNeeded(orderedPlant, orderedSite, side) {
