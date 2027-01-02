@@ -7620,8 +7620,8 @@ $planOwners = [
                         $hcClass .= ' is-checklist-yes';
                     }
                     $hcHideStyle = (
-                        ($hcType === 'glass_type_plant_intimated' && (!$hcSet || $dispatchHeadFocus || $grPlantHeadSet))
-                        || ($hcType === 'glass_type_site_intimated' && (!$hcSet || $dispatchHeadFocus || $grSiteHeadSet))
+                        ($hcType === 'glass_type_plant_intimated' && (!$hcSet || $dispatchHeadFocus || $grPlantHeadSet || $goPlantHeadSet))
+                        || ($hcType === 'glass_type_site_intimated' && (!$hcSet || $dispatchHeadFocus || $grSiteHeadSet || $goSiteHeadSet))
                         || (in_array($hcType, ['glass_order_plant', 'glass_order_site'], true))
                         || (in_array($hcType, ['glass_received_plant', 'glass_received_site'], true) && (!$hcSet || $dispatchHeadFocus))
                         || (!$isAdminView && $hcType === 'glass_type_plant_site' && (((int) ($planCellsAll['glass_type_plant_site']['plant_qty'] ?? 0)) > 0 || ((int) ($planCellsAll['glass_type_plant_site']['site_qty'] ?? 0)) > 0))
@@ -9120,7 +9120,7 @@ function syncQtyIntimatedHeadChips(orderCard, row) {
         const pcb = pInt.querySelector('input[type="checkbox"]');
         if (pcb) pcb.checked = pOn;
         pInt.title = 'Plant qty intimated (' + orderedPlant + ')';
-        pInt.style.display = (pOn && !hideForDispatch && !plantReceivedOn) ? '' : 'none';
+        pInt.style.display = (pOn && !hideForDispatch && !plantReceivedOn && !plantOrdered) ? '' : 'none';
     }
     const sInt = orderCard.querySelector('.prod-head-check[data-check-type="glass_type_site_intimated"]');
     if (sInt) {
@@ -9130,7 +9130,7 @@ function syncQtyIntimatedHeadChips(orderCard, row) {
         const scb = sInt.querySelector('input[type="checkbox"]');
         if (scb) scb.checked = sOn;
         sInt.title = 'Site qty intimated (' + orderedSite + ')';
-        sInt.style.display = (sOn && !hideForDispatch && !siteReceivedOn) ? '' : 'none';
+        sInt.style.display = (sOn && !hideForDispatch && !siteReceivedOn && !siteOrdered) ? '' : 'none';
     }
 }
 

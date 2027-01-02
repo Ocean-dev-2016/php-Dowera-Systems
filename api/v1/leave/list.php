@@ -23,14 +23,26 @@ $in = apiRequestData();
 $filterUser = $canViewAll ? (int)($in['user_id'] ?? $_GET['user_id'] ?? 0) : $userId;
 $filterType = (int)($in['leave_type_id'] ?? $_GET['leave_type_id'] ?? 0);
 $filterStatus = trim((string)($in['status'] ?? $_GET['status'] ?? 'All'));
-$fromDateFilter = leaveApiParseDate((string)($in['from_date'] ?? $_GET['from_date'] ?? ''));
-$toDateFilter = leaveApiParseDate((string)($in['to_date'] ?? $_GET['to_date'] ?? ''));
+$fromDateFilter = leaveApiParseDate((string)($in['fromdate_time'] ?? $in['from_date'] ?? $_GET['fromdate_time'] ?? $_GET['from_date'] ?? ''));
+$toDateFilter = leaveApiParseDate((string)($in['todate_time'] ?? $in['to_date'] ?? $_GET['todate_time'] ?? $_GET['to_date'] ?? ''));
 $q = trim((string)($in['q'] ?? $_GET['q'] ?? ''));
-$page = max(1, (int)($in['page'] ?? $_GET['page'] ?? 1));
-$perPage = (int)($in['per_page'] ?? $_GET['per_page'] ?? 20);
-if ($perPage < 1) $perPage = 20;
+$page = max(1, (int)($in['currentPage'] ?? $in['page'] ?? $_GET['currentPage'] ?? $_GET['page'] ?? 1));
+$perPage = (int)($in['perPage'] ?? $in['per_page'] ?? $_GET['perPage'] ?? $_GET['per_page'] ?? 10);
+if ($perPage < 1) $perPage = 10;
 if ($perPage > 50) $perPage = 50;
 $offset = ($page - 1) * $perPage;
+$statusMap = [
+    'pending' => 'Pending',
+    'approved' => 'Approved',
+    'rejected' => 'Rejected',
+    'cancelled' => 'Cancelled',
+];
+if ($filterStatus !== '' && strcasecmp($filterStatus, 'All') !== 0) {
+    $statusKey = strtolower($filterStatus);
+    if (isset($statusMap[$statusKey])) {
+        $filterStatus = $statusMap[$statusKey];
+    }
+}
 
 $where = ['1=1'];
 $params = [];
@@ -98,21 +110,21 @@ $listSt = $pdo->prepare("
 ");
 $listSt->execute($params);
 $rows = $listSt->fetchAll(PDO::FETCH_ASSOC) ?: [];
-$items = array_map('leaveApiFormatRow', $rows);
+$items = array_map('leaveApiFormatListRow', $rows);
+$totalPages = $perPage > 0 ? (int)ceil($total / $perPage) : 0;
+if ($totalPages < 1) $totalPages = 1;
 
-apiJson(200, count($items) > 0 ? 'Data fetched' : 'No data found', [
-    'items' => $items,
-    'counts' => [
-        'total' => $total,
-        'pending' => (int)($cntRow['pending'] ?? 0),
-        'approved' => (int)($cntRow['approved'] ?? 0),
-        'rejected' => (int)($cntRow['rejected'] ?? 0),
+http_response_code(200);
+echo json_encode([
+    'status' => true,
+    'message' => 'Your Leave Application List.',
+    'data' => [
+        'total' => (string)$total,
+        'perPage' => (string)$perPage,
+        'currentPage' => (string)$page,
+        'totalPage' => (string)$totalPages,
+        'items' => $items,
     ],
-    'pagination' => [
-        'page' => $page,
-        'per_page' => $perPage,
-        'total' => $total,
-        'total_pages' => (int)ceil($total / $perPage),
-    ],
-], 200);
+], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+exit;
 

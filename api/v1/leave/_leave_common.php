@@ -53,6 +53,73 @@ function leaveApiParseDate(string $raw): string {
     return $ts !== false ? date('Y-m-d', $ts) : '';
 }
 
+function leaveApiDayPartValue(array $r): string {
+    $dayPart = trim((string)($r['day_part'] ?? ''));
+    if (!in_array($dayPart, ['full', 'first_half', 'second_half'], true)) {
+        $dayPart = !empty($r['is_half_day']) ? 'first_half' : 'full';
+    }
+    if ($dayPart === 'first_half') return 'firsthalf';
+    if ($dayPart === 'second_half') return 'secondhalf';
+    return 'fullday';
+}
+
+function leaveApiDateTimeValue(string $date, string $fallbackTime = '00:00:00'): string {
+    $date = trim($date);
+    if ($date === '') return '';
+    if (preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/', $date)) {
+        return $date;
+    }
+    if (preg_match('/^(\d{4}-\d{2}-\d{2})/', $date, $m)) {
+        $time = preg_match('/^\d{2}:\d{2}:\d{2}$/', $fallbackTime) ? $fallbackTime : '00:00:00';
+        return $m[1] . ' ' . $time;
+    }
+    $ts = strtotime($date);
+    return $ts !== false ? date('Y-m-d H:i:s', $ts) : '';
+}
+
+function leaveApiAttachmentUrl(string $att): string {
+    $att = trim($att);
+    if ($att === '') return '';
+    if (preg_match('#^https?://#i', $att)) return $att;
+    if (defined('BASE_URL')) {
+        return rtrim((string)BASE_URL, '/') . '/' . ltrim($att, '/');
+    }
+    return $att;
+}
+
+function leaveApiFormatListRow(array $r): array {
+    $createdAt = trim((string)($r['created_at'] ?? ''));
+    $createdTime = '00:00:00';
+    if (preg_match('/\d{2}:\d{2}:\d{2}$/', $createdAt, $tm)) {
+        $createdTime = $tm[0];
+    }
+    $dayValue = leaveApiDayPartValue($r);
+    $fromDate = (string)($r['from_date'] ?? '');
+    $toDate = (string)($r['to_date'] ?? '');
+    $reason = (string)($r['reason'] ?? '');
+    $status = strtolower(trim((string)($r['status'] ?? 'Pending')));
+    if ($status === '') $status = 'pending';
+    $reject = '';
+    if ($status === 'rejected') {
+        $reject = trim((string)($r['action_remark'] ?? ''));
+    }
+    return [
+        'id' => (string)(int)($r['id'] ?? 0),
+        'company_id' => '1',
+        'team_person_ids' => (string)(int)($r['user_id'] ?? 0),
+        'leave_type_id' => (string)(int)($r['leave_type_id'] ?? 0),
+        'leave_type_name' => (string)($r['type_name'] ?? ''),
+        'fromdate_time' => leaveApiDateTimeValue($fromDate, $createdTime),
+        'todate_time' => $dayValue === 'fullday' ? leaveApiDateTimeValue($toDate, '00:00:00') : '',
+        'firsthalf_secondhalf_fullday' => $dayValue,
+        'leave_reason' => $reason,
+        'reason' => $reason,
+        'attachment_url' => leaveApiAttachmentUrl((string)($r['attachment'] ?? '')),
+        'status' => $status,
+        'reject' => $reject,
+    ];
+}
+
 function leaveApiFormatRow(array $r): array {
     $dayPart = trim((string)($r['day_part'] ?? ''));
     if (!in_array($dayPart, ['full', 'first_half', 'second_half'], true)) {
