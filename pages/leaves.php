@@ -15,6 +15,7 @@ $pageTitle = 'Leave Management';
 $activeNav = 'leaves';
 
 $userId = (int) ($_SESSION['user_id'] ?? 0);
+$loggedInUserName = trim((string) ($_SESSION['name'] ?? ($_SESSION['username'] ?? '')));
 $roleSlug = (string) ($_SESSION['role_slug'] ?? ($_SESSION['role'] ?? ''));
 $isAdminRole = in_array($roleSlug, ['super_admin', 'admin'], true);
 $isHrRole = isLeaveHrRole($roleSlug);
@@ -34,7 +35,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($action === 'save' && ($canAdd || $canEdit)) {
         $id = (int) ($_POST['id'] ?? 0);
-        $targetUserId = $canViewAll ? (int) ($_POST['user_id'] ?? $userId) : $userId;
+        $targetUserId = $canApprove ? (int) ($_POST['user_id'] ?? $userId) : $userId;
         if ($targetUserId <= 0) $targetUserId = $userId;
         $leaveTypeId = (int) ($_POST['leave_type_id'] ?? 0);
         $fromDate = trim((string) ($_POST['from_date'] ?? ''));
@@ -468,11 +469,12 @@ require_once __DIR__ . '/../includes/header.php';
             <input type="hidden" name="action" value="save">
             <input type="hidden" name="id" id="lv_id" value="<?= (int) ($editRow['id'] ?? 0) ?>">
             <div class="modal-header">
-                <h5 class="modal-title" id="lv_modal_title"><?= $editRow ? 'Edit Leave' : 'Apply Leave' ?></h5>
+                <?php $modalBaseTitle = $editRow ? 'Edit Leave' : 'Apply Leave'; ?>
+                <h5 class="modal-title" id="lv_modal_title"><?= htmlspecialchars((!$canApprove && $loggedInUserName !== '') ? ($modalBaseTitle . ' — ' . $loggedInUserName) : $modalBaseTitle) ?></h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
             </div>
             <div class="modal-body">
-                <?php if ($canViewAll): ?>
+                <?php if ($canApprove): ?>
                 <div class="mb-3">
                     <label class="lms-label">Employee <span class="text-danger">*</span></label>
                     <select name="user_id" id="lv_user_id" class="lms-control js-select2" required data-placeholder="Select Employee" data-allow-clear="off">
@@ -485,6 +487,8 @@ require_once __DIR__ . '/../includes/header.php';
                         <?php endforeach; ?>
                     </select>
                 </div>
+                <?php else: ?>
+                <input type="hidden" name="user_id" value="<?= (int) $userId ?>">
                 <?php endif; ?>
 
                 <div class="mb-3">
@@ -598,7 +602,7 @@ function resetLeaveForm() {
         return;
     }
     const titleEl = document.getElementById('lv_modal_title');
-    if (titleEl) titleEl.textContent = 'Apply Leave';
+    if (titleEl) titleEl.textContent = <?= json_encode((!$canApprove && $loggedInUserName !== '') ? ('Apply Leave — ' . $loggedInUserName) : 'Apply Leave') ?>;
     syncLeaveDays();
 }
 
