@@ -24,8 +24,8 @@ if ($editIdGate > 0 || $postSaveIdGate > 0) {
         redirect('pages/production.php');
     }
 } elseif ($parentIdGate > 0 || $postParentIdGate > 0) {
-    if (!$isAdminRole) {
-        setFlash('danger', 'Access denied. Only admin can create a sub order.');
+    if (!canCreateProductionOrder()) {
+        setFlash('danger', 'Access denied. You cannot create a production order.');
         redirect('pages/production.php');
     }
 } elseif (!$canCreateOrder) {
@@ -223,12 +223,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (strlen($orderNo) > 80) {
             throw new Exception('Order No. cannot exceed 80 characters.');
         }
-        if ($orderType === '') {
-            throw new Exception('Please select Order Type.');
-        }
-        if (!in_array($orderType, $allowedOrderTypes, true)) {
-            throw new Exception('Invalid Order Type.');
-        }
         $saveIdEarly = (int) ($_POST['id'] ?? 0);
         $parentOrderId = (int) ($_POST['parent_order_id'] ?? 0);
         $parentOrderIdDb = null;
@@ -255,6 +249,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             }
             $parentOrderIdDb = $parentOrderId;
+            if ($orderType === '' && trim((string) ($parentOrderRow['order_type'] ?? '')) !== '') {
+                $orderType = trim((string) $parentOrderRow['order_type']);
+            }
+            if ($siteTypeId <= 0 && (int) ($parentOrderRow['site_type_id'] ?? 0) > 0) {
+                $siteTypeId = (int) $parentOrderRow['site_type_id'];
+            }
+        }
+        if ($orderType === '') {
+            throw new Exception('Please select Order Type.');
+        }
+        if (!in_array($orderType, $allowedOrderTypes, true)) {
+            throw new Exception('Invalid Order Type.');
         }
         $orderNoDb = $orderNo;
         $orderTypeDb = $orderType === '' ? null : $orderType;
@@ -296,6 +302,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
             if (!$coatingShadeId && !empty($parentOrderRow['coating_shade_id'])) {
                 $coatingShadeId = (int) $parentOrderRow['coating_shade_id'];
+            }
+            if ($siteTypeId <= 0 && (int) ($parentOrderRow['site_type_id'] ?? 0) > 0) {
+                $siteTypeId = (int) $parentOrderRow['site_type_id'];
             }
         }
 
@@ -343,6 +352,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $postInquiryId = null; // sub-orders do not share parent inquiry
                 if (!$coatingShadeId && !empty($existingMain['coating_shade_id'])) {
                     $coatingShadeId = (int) $existingMain['coating_shade_id'];
+                }
+                if ($orderTypeDb === null || $orderTypeDb === '') {
+                    $existOrderType = trim((string) ($existingMain['order_type'] ?? ''));
+                    if ($existOrderType !== '') {
+                        $orderTypeDb = $existOrderType;
+                    }
+                }
+                if ($siteTypeId <= 0 && (int) ($existingMain['site_type_id'] ?? 0) > 0) {
+                    $siteTypeId = (int) $existingMain['site_type_id'];
                 }
             }
         }
@@ -685,6 +703,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 $customers = $pdo->query("SELECT id, customer_name, customer_code FROM customers WHERE is_active = 1 ORDER BY customer_name")->fetchAll(PDO::FETCH_ASSOC);
 $customerLastShade = [];
+$customerMainOrderType = [];
+$customerMainSiteType = [];
 $lastShadeRows = $pdo->query("
     SELECT po.customer_id, po.coating_shade_id
     FROM production_orders po
@@ -702,6 +722,27 @@ foreach ($lastShadeRows as $lastShadeRow) {
     if ($cidLast > 0) {
         $customerLastShade[$cidLast] = (int) ($lastShadeRow['coating_shade_id'] ?? 0);
     }
+}
+$mainOrderRows = $pdo->query("
+    SELECT po.customer_id, po.order_type, po.site_type_id
+    FROM production_orders po
+    INNER JOIN (
+        SELECT customer_id, MIN(id) AS main_id
+        FROM production_orders
+        WHERE COALESCE(is_active, 1) = 1
+          AND COALESCE(parent_order_id, 0) = 0
+          AND customer_id IS NOT NULL
+          AND customer_id > 0
+        GROUP BY customer_id
+    ) mainpo ON mainpo.main_id = po.id
+")->fetchAll(PDO::FETCH_ASSOC);
+foreach ($mainOrderRows as $mainOrderRow) {
+    $cidMain = (int) ($mainOrderRow['customer_id'] ?? 0);
+    if ($cidMain <= 0) {
+        continue;
+    }
+    $customerMainOrderType[$cidMain] = trim((string) ($mainOrderRow['order_type'] ?? ''));
+    $customerMainSiteType[$cidMain] = (int) ($mainOrderRow['site_type_id'] ?? 0);
 }
 $coatingShades = $pdo->query("SELECT id, shade_name FROM coating_shades WHERE is_active = 1 ORDER BY shade_name")->fetchAll(PDO::FETCH_ASSOC);
 $shadeIdsInList = [];
@@ -851,8 +892,11 @@ $canSiteClearance = canManageSiteClearance($pdo);
 $formSiteTypeId = $poDraft
     ? (int) ($poDraft['site_type_id'] ?? 0)
     : ($isSubCreate
-        ? 0
+        ? (int) ($parentRow['site_type_id'] ?? 0)
         : (int) ($editRow['site_type_id'] ?? ($inquiryRow['site_type_id'] ?? 0)));
+if ($formSiteTypeId <= 0 && $editId <= 0 && !$isSubCreate && !$poDraft && $formCustomerId > 0) {
+    $formSiteTypeId = (int) ($customerMainSiteType[$formCustomerId] ?? 0);
+}
 $formParentId = (int) ($editRow['parent_order_id'] ?? $parentIdPrefill);
 $formOrderNo = trim((string) ($editRow['order_no'] ?? ''));
 if ($editId <= 0 && $formOrderNo === '') {
@@ -864,11 +908,14 @@ if ($editId <= 0 && $formOrderNo === '') {
             : nextProductionOrderNo($pdo);
     }
 }
-$formOrderType = $isSubCreate
-    ? ''
-    : ($poDraft
-        ? trim((string) ($poDraft['order_type'] ?? ''))
+$formOrderType = $poDraft
+    ? trim((string) ($poDraft['order_type'] ?? ''))
+    : ($isSubCreate
+        ? trim((string) ($parentRow['order_type'] ?? ''))
         : trim((string) ($editRow['order_type'] ?? '')));
+if ($formOrderType === '' && $editId <= 0 && !$isSubCreate && !$poDraft && $formCustomerId > 0) {
+    $formOrderType = trim((string) ($customerMainOrderType[$formCustomerId] ?? ''));
+}
 $orderTypeOptions = ['Project', 'Retail'];
 unset($_SESSION['_sub_order_redirect_popup']);
 // If editing an order that already has children, lock parent field (must stay top-level)
@@ -1078,7 +1125,7 @@ body > .select2-container--bootstrap-5 {
                     </div>
                     <div>
                         <label class="lms-label">Site Type <span class="required">*</span></label>
-                        <select name="site_type_id" class="lms-control js-select2" required data-placeholder="Select Site Type">
+                        <select name="site_type_id" id="site_type_id" class="lms-control js-select2" required data-placeholder="Select Site Type">
                             <option value="">Select Site Type</option>
                             <?php foreach ($siteTypes as $st): ?>
                                 <option value="<?= (int) $st['id'] ?>" <?= $formSiteTypeId === (int) $st['id'] ? 'selected' : '' ?>>
@@ -1105,6 +1152,8 @@ body > .select2-container--bootstrap-5 {
                                 <option value="<?= (int) $c['id'] ?>"
                                         data-code="<?= htmlspecialchars((string) ($c['customer_code'] ?? ''), ENT_QUOTES) ?>"
                                         data-last-shade="<?= (int) ($customerLastShade[(int) $c['id']] ?? 0) ?>"
+                                        data-main-order-type="<?= htmlspecialchars((string) ($customerMainOrderType[(int) $c['id']] ?? ''), ENT_QUOTES) ?>"
+                                        data-main-site-type="<?= (int) ($customerMainSiteType[(int) $c['id']] ?? 0) ?>"
                                         <?= $formCustomerId === (int) $c['id'] ? 'selected' : '' ?>>
                                     <?= htmlspecialchars($c['customer_name']) ?>
                                 </option>
@@ -1179,6 +1228,8 @@ body > .select2-container--bootstrap-5 {
                                 <?php foreach ($customers as $c): ?>
                                     <option value="<?= (int) $c['id'] ?>"
                                             data-code="<?= htmlspecialchars((string) ($c['customer_code'] ?? ''), ENT_QUOTES) ?>"
+                                            data-main-order-type="<?= htmlspecialchars((string) ($customerMainOrderType[(int) $c['id']] ?? ''), ENT_QUOTES) ?>"
+                                            data-main-site-type="<?= (int) ($customerMainSiteType[(int) $c['id']] ?? 0) ?>"
                                             <?= $formCustomerId === (int) $c['id'] ? 'selected' : '' ?>>
                                         <?= htmlspecialchars($c['customer_name']) ?>
                                     </option>
@@ -1331,12 +1382,38 @@ body > .select2-container--bootstrap-5 {
         const lastShade = parseInt(String(opt.getAttribute('data-last-shade') || '0'), 10) || 0;
         setCoatingShadeValue(lastShade);
     }
+    const poAutoMainOrderMeta = <?= ($editId <= 0 && empty($isSubCreate)) ? 'true' : 'false' ?>;
+    function setSelectValue(sel, val) {
+        if (!sel) return;
+        sel.value = val;
+        if (window.jQuery && jQuery.fn.select2) {
+            jQuery(sel).val(val).trigger('change');
+        } else {
+            sel.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+    }
+    function syncOrderMetaFromCustomer() {
+        if (!poAutoMainOrderMeta) return;
+        const cust = document.getElementById('customer_id');
+        if (!cust) return;
+        const opt = cust.options[cust.selectedIndex];
+        if (!opt || !opt.value) return;
+        const mainType = String(opt.getAttribute('data-main-order-type') || '').trim();
+        const mainSite = parseInt(String(opt.getAttribute('data-main-site-type') || '0'), 10) || 0;
+        if (mainType !== '') {
+            setSelectValue(document.getElementById('order_type'), mainType);
+        }
+        if (mainSite > 0) {
+            setSelectValue(document.getElementById('site_type_id'), String(mainSite));
+        }
+    }
     document.addEventListener('DOMContentLoaded', function () {
         const cust = document.getElementById('customer_id');
         if (!cust) return;
         function onCustomerChange() {
             syncProjectFieldsFromCustomer();
             syncShadeFromCustomer();
+            syncOrderMetaFromCustomer();
         }
         if (window.jQuery && jQuery.fn.select2) {
             jQuery(cust).on('change select2:select', onCustomerChange);
@@ -1356,6 +1433,14 @@ body > .select2-container--bootstrap-5 {
         const shadeSelInit = document.getElementById('coating_shade_id');
         if (poAutoLastShade && cust.value && shadeSelInit && String(shadeSelInit.value || '').trim() === '') {
             syncShadeFromCustomer();
+        }
+        const orderTypeInit = document.getElementById('order_type');
+        const siteTypeInit = document.getElementById('site_type_id');
+        if (poAutoMainOrderMeta && cust.value && (
+            (orderTypeInit && String(orderTypeInit.value || '').trim() === '')
+            || (siteTypeInit && String(siteTypeInit.value || '').trim() === '')
+        )) {
+            syncOrderMetaFromCustomer();
         }
     });
     function syncOrderTypeFields() {

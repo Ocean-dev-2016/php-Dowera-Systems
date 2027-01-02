@@ -1122,7 +1122,7 @@ function ensureProductionPlanningExtraCols(PDO $pdo): void {
     if ($ready) {
         return;
     }
-    if (!empty($_SESSION['_prod_plan_extra_cols_v17'])) {
+    if (!empty($_SESSION['_prod_plan_extra_cols_v18'])) {
         try {
             $pdo->query("SELECT `site_estimation_no` FROM production_order_planning LIMIT 1");
             $pdo->query("SELECT `plant_status_id` FROM production_order_planning LIMIT 1");
@@ -1251,6 +1251,7 @@ function ensureProductionPlanningExtraCols(PDO $pdo): void {
     unset($_SESSION['_prod_plan_extra_cols_v14']);
     unset($_SESSION['_prod_plan_extra_cols_v15']);
     unset($_SESSION['_prod_plan_extra_cols_v16']);
+    unset($_SESSION['_prod_plan_extra_cols_v17']);
     // Glass Type expected delivery dates belong in plant_exp_date / site_exp_date.
     try {
         $pdo->query("SELECT `plant_exp_date` FROM production_order_planning LIMIT 1");
@@ -1290,11 +1291,12 @@ function ensureProductionPlanningExtraCols(PDO $pdo): void {
         $pdo->query("SELECT `plant_status_id` FROM production_order_planning LIMIT 1");
         $pdo->exec("
             UPDATE production_order_planning
-            SET plant_status_id = COALESCE(plant_status_id, status_id),
-                site_status_id = COALESCE(site_status_id, status_id)
+            SET plant_status_id = status_id,
+                site_status_id = status_id
             WHERE planning_type = 'glass_received'
               AND status_id IS NOT NULL
-              AND (plant_status_id IS NULL OR site_status_id IS NULL)
+              AND plant_status_id IS NULL
+              AND site_status_id IS NULL
         ");
     } catch (Throwable $eGrStatus) {
     }
@@ -1306,7 +1308,7 @@ function ensureProductionPlanningExtraCols(PDO $pdo): void {
         }
     } catch (Throwable $eHistLen) {
     }
-    $_SESSION['_prod_plan_extra_cols_v17'] = 1;
+    $_SESSION['_prod_plan_extra_cols_v18'] = 1;
     $ready = true;
 }
 
@@ -2338,12 +2340,13 @@ function planningSharedViewTypes(?string $roleSlug = null): array {
             'quality_check',
         ];
     }
-    // Gautam: view Measurements + FPA + Final Production Size; entry = Final Measurement + Installation + Glass received
+    // Gautam: view Measurements + FPA + Final Production Size + Jay Dispatch; entry = Final Measurement + Installation + Glass received
     if ($roleSlug === 'final_measurement_planning') {
         return [
             'measurement_inform',
             'final_production_approval',
             'final_production_size',
+            'dispatch',
         ];
     }
     // Dolly: view FPA + Report Print + Cross check; entry = Final Production Size
@@ -2605,8 +2608,18 @@ function ensureSiliconColorsSchema(PDO $pdo): void {
 }
 
 /**
+ * HR role used for leave approval.
+ */
+function isLeaveHrRole(?string $roleSlug = null, ?string $roleName = null): bool {
+    $slug = strtolower(trim((string) ($roleSlug ?? ($_SESSION['role_slug'] ?? ($_SESSION['role'] ?? '')))));
+    $name = strtolower(trim((string) ($roleName ?? ($_SESSION['role_name'] ?? ''))));
+    return $slug === 'employee performance' || $slug === 'hr' || $name === 'hr';
+}
+
+/**
  * Leave module menu/access:
- * Admin keeps full rights. Other roles see Leaves only when rights are given.
+ * Admin keeps full rights. HR can view all leaves and approve/reject.
+ * Other roles see Leaves only when rights are given.
  */
 function ensureLeaveModuleRights(PDO $pdo): void {
     static $ready = false;
@@ -2642,26 +2655,56 @@ function ensureLeaveModuleRights(PDO $pdo): void {
         $flag = $pdo->prepare("SELECT setting_value FROM settings WHERE setting_key = ? LIMIT 1");
         $flag->execute(['leave_module_rights_v1']);
         $done = (string) ($flag->fetchColumn() ?: '') === '1';
-        if ($done) {
-            return;
+        if (!$done) {
+            $pdo->exec("
+                DELETE rp FROM role_permissions rp
+                INNER JOIN permissions p ON p.id = rp.permission_id
+                INNER JOIN roles r ON r.id = rp.role_id
+                WHERE p.module IN ('leaves', 'leave_types')
+                  AND r.role_slug NOT IN ('super_admin', 'admin')
+            ");
+
+            $exists = $pdo->prepare("SELECT id FROM settings WHERE setting_key = ? LIMIT 1");
+            $exists->execute(['leave_module_rights_v1']);
+            $settingId = (int) ($exists->fetchColumn() ?: 0);
+            if ($settingId > 0) {
+                $pdo->prepare("UPDATE settings SET setting_value = '1' WHERE id = ?")->execute([$settingId]);
+            } else {
+                $pdo->prepare("INSERT INTO settings (id, setting_key, setting_value, setting_group) VALUES (?, ?, '1', 'leave')")
+                    ->execute([productionNextRowId($pdo, 'settings'), 'leave_module_rights_v1']);
+            }
         }
 
-        $pdo->exec("
-            DELETE rp FROM role_permissions rp
-            INNER JOIN permissions p ON p.id = rp.permission_id
-            INNER JOIN roles r ON r.id = rp.role_id
-            WHERE p.module IN ('leaves', 'leave_types')
-              AND r.role_slug NOT IN ('super_admin', 'admin')
-        ");
+        $hrFlag = $pdo->prepare("SELECT setting_value FROM settings WHERE setting_key = ? LIMIT 1");
+        $hrFlag->execute(['leave_hr_rights_v1']);
+        $hrDone = (string) ($hrFlag->fetchColumn() ?: '') === '1';
+        if (!$hrDone) {
+            $hrRoleIds = $pdo->query("
+                SELECT id FROM roles
+                WHERE role_slug IN ('EMPLOYEE PERFORMANCE', 'hr')
+                   OR LOWER(role_name) = 'hr'
+            ")->fetchAll(PDO::FETCH_COLUMN) ?: [];
+            $hrPerms = [
+                productionPermissionId($pdo, 'leaves', 'view', 'View Leaves'),
+                productionPermissionId($pdo, 'leaves', 'add', 'Apply / Add Leave'),
+                productionPermissionId($pdo, 'leaves', 'approval', 'Approve / Reject Leaves'),
+                productionPermissionId($pdo, 'leaves', 'view_all', 'View All Leaves'),
+            ];
+            foreach ($hrRoleIds as $hrRoleId) {
+                foreach ($hrPerms as $hrPermId) {
+                    productionGrantPermission($pdo, (int) $hrRoleId, (int) $hrPermId);
+                }
+            }
 
-        $exists = $pdo->prepare("SELECT id FROM settings WHERE setting_key = ? LIMIT 1");
-        $exists->execute(['leave_module_rights_v1']);
-        $settingId = (int) ($exists->fetchColumn() ?: 0);
-        if ($settingId > 0) {
-            $pdo->prepare("UPDATE settings SET setting_value = '1' WHERE id = ?")->execute([$settingId]);
-        } else {
-            $pdo->prepare("INSERT INTO settings (id, setting_key, setting_value, setting_group) VALUES (?, ?, '1', 'leave')")
-                ->execute([productionNextRowId($pdo, 'settings'), 'leave_module_rights_v1']);
+            $hrExists = $pdo->prepare("SELECT id FROM settings WHERE setting_key = ? LIMIT 1");
+            $hrExists->execute(['leave_hr_rights_v1']);
+            $hrSettingId = (int) ($hrExists->fetchColumn() ?: 0);
+            if ($hrSettingId > 0) {
+                $pdo->prepare("UPDATE settings SET setting_value = '1' WHERE id = ?")->execute([$hrSettingId]);
+            } else {
+                $pdo->prepare("INSERT INTO settings (id, setting_key, setting_value, setting_group) VALUES (?, ?, '1', 'leave')")
+                    ->execute([productionNextRowId($pdo, 'settings'), 'leave_hr_rights_v1']);
+            }
         }
     } catch (Throwable $eLeaveRights) {
     }
@@ -2670,6 +2713,17 @@ function ensureLeaveModuleRights(PDO $pdo): void {
 /**
  * Ensure leave_types & leaves tables, default leave types, and permissions exist (idempotent).
  */
+function ensureLeaveDayPartColumn(PDO $pdo): void {
+    try {
+        $col = $pdo->query("SHOW COLUMNS FROM leaves LIKE 'day_part'")->fetch(PDO::FETCH_ASSOC);
+        if (!$col) {
+            $pdo->exec("ALTER TABLE leaves ADD COLUMN `day_part` VARCHAR(20) NOT NULL DEFAULT 'full' AFTER `is_half_day`");
+            $pdo->exec("UPDATE leaves SET day_part = 'first_half' WHERE is_half_day = 1 AND (day_part = '' OR day_part = 'full')");
+        }
+    } catch (Throwable $eDayPart) {
+    }
+}
+
 function ensureLeavesSchema(PDO $pdo): void {
     static $ready = false;
     if ($ready || !empty($_SESSION['_leaves_schema_v2'])) {
@@ -2683,6 +2737,8 @@ function ensureLeavesSchema(PDO $pdo): void {
             }
         } catch (Throwable $eLeaveColsReady) {
         }
+        ensureLeaveDayPartColumn($pdo);
+        ensureLeaveModuleRights($pdo);
         return;
     }
     $pdo->exec("
@@ -2706,6 +2762,7 @@ function ensureLeavesSchema(PDO $pdo): void {
             `to_date` date NOT NULL,
             `total_days` decimal(5,1) NOT NULL DEFAULT 1.0,
             `is_half_day` tinyint(1) NOT NULL DEFAULT 0,
+            `day_part` varchar(20) NOT NULL DEFAULT 'full',
             `reason` text NOT NULL,
             `status` enum('Pending','Approved','Rejected','Cancelled') NOT NULL DEFAULT 'Pending',
             `action_remark` text DEFAULT NULL,
@@ -2767,6 +2824,7 @@ function ensureLeavesSchema(PDO $pdo): void {
     }
     unset($_SESSION['_leaves_schema_v1']);
     $_SESSION['_leaves_schema_v2'] = 1;
+    ensureLeaveDayPartColumn($pdo);
     $ready = true;
 }
 

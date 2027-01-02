@@ -308,10 +308,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             }
             setFlash('success', 'Customer updated successfully!');
         } elseif ($_POST['action'] === 'delete') {
-            requirePermission('customers', 'delete');
-            $stmt = $pdo->prepare("DELETE FROM customers WHERE id=?");
-            $stmt->execute([(int)$_POST['id']]);
-            setFlash('success', 'Customer deleted successfully!');
+            setFlash('danger', 'Customer delete is not allowed.');
         }
     } catch (PDOException $e) {
         setFlash('danger', 'Error: ' . $e->getMessage());
@@ -379,7 +376,7 @@ include '../includes/header.php';
                         <th>City</th>
                         <th>Status</th>
                         <th>Created By</th>
-                        <?php if (can('customers','edit') || can('customers','delete')): ?>
+                        <?php if (can('customers','edit')): ?>
                         <th class="text-end pe-4">Actions</th>
                         <?php endif; ?>
                     </tr>
@@ -408,24 +405,11 @@ include '../includes/header.php';
                             <div class="fw-semibold text-dark"><?= htmlspecialchars($c['created_by_name'] ?: '-'); ?></div>
                             <div class="text-muted"><?= !empty($c['created_at']) ? date('d M Y', strtotime($c['created_at'])) : '-'; ?></div>
                         </td>
-                        <?php if (can('customers','edit') || can('customers','delete')): ?>
+                        <?php if (can('customers','edit')): ?>
                         <td class="text-end pe-4">
-                            <?php if (can('customers','edit')): ?>
                                 <button class="btn btn-sm btn-outline-primary me-1" onclick='editCustomer(<?= json_encode($c, JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>)'>
                                     <i class="bi bi-pencil"></i>
                                 </button>
-                            <?php endif; ?>
-                            <?php if (can('customers','delete')): ?>
-                                <form method="POST" class="d-inline"
-                                      data-confirm="Delete this customer?"
-                                      data-confirm-title="Delete Customer"
-                                      data-confirm-ok="Yes, Delete"
-                                      data-confirm-cancel="Cancel">
-                                    <input type="hidden" name="action" value="delete">
-                                    <input type="hidden" name="id" value="<?= (int)$c['id']; ?>">
-                                    <button class="btn btn-sm btn-outline-danger"><i class="bi bi-trash"></i></button>
-                                </form>
-                            <?php endif; ?>
                         </td>
                         <?php endif; ?>
                     </tr>

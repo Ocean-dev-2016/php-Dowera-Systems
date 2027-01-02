@@ -240,15 +240,12 @@ function glassReceivedOrderedSides(int $orderedPlant, int $orderedSite): array {
 
 /** Grid label for one Glass received side. Empty entry stays a short unchecked label. */
 function glassReceivedSideHeadLabel(string $side, string $statusName, bool $entered): string {
-    $prefix = $side === 'site' ? 'Site Glass Received' : 'Plant Glass Received';
-    if (!$entered) {
-        return $prefix;
-    }
+    $sideName = $side === 'site' ? 'Site' : 'Plant';
     $statusName = trim($statusName);
-    if ($statusName === '' || strcasecmp($statusName, 'Not set') === 0) {
-        return $prefix;
+    if ($entered && $statusName !== '' && strcasecmp($statusName, 'Not set') !== 0 && stripos($statusName, 'partial') !== false) {
+        return $sideName . ' Glass Partial Received';
     }
-    return $prefix . ' - ' . $statusName;
+    return $sideName . ' Glass Received';
 }
 
 function glassReceivedSideEntered(int $rawStatusId, int $otherRawStatusId, bool $combinedSet, bool $sideOrdered): bool {
@@ -350,28 +347,108 @@ function glassOrderSideStatusName(string $side, array $glassOrder, int $orderedP
 }
 
 function glassOrderSideHeadLabel(string $side, string $statusName, bool $entered): string {
-    $prefix = $side === 'site' ? 'Site Glass Ordered' : 'Plant Glass Ordered';
-    if (!$entered) {
-        return $prefix;
+    return $side === 'site' ? 'Site Glass Ordered' : 'Plant Glass Ordered';
+}
+
+function glassTypeOrderedSideLocks(PDO $pdo, int $orderId): array {
+    $locks = ['plant' => false, 'site' => false];
+    if ($orderId <= 0) {
+        return $locks;
     }
-    $letter = glassOrderStatusLetter($statusName);
-    return $letter !== '' ? ($prefix . ' - ' . $letter) : $prefix;
+    try {
+        $st = $pdo->prepare("
+            SELECT COALESCE(gt.plant_qty, 0) AS plant_qty,
+                   COALESCE(gt.site_qty, 0) AS site_qty,
+                   go.status_id,
+                   go.plant_status_id,
+                   go.site_status_id,
+                   gos.status_name AS status_name,
+                   gop.status_name AS plant_status_name,
+                   gost.status_name AS site_status_name
+            FROM production_orders po
+            LEFT JOIN production_order_planning gt
+              ON gt.production_order_id = po.id AND gt.planning_type = 'glass_type_plant_site'
+            LEFT JOIN production_order_planning go
+              ON go.production_order_id = po.id AND go.planning_type = 'glass_order'
+            LEFT JOIN planning_status_masters gos ON gos.id = go.status_id
+            LEFT JOIN planning_status_masters gop ON gop.id = go.plant_status_id
+            LEFT JOIN planning_status_masters gost ON gost.id = go.site_status_id
+            WHERE po.id = ?
+            LIMIT 1
+        ");
+        $st->execute([$orderId]);
+        $row = $st->fetch(PDO::FETCH_ASSOC) ?: [];
+        $orderedPlant = (int) ($row['plant_qty'] ?? 0);
+        $orderedSite = (int) ($row['site_qty'] ?? 0);
+        $go = [
+            'status_name' => (string) ($row['status_name'] ?? ''),
+            'plant_status_name' => (string) ($row['plant_status_name'] ?? ''),
+            'site_status_name' => (string) ($row['site_status_name'] ?? ''),
+            'plant_status_id_raw' => (int) ($row['plant_status_id'] ?? 0),
+            'site_status_id_raw' => (int) ($row['site_status_id'] ?? 0),
+        ];
+        $locks['plant'] = glassOrderSideNeeded($orderedPlant, $orderedSite, 'plant')
+            && glassOrderSideStatusName('plant', $go, $orderedPlant, $orderedSite) !== '';
+        $locks['site'] = glassOrderSideNeeded($orderedPlant, $orderedSite, 'site')
+            && glassOrderSideStatusName('site', $go, $orderedPlant, $orderedSite) !== '';
+    } catch (Throwable $eGtLock) {
+    }
+    return $locks;
+}
+
+function glassTypeOrderedLockMessage(array $locks): string {
+    $plant = !empty($locks['plant']);
+    $site = !empty($locks['site']);
+    if ($plant && $site) {
+        return 'Glass Ordered is done. Order Qty cannot be updated.';
+    }
+    if ($plant) {
+        return 'Plant Glass Ordered is done. Plant Order Qty cannot be updated.';
+    }
+    if ($site) {
+        return 'Site Glass Ordered is done. Site Order Qty cannot be updated.';
+    }
+    return 'Glass Ordered is done. Order Qty cannot be updated.';
+}
+
+function glassTypeExpYmd($value): string {
+    $value = trim((string) $value);
+    if ($value === '') {
+        return '';
+    }
+    return preg_match('/^\d{4}-\d{2}-\d{2}/', $value) ? substr($value, 0, 10) : $value;
+}
+
+function productionUserIsAdminRole(PDO $pdo, int $userId): bool {
+    if ($userId <= 0) {
+        return false;
+    }
+    try {
+        $st = $pdo->prepare("SELECT r.role_slug FROM users u INNER JOIN roles r ON r.id = u.role_id WHERE u.id = ? LIMIT 1");
+        $st->execute([$userId]);
+        return in_array((string) ($st->fetchColumn() ?: ''), ['super_admin', 'admin'], true);
+    } catch (Throwable $eAdminRole) {
+        return false;
+    }
 }
 
 function glassOrderLetterStatus(string $plantName, string $siteName, string $fallback = ''): string {
-    $plantLetter = glassOrderStatusLetter($plantName);
-    $siteLetter = glassOrderStatusLetter($siteName);
-    if ($plantLetter !== '' && $siteLetter !== '') {
-        return 'Plant: ' . $plantLetter . ' · Site: ' . $siteLetter;
+    $plantName = trim($plantName);
+    $siteName = trim($siteName);
+    $fallback = trim($fallback);
+    if (strcasecmp($fallback, 'Not set') === 0) {
+        $fallback = '';
     }
-    if ($plantLetter !== '') {
-        return 'Plant: ' . $plantLetter;
+    if ($plantName !== '' && $siteName !== '') {
+        return 'Plant: ' . $plantName . ' · Site: ' . $siteName;
     }
-    if ($siteLetter !== '') {
-        return 'Site: ' . $siteLetter;
+    if ($plantName !== '') {
+        return 'Plant: ' . $plantName;
     }
-    $fallbackLetter = glassOrderStatusLetter($fallback);
-    return $fallbackLetter !== '' ? $fallbackLetter : 'Not set';
+    if ($siteName !== '') {
+        return 'Site: ' . $siteName;
+    }
+    return $fallback !== '' ? $fallback : 'Not set';
 }
 
 function glassReceivedDisplayStatus(string $combined, string $plantStatus, string $siteStatus, $plantQty, $siteQty, $qty, bool $gautamOnly, int $orderedPlant = 0, int $orderedSite = 0): string {
@@ -1067,14 +1144,22 @@ if ($isAjaxLive) {
                     $statusTxt = trim($statusName) . ' · Qty ' . $compAjax;
                 }
             } elseif ($ptype === 'glass_order' && trim($statusName) !== '') {
-                $goPlantSidLive = (int) ($r['plant_status_id'] ?? 0);
-                $goSiteSidLive = (int) ($r['site_status_id'] ?? 0);
-                if ($goPlantSidLive <= 0) {
-                    $goPlantSidLive = $sid;
-                }
-                $goPlantLive = $goPlantSidLive > 0 ? trim((string) ($lookups['status'][$goPlantSidLive] ?? '')) : '';
-                $goSiteLive = $goSiteSidLive > 0 ? trim((string) ($lookups['status'][$goSiteSidLive] ?? '')) : '';
-                $statusTxt = glassOrderLetterStatus($goPlantLive, $goSiteLive, trim($statusName));
+                $goOrderedPlantLive = (int) ($gtOrderedMap[$oid]['plant'] ?? 0);
+                $goOrderedSiteLive = (int) ($gtOrderedMap[$oid]['site'] ?? 0);
+                $goLiveRow = [
+                    'plant_status_name' => ((int) ($r['plant_status_id'] ?? 0)) > 0 ? trim((string) ($lookups['status'][(int) $r['plant_status_id']] ?? '')) : '',
+                    'site_status_name' => ((int) ($r['site_status_id'] ?? 0)) > 0 ? trim((string) ($lookups['status'][(int) $r['site_status_id']] ?? '')) : '',
+                    'status_name' => trim($statusName),
+                    'plant_status_id_raw' => (int) ($r['plant_status_id'] ?? 0),
+                    'site_status_id_raw' => (int) ($r['site_status_id'] ?? 0),
+                ];
+                $goPlantLive = glassOrderSideNeeded($goOrderedPlantLive, $goOrderedSiteLive, 'plant')
+                    ? glassOrderSideStatusName('plant', $goLiveRow, $goOrderedPlantLive, $goOrderedSiteLive)
+                    : '';
+                $goSiteLive = glassOrderSideNeeded($goOrderedPlantLive, $goOrderedSiteLive, 'site')
+                    ? glassOrderSideStatusName('site', $goLiveRow, $goOrderedPlantLive, $goOrderedSiteLive)
+                    : '';
+                $statusTxt = glassOrderLetterStatus($goPlantLive, $goSiteLive, '');
             }
             $ajaxUserId = (int) ($_SESSION['user_id'] ?? 0);
             $reasonRaw = trim((string) ($r['reason'] ?? ''));
@@ -1108,7 +1193,9 @@ if ($isAjaxLive) {
                 'site_status_id' => ((int) ($r['site_status_id'] ?? 0)) ?: $sid,
                 'plant_status_id_raw' => (int) ($r['plant_status_id'] ?? 0),
                 'site_status_id_raw' => (int) ($r['site_status_id'] ?? 0),
-                'plant_status_name' => (string) ($lookups['status'][((int) ($r['plant_status_id'] ?? 0)) ?: $sid] ?? ''),
+                'plant_status_name' => $ptype === 'glass_order'
+                    ? (string) ($lookups['status'][(int) ($r['plant_status_id'] ?? 0)] ?? '')
+                    : (string) ($lookups['status'][((int) ($r['plant_status_id'] ?? 0)) ?: $sid] ?? ''),
                 'site_status_name' => (string) ($lookups['status'][($ptype === 'glass_order') ? (int) ($r['site_status_id'] ?? 0) : (((int) ($r['site_status_id'] ?? 0)) ?: $sid)] ?? ''),
                 'ordered_plant_qty' => (int) ($gtOrderedMap[$oid]['plant'] ?? 0),
                 'ordered_site_qty' => (int) ($gtOrderedMap[$oid]['site'] ?? 0),
@@ -1270,7 +1357,19 @@ $activeNav = 'production';
 $isAdminRole = in_array((string) ($_SESSION['role_slug'] ?? ''), ['super_admin', 'admin'], true);
 unset($_SESSION['_po_order_created'], $_SESSION['_sub_order_created']);
 $isSalesLead = ((string) ($_SESSION['role_slug'] ?? '') === 'sales_executive');
-$isGautamUser = (!$isAdminRole && (strcasecmp(trim((string) ($_SESSION['username'] ?? '')), 'GAUTAM') === 0 || (string) ($_SESSION['role_slug'] ?? '') === 'final_measurement_planning'));
+$prodUsername = trim((string) ($_SESSION['username'] ?? ''));
+if ($prodUsername === '' && !empty($_SESSION['user_id'])) {
+    try {
+        $unSt = $pdo->prepare("SELECT username FROM users WHERE id = ? LIMIT 1");
+        $unSt->execute([(int) $_SESSION['user_id']]);
+        $prodUsername = trim((string) ($unSt->fetchColumn() ?: ''));
+    } catch (Throwable $eProdUser) {
+        $prodUsername = '';
+    }
+}
+$isDollyUser = (strcasecmp($prodUsername, 'DOLLY') === 0);
+$canUseSiteStatusFilters = $isAdminRole || $isDollyUser;
+$isGautamUser = (!$isAdminRole && (strcasecmp($prodUsername, 'GAUTAM') === 0 || (string) ($_SESSION['role_slug'] ?? '') === 'final_measurement_planning'));
 $hasAnyClientScopeLeadAccess = false;
 
 if (!function_exists('isAssignedLeadForProductionOrder')) {
@@ -2067,6 +2166,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $siteStatusId = 0;
             $grOrderedPlant = 0;
             $grOrderedSite = 0;
+            $goOrdP = 0;
+            $goOrdS = 0;
             if ($type === 'glass_received') {
                 $orderedChkEarly = $pdo->prepare("
                     SELECT COALESCE(plant_qty, 0) AS ordered_plant, COALESCE(site_qty, 0) AS ordered_site
@@ -2306,6 +2407,35 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     }
                 }
             } elseif ($type === 'glass_type_plant_site') {
+                $gtLocksEarly = glassTypeOrderedSideLocks($pdo, $orderId);
+                $gtAdminCanEdit = productionUserIsAdminRole($pdo, (int) ($_SESSION['user_id'] ?? 0));
+                if (!$gtAdminCanEdit && (!empty($gtLocksEarly['plant']) || !empty($gtLocksEarly['site']))) {
+                    $gtKeep = $pdo->prepare("SELECT plant_qty, site_qty, plant_exp_date, site_exp_date, status_date, complete_date FROM production_order_planning WHERE production_order_id = ? AND planning_type = 'glass_type_plant_site' LIMIT 1");
+                    $gtKeep->execute([$orderId]);
+                    $gtKeepRow = $gtKeep->fetch(PDO::FETCH_ASSOC) ?: [];
+                    $postedPlantQty = trim((string) ($_POST['plant_qty'] ?? ''));
+                    $postedSiteQty = trim((string) ($_POST['site_qty'] ?? ''));
+                    $postedPlantExp = glassTypeExpYmd($_POST['plant_exp_date'] ?? ($_POST['status_date'] ?? ''));
+                    $postedSiteExp = glassTypeExpYmd($_POST['site_exp_date'] ?? ($_POST['complete_date'] ?? ''));
+                    $keptPlantQty = (int) ($gtKeepRow['plant_qty'] ?? 0);
+                    $keptSiteQty = (int) ($gtKeepRow['site_qty'] ?? 0);
+                    $keptPlantExp = glassTypeExpYmd(($gtKeepRow['plant_exp_date'] ?? '') !== '' ? $gtKeepRow['plant_exp_date'] : ($gtKeepRow['status_date'] ?? ''));
+                    $keptSiteExp = glassTypeExpYmd(($gtKeepRow['site_exp_date'] ?? '') !== '' ? $gtKeepRow['site_exp_date'] : ($gtKeepRow['complete_date'] ?? ''));
+                    $plantChanged = !empty($gtLocksEarly['plant']) && (
+                        (int) ($postedPlantQty !== '' ? $postedPlantQty : 0) !== $keptPlantQty
+                        || $postedPlantExp !== $keptPlantExp
+                    );
+                    $siteChanged = !empty($gtLocksEarly['site']) && (
+                        (int) ($postedSiteQty !== '' ? $postedSiteQty : 0) !== $keptSiteQty
+                        || $postedSiteExp !== $keptSiteExp
+                    );
+                    if ($plantChanged || $siteChanged) {
+                        throw new Exception(glassTypeOrderedLockMessage([
+                            'plant' => $plantChanged,
+                            'site' => $siteChanged,
+                        ]));
+                    }
+                }
                 // Plant / Site ordered qty optional (not compulsory)
                 $pq = trim((string) ($_POST['plant_qty'] ?? ''));
                 $sq = trim((string) ($_POST['site_qty'] ?? ''));
@@ -2487,6 +2617,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $curRow['estimation_no'] = (isset($curRow['plant_estimation_no']) && trim((string) $curRow['plant_estimation_no']) !== '')
                     ? $curRow['plant_estimation_no']
                     : ($curRow['estimation_no'] ?? null);
+            }
+            if ($type === 'glass_type_plant_site' && !productionUserIsAdminRole($pdo, (int) ($_SESSION['user_id'] ?? 0))) {
+                $gtLocks = glassTypeOrderedSideLocks($pdo, $orderId);
+                if (!empty($gtLocks['plant'])) {
+                    $plantQty = (int) ($curRow['plant_qty'] ?? 0);
+                    $keptPlantExp = glassTypeExpYmd(($curRow['plant_exp_date'] ?? '') !== '' ? $curRow['plant_exp_date'] : ($curRow['status_date'] ?? ''));
+                    $statusDate = $plantQty > 0 && $keptPlantExp !== '' ? $keptPlantExp : null;
+                }
+                if (!empty($gtLocks['site'])) {
+                    $siteQty = (int) ($curRow['site_qty'] ?? 0);
+                    $keptSiteExp = glassTypeExpYmd(($curRow['site_exp_date'] ?? '') !== '' ? $curRow['site_exp_date'] : ($curRow['complete_date'] ?? ''));
+                    $completeDate = $siteQty > 0 && $keptSiteExp !== '' ? $keptSiteExp : null;
+                }
             }
             $oldStatusId = $curRow ? (int) ($curRow['status_id'] ?? 0) : null;
             if ($oldStatusId === 0) $oldStatusId = null;
@@ -3248,8 +3391,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     'complete_date_disp' => $completeDate ? date('d M Y', strtotime((string) $completeDate)) : '',
                     'plant_qty' => $plantQty,
                     'site_qty' => $siteQty,
-                    'ordered_plant_qty' => $type === 'glass_received' ? (int) $grOrderedPlant : null,
-                    'ordered_site_qty' => $type === 'glass_received' ? (int) $grOrderedSite : null,
+                    'ordered_plant_qty' => $type === 'glass_received' ? (int) $grOrderedPlant : ($type === 'glass_order' ? (int) $goOrdP : null),
+                    'ordered_site_qty' => $type === 'glass_received' ? (int) $grOrderedSite : ($type === 'glass_order' ? (int) $goOrdS : null),
                     'plant_status_id' => in_array($type, ['glass_received', 'glass_order'], true) ? (int) $plantStatusId : null,
                     'site_status_id' => in_array($type, ['glass_received', 'glass_order'], true) ? (int) $siteStatusId : null,
                     'plant_status_id_raw' => in_array($type, ['glass_received', 'glass_order'], true) ? (int) $plantStatusId : null,
@@ -3315,7 +3458,7 @@ if ($isSiteClearancePendingView) {
 }
 
 $filterWork = trim((string) ($_GET['work'] ?? ''));
-if (($isGautamUser && !$isAdminRole) || $filterWork === '' || strcasecmp($filterWork, 'All') === 0) {
+if (!$canUseSiteStatusFilters || $filterWork === '' || strcasecmp($filterWork, 'All') === 0) {
     $filterWork = 'All';
 }
 $dispatchFilterOptions = [];
@@ -3353,6 +3496,9 @@ if (strcasecmp($filterStatus, 'All') === 0) {
     $filterStatus = 'Completed';
 } else {
     $filterStatus = $isSiteClearancePendingView ? 'All' : 'Pending';
+}
+if (!$canUseSiteStatusFilters && empty($isSiteClearancePendingView)) {
+    $filterStatus = 'Pending';
 }
 $q = trim((string) ($_GET['q'] ?? ''));
 $filterOrderType = trim((string) ($_GET['order_type'] ?? ''));
@@ -3818,9 +3964,10 @@ if ($orders) {
             $flatByOrder[$oid]['glass_order_site_vendor_id'] = $pr['site_vendor_id'];
             $flatByOrder[$oid]['glass_order_site_vendor_name'] = $svid > 0 ? (string) ($lookups['vendor'][$svid] ?? '') : '';
             $flatByOrder[$oid]['glass_order_site_estimation_no'] = (string) ($pr['site_estimation_no'] ?? '');
-            $goPlantSidFlat = (int) ($pr['plant_status_id'] ?? 0) ?: $sid;
+            $goPlantRawFlat = (int) ($pr['plant_status_id'] ?? 0);
             $goSiteSidFlat = (int) ($pr['site_status_id'] ?? 0);
-            $flatByOrder[$oid]['glass_order_plant_status_id_raw'] = (int) ($pr['plant_status_id'] ?? 0);
+            $goPlantSidFlat = $goPlantRawFlat > 0 ? $goPlantRawFlat : ($goSiteSidFlat <= 0 ? $sid : 0);
+            $flatByOrder[$oid]['glass_order_plant_status_id_raw'] = $goPlantRawFlat;
             $flatByOrder[$oid]['glass_order_site_status_id_raw'] = $goSiteSidFlat;
             $flatByOrder[$oid]['glass_order_plant_status_name'] = $goPlantSidFlat > 0 ? (string) ($lookups['status'][$goPlantSidFlat] ?? '') : '';
             $flatByOrder[$oid]['glass_order_site_status_name'] = $goSiteSidFlat > 0 ? (string) ($lookups['status'][$goSiteSidFlat] ?? '') : '';
@@ -5090,6 +5237,11 @@ html:not([data-theme="light"]) .prod-head-check.is-off {
     grid-template-columns: 1fr 1fr;
     gap: 12px;
 }
+@media (max-width: 767px) {
+    #pu_go_plant_col.is-go-plant-spacer {
+        display: none !important;
+    }
+}
 .prod-install-form-col {
     border: 1px solid #e2e8f0;
     border-radius: 10px;
@@ -5453,6 +5605,24 @@ html:not([data-theme="light"]) #pu_install_pending_qty {
     opacity: .35;
     cursor: not-allowed;
     color: #94a3b8;
+}
+#planningUpdateModal.is-glass-type-modal .modal-dialog {
+    max-width: 680px;
+}
+#pu_plant_site_fields.is-glass-type > .row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 12px 16px;
+    margin-left: 0;
+    margin-right: 0;
+}
+#pu_plant_site_fields.is-glass-type > .row > [class*="col-"] {
+    width: auto;
+    max-width: none;
+    flex: none;
+    padding-left: 0;
+    padding-right: 0;
+    display: block;
 }
 .prod-stage-lock {
     margin-top: 4px;
@@ -5872,7 +6042,8 @@ html:not([data-theme="light"]) .prod-sc-brief .prod-sc-inline-meta > div strong 
         justify-content: flex-end;
         margin-top: 4px;
     }
-    #planningUpdateModal .modal-dialog {
+    #planningUpdateModal .modal-dialog,
+    #planningUpdateModal.is-glass-type-modal .modal-dialog {
         margin: .5rem;
         max-width: calc(100% - 1rem);
     }
@@ -6036,10 +6207,10 @@ html:not([data-theme="light"]) .prod-hold-action-text {
                             <?= htmlspecialchars($dsOpt['status_name']) ?>
                         </option>
                             <?php endforeach; ?>
-                    <option value="none" <?= $filterDispatchStatus === 'none' ? 'selected' : '' ?>>Pending (Not Set)</option>
+                    <option value="none" <?= $filterDispatchStatus === 'none' ? 'selected' : '' ?>>In Production</option>
                         </select>
                     </div>
-                <?php else: ?>
+                <?php elseif ($canUseSiteStatusFilters): ?>
             <div class="col-md-2 col-6 prod-filter-sitetype">
                 <label class="form-label text-muted small fw-bold mb-1">Site Type</label>
                 <select name="work" id="prodFilterWork" class="form-select js-select2" data-placeholder="Select site type" data-allow-clear="off">
@@ -6062,6 +6233,7 @@ html:not([data-theme="light"]) .prod-hold-action-text {
                         </select>
             </div>
             <?php endif; ?>
+            <?php if ($canUseSiteStatusFilters): ?>
             <div class="col-md-1 col-6 prod-filter-status">
                 <label class="form-label text-muted small fw-bold mb-1">Status</label>
                 <select name="status" id="prodFilterStatus" class="form-select js-select2" data-placeholder="Status" data-search="off" data-allow-clear="off">
@@ -6070,6 +6242,7 @@ html:not([data-theme="light"]) .prod-hold-action-text {
                     <option value="Completed" <?= $filterStatus === 'Completed' ? 'selected' : '' ?>>Completed</option>
                 </select>
             </div>
+            <?php endif; ?>
             <div class="col-md-2 col-6 prod-filter-fpa">
                 <label class="form-label text-muted small fw-bold mb-1">Final Approval</label>
                 <select name="fpa" id="prodFilterFpa" class="form-select js-select2" data-placeholder="Final Approval" data-search="off" data-allow-clear="off">
@@ -6218,7 +6391,8 @@ html:not([data-theme="light"]) .prod-hold-action-text {
                 var work = val(document.getElementById('prodFilterWork')) || 'All';
                 var ds = val(document.getElementById('prodFilterDispatchStatus')) || 'All';
                 var clearance = val(document.getElementById('prodFilterClearance')) || 'All';
-                var status = val(document.getElementById('prodFilterStatus')) || 'All';
+                var statusEl = document.getElementById('prodFilterStatus');
+                var status = statusEl ? (val(statusEl) || DEFAULTS.status) : DEFAULTS.status;
                 var fpa = val(document.getElementById('prodFilterFpa')) || 'All';
                 var sort = val(document.getElementById('prodFilterSort')) || 'order_no_desc';
                 var df = val(document.getElementById('prodFilterDateFrom'));
@@ -6602,15 +6776,30 @@ $planOwners = [
             })(),
             'glass_order' => (static function ($o) {
                 $st = trim((string) ($o['glass_order_status_name'] ?? ''));
-                $pSt = trim((string) ($o['glass_order_plant_status_name'] ?? ''));
-                $sSt = trim((string) ($o['glass_order_site_status_name'] ?? ''));
+                $orderedPlantGo = (int) ($o['glass_type_plant_qty'] ?? 0);
+                $orderedSiteGo = (int) ($o['glass_type_site_qty'] ?? 0);
+                $goNameRow = [
+                    'plant_status_name' => trim((string) ($o['glass_order_plant_status_name'] ?? '')),
+                    'site_status_name' => trim((string) ($o['glass_order_site_status_name'] ?? '')),
+                    'status_name' => $st,
+                    'plant_status_id_raw' => (int) ($o['glass_order_plant_status_id_raw'] ?? 0),
+                    'site_status_id_raw' => (int) ($o['glass_order_site_status_id_raw'] ?? 0),
+                ];
+                $pSt = glassOrderSideNeeded($orderedPlantGo, $orderedSiteGo, 'plant')
+                    ? glassOrderSideStatusName('plant', $goNameRow, $orderedPlantGo, $orderedSiteGo)
+                    : '';
+                $sSt = glassOrderSideNeeded($orderedPlantGo, $orderedSiteGo, 'site')
+                    ? glassOrderSideStatusName('site', $goNameRow, $orderedPlantGo, $orderedSiteGo)
+                    : '';
                 $set = $st !== '' || $pSt !== '' || $sSt !== '';
-                $statusShow = glassOrderLetterStatus($pSt, $sSt, $st);
+                $statusShow = glassOrderLetterStatus($pSt, $sSt, '');
                 return [
                     'status' => $set ? $statusShow : 'Not set',
                     'status_name' => $st,
                     'status_id' => (int) ($o['glass_order_status_id'] ?? 0),
-                    'plant_status_id_raw' => (int) ($o['glass_order_plant_status_id_raw'] ?? 0) ?: (int) ($o['glass_order_status_id'] ?? 0),
+                    'plant_status_id_raw' => ((int) ($o['glass_order_plant_status_id_raw'] ?? 0) > 0)
+                        ? (int) $o['glass_order_plant_status_id_raw']
+                        : (((int) ($o['glass_order_site_status_id_raw'] ?? 0) > 0) ? 0 : (int) ($o['glass_order_status_id'] ?? 0)),
                     'site_status_id_raw' => (int) ($o['glass_order_site_status_id_raw'] ?? 0),
                     'plant_status_name' => $pSt,
                     'site_status_name' => $sSt,
@@ -7090,6 +7279,17 @@ $planOwners = [
         $goHeadSet = !empty($planCellsAll['glass_order']['set']);
         $gtHeadSet = !empty($planCellsAll['glass_type_plant_site']['set']);
         $grHeadSet = !empty($planCellsAll['glass_received']['set']);
+        $goQtyPlantHead = (int) ($planCellsAll['glass_type_plant_site']['plant_qty'] ?? 0);
+        $goQtySiteHead = (int) ($planCellsAll['glass_type_plant_site']['site_qty'] ?? 0);
+        $goPlantHeadSet = glassOrderSideNeeded($goQtyPlantHead, $goQtySiteHead, 'plant')
+            && glassOrderSideStatusName('plant', $planCellsAll['glass_order'] ?? [], $goQtyPlantHead, $goQtySiteHead) !== '';
+        $goSiteHeadSet = glassOrderSideNeeded($goQtyPlantHead, $goQtySiteHead, 'site')
+            && glassOrderSideStatusName('site', $planCellsAll['glass_order'] ?? [], $goQtyPlantHead, $goQtySiteHead) !== '';
+        $grPlantRawHead = (int) ($planCellsAll['glass_received']['plant_status_id_raw'] ?? 0);
+        $grSiteRawHead = (int) ($planCellsAll['glass_received']['site_status_id_raw'] ?? 0);
+        $grCombinedHead = !empty($planCellsAll['glass_received']['set']);
+        $grPlantHeadSet = glassReceivedSideEntered($grPlantRawHead, $grSiteRawHead, $grCombinedHead, $goQtyPlantHead > 0);
+        $grSiteHeadSet = glassReceivedSideEntered($grSiteRawHead, $grPlantRawHead, $grCombinedHead, $goQtySiteHead > 0);
         // Dispatch Done / Ready for Dispatch → head shows only Dispatch + Installation + Check List Sign
         $dispFocusBase = strtolower(trim((string) ($planCellsAll['dispatch']['status_name'] ?? '')));
         if ($dispFocusBase === '') {
@@ -7098,7 +7298,7 @@ $planOwners = [
         }
         $dispatchHeadFocus = in_array($dispFocusBase, ['dispatch done', 'ready for dispatch'], true);
     ?>
-    <article class="prod-order-card<?= $isAdminView ? ' is-admin-view-card' : ' is-user-view-card' ?><?= $isPriorityProject ? ' is-priority' : '' ?><?= $dispatchProjectClass ?><?= $cardExpanded ? ' is-expanded' : ' is-collapsed' ?><?= $isSubOrder ? ' is-sub-order' : '' ?><?= $isParentGroup ? ' is-parent-group' : '' ?><?= (!empty($o['_install_pending_top']) && $isAdminView) ? ' is-install-pending-top' : '' ?>" data-order-id="<?= (int) $o['id'] ?>" data-window-qty="<?= (int) $o['total_window_qty'] ?>" data-gt-plant-qty="<?= (int) ($planCellsAll['glass_type_plant_site']['plant_qty'] ?? 0) ?>" data-gt-site-qty="<?= (int) ($planCellsAll['glass_type_plant_site']['site_qty'] ?? 0) ?>" data-goi-set="<?= !empty($planCellsAll['glass_order_intimation']['set']) ? '1' : '0' ?>" data-gr-plant-status-raw="<?= (int) ($planCellsAll['glass_received']['plant_status_id_raw'] ?? 0) ?>" data-gr-site-status-raw="<?= (int) ($planCellsAll['glass_received']['site_status_id_raw'] ?? 0) ?>" data-gr-combined-set="<?= !empty($planCellsAll['glass_received']['set']) ? '1' : '0' ?>" data-gr-plant-status-name="<?= htmlspecialchars((string) ($planCellsAll['glass_received']['plant_status_name'] ?? ''), ENT_QUOTES) ?>" data-gr-site-status-name="<?= htmlspecialchars((string) ($planCellsAll['glass_received']['site_status_name'] ?? ''), ENT_QUOTES) ?>" data-parent-id="<?= (int) ($o['parent_order_id'] ?? 0) ?>" data-measurement-inform-set="<?= $measurementInformUnlocked ? '1' : '0' ?>" data-fpa-set="<?= $fpaUnlocked ? '1' : '0' ?>" data-fps-complete-set="<?= $fpsCompleteDone ? '1' : '0' ?>" data-dolly-disha-set="<?= $dollyDishaDone ? '1' : '0' ?>" data-cross-check-set="<?= $crossCheckDone ? '1' : '0' ?>" data-ppr-set="<?= $pprUnlocked ? '1' : '0' ?>" data-qc-priors-set="<?= $qcPriorsUnlocked ? '1' : '0' ?>" data-entered-types="<?= htmlspecialchars(implode(',', array_keys(array_filter($planCellsAll, static fn($pc) => !empty($pc['set'])))), ENT_QUOTES) ?>" data-dispatch-set="<?= $dispatchUnlocked ? '1' : '0' ?>" data-fpa-hold="<?= $isHoldProject ? '1' : '0' ?>" data-dispatch-head-focus="<?= $dispatchHeadFocus ? '1' : '0' ?>" data-planned-dispatch="<?= htmlspecialchars($plannedDispatchYmd) ?>" data-actual-dispatch="<?= htmlspecialchars($actualDispatchYmd) ?>">
+    <article class="prod-order-card<?= $isAdminView ? ' is-admin-view-card' : ' is-user-view-card' ?><?= $isPriorityProject ? ' is-priority' : '' ?><?= $dispatchProjectClass ?><?= $cardExpanded ? ' is-expanded' : ' is-collapsed' ?><?= $isSubOrder ? ' is-sub-order' : '' ?><?= $isParentGroup ? ' is-parent-group' : '' ?><?= (!empty($o['_install_pending_top']) && $isAdminView) ? ' is-install-pending-top' : '' ?>" data-order-id="<?= (int) $o['id'] ?>" data-window-qty="<?= (int) $o['total_window_qty'] ?>" data-gt-plant-qty="<?= (int) ($planCellsAll['glass_type_plant_site']['plant_qty'] ?? 0) ?>" data-gt-site-qty="<?= (int) ($planCellsAll['glass_type_plant_site']['site_qty'] ?? 0) ?>" data-go-plant-status-raw="<?= (int) ($planCellsAll['glass_order']['plant_status_id_raw'] ?? 0) ?>" data-go-site-status-raw="<?= (int) ($planCellsAll['glass_order']['site_status_id_raw'] ?? 0) ?>" data-go-plant-status-name="<?= htmlspecialchars((string) ($planCellsAll['glass_order']['plant_status_name'] ?? ''), ENT_QUOTES) ?>" data-go-site-status-name="<?= htmlspecialchars((string) ($planCellsAll['glass_order']['site_status_name'] ?? ''), ENT_QUOTES) ?>" data-go-status-name="<?= htmlspecialchars((string) ($planCellsAll['glass_order']['status_name'] ?? ''), ENT_QUOTES) ?>" data-goi-set="<?= !empty($planCellsAll['glass_order_intimation']['set']) ? '1' : '0' ?>" data-gr-plant-status-raw="<?= (int) ($planCellsAll['glass_received']['plant_status_id_raw'] ?? 0) ?>" data-gr-site-status-raw="<?= (int) ($planCellsAll['glass_received']['site_status_id_raw'] ?? 0) ?>" data-gr-combined-set="<?= !empty($planCellsAll['glass_received']['set']) ? '1' : '0' ?>" data-gr-plant-status-name="<?= htmlspecialchars((string) ($planCellsAll['glass_received']['plant_status_name'] ?? ''), ENT_QUOTES) ?>" data-gr-site-status-name="<?= htmlspecialchars((string) ($planCellsAll['glass_received']['site_status_name'] ?? ''), ENT_QUOTES) ?>" data-parent-id="<?= (int) ($o['parent_order_id'] ?? 0) ?>" data-measurement-inform-set="<?= $measurementInformUnlocked ? '1' : '0' ?>" data-fpa-set="<?= $fpaUnlocked ? '1' : '0' ?>" data-fps-complete-set="<?= $fpsCompleteDone ? '1' : '0' ?>" data-dolly-disha-set="<?= $dollyDishaDone ? '1' : '0' ?>" data-cross-check-set="<?= $crossCheckDone ? '1' : '0' ?>" data-ppr-set="<?= $pprUnlocked ? '1' : '0' ?>" data-qc-priors-set="<?= $qcPriorsUnlocked ? '1' : '0' ?>" data-entered-types="<?= htmlspecialchars(implode(',', array_keys(array_filter($planCellsAll, static fn($pc) => !empty($pc['set'])))), ENT_QUOTES) ?>" data-dispatch-set="<?= $dispatchUnlocked ? '1' : '0' ?>" data-fpa-hold="<?= $isHoldProject ? '1' : '0' ?>" data-dispatch-head-focus="<?= $dispatchHeadFocus ? '1' : '0' ?>" data-planned-dispatch="<?= htmlspecialchars($plannedDispatchYmd) ?>" data-actual-dispatch="<?= htmlspecialchars($actualDispatchYmd) ?>">
         <div class="prod-order-head" role="button" tabindex="0" data-role="order-toggle" aria-expanded="<?= $cardExpanded ? 'true' : 'false' ?>" title="Expand / collapse project">
             <div class="prod-order-sr" title="Order No."><?= htmlspecialchars(trim((string) ($o['order_no'] ?? '')) ?: '—') ?></div>
             <div class="prod-order-head-main">
@@ -7420,7 +7620,9 @@ $planOwners = [
                         $hcClass .= ' is-checklist-yes';
                     }
                     $hcHideStyle = (
-                        (in_array($hcType, ['glass_type_plant_intimated', 'glass_type_site_intimated', 'glass_order_plant', 'glass_order_site'], true) && (!$hcSet || $dispatchHeadFocus || $grHeadSet))
+                        ($hcType === 'glass_type_plant_intimated' && (!$hcSet || $dispatchHeadFocus || $grPlantHeadSet))
+                        || ($hcType === 'glass_type_site_intimated' && (!$hcSet || $dispatchHeadFocus || $grSiteHeadSet))
+                        || (in_array($hcType, ['glass_order_plant', 'glass_order_site'], true))
                         || (in_array($hcType, ['glass_received_plant', 'glass_received_site'], true) && (!$hcSet || $dispatchHeadFocus))
                         || (!$isAdminView && $hcType === 'glass_type_plant_site' && (((int) ($planCellsAll['glass_type_plant_site']['plant_qty'] ?? 0)) > 0 || ((int) ($planCellsAll['glass_type_plant_site']['site_qty'] ?? 0)) > 0))
                         || ($isAdminView && (
@@ -7444,7 +7646,8 @@ $planOwners = [
                             || ($hcType === 'glass_order_hold' && (!$goiHeadHold || $goHeadSet || $gtHeadSet))
                             || ($hcType === 'glass_order_na' && (!$goiHeadNa || $goHeadSet || $gtHeadSet))
                             || ($hcType === 'glass_order_customer_scope' && (!$goiHeadCustomerScope || $goHeadSet || $gtHeadSet))
-                            || (in_array($hcType, ['glass_order_plant', 'glass_order_site'], true) && (!$hcSet || $grHeadSet))
+                            || ($hcType === 'glass_order_plant' && (!$hcSet || $grPlantHeadSet))
+                            || ($hcType === 'glass_order_site' && (!$hcSet || $grSiteHeadSet))
                             || ($hcType === 'final_production_approval' && ($isPriorityProject || $isHoldProject || $isGoAheadProject))
                         ))
                     ) ? ' style="display:none;"' : '';
@@ -7464,7 +7667,7 @@ $planOwners = [
             <div class="prod-order-head-side">
                 <span class="prod-status-badge <?= $statusClass ?>"><?= htmlspecialchars($o['status']) ?></span>
                 <div class="prod-order-actions" data-role="order-actions">
-                    <?php if ($canAdd && !$isSubOrder): ?>
+                    <?php if ($canCreateOrder && !$isSubOrder): ?>
                         <a href="<?= BASE_URL ?>pages/production_order_create.php?parent_id=<?= (int) $o['id'] ?>" class="btn btn-sm btn-light border" title="Add sub order" data-no-toggle="1">
                             <i class="bi bi-diagram-3"></i>
                         </a>
@@ -8513,6 +8716,44 @@ async function toggleSiteClearance(el) {
 let GLASS_VENDORS = <?= $glassVendorsJson ?: '[]' ?>;
 let planningLiveTick = 0;
 
+function glassTypeSideLocksFromCard(orderId) {
+    const orderCard = document.querySelector('.prod-order-card[data-order-id="' + orderId + '"]');
+    const orderedPlant = Number(orderCard ? (orderCard.getAttribute('data-gt-plant-qty') || 0) : 0);
+    const orderedSite = Number(orderCard ? (orderCard.getAttribute('data-gt-site-qty') || 0) : 0);
+    const statusRow = {
+        plant_status_id_raw: orderCard ? (orderCard.getAttribute('data-go-plant-status-raw') || 0) : 0,
+        site_status_id_raw: orderCard ? (orderCard.getAttribute('data-go-site-status-raw') || 0) : 0,
+        plant_status_name: orderCard ? (orderCard.getAttribute('data-go-plant-status-name') || '') : '',
+        site_status_name: orderCard ? (orderCard.getAttribute('data-go-site-status-name') || '') : '',
+        status_name: orderCard ? (orderCard.getAttribute('data-go-status-name') || '') : ''
+    };
+    return {
+        plant: glassOrderSideNeeded(orderedPlant, orderedSite, 'plant') && glassOrderSideStatusName('plant', statusRow, orderedPlant, orderedSite) !== '',
+        site: glassOrderSideNeeded(orderedPlant, orderedSite, 'site') && glassOrderSideStatusName('site', statusRow, orderedPlant, orderedSite) !== ''
+    };
+}
+
+function glassTypeOrderedLockMessage(locks) {
+    const plant = !!(locks && locks.plant);
+    const site = !!(locks && locks.site);
+    if (plant && site) return 'Glass Ordered is done. Order Qty cannot be updated.';
+    if (plant) return 'Plant Glass Ordered is done. Plant Order Qty cannot be updated.';
+    if (site) return 'Site Glass Ordered is done. Site Order Qty cannot be updated.';
+    return 'Glass Ordered is done. Order Qty cannot be updated.';
+}
+
+function setGlassTypeSideLock(side, locked) {
+    const qtyEl = document.getElementById(side === 'site' ? 'pu_site_qty' : 'pu_plant_qty');
+    const expEl = document.getElementById(side === 'site' ? 'pu_site_exp_date' : 'pu_plant_exp_date');
+    const msg = glassTypeOrderedLockMessage(side === 'site' ? { site: true } : { plant: true });
+    [qtyEl, expEl].forEach(function (el) {
+        if (!el) return;
+        el.readOnly = !!locked;
+        el.classList.toggle('bg-light', !!locked);
+        el.title = locked ? msg : '';
+    });
+}
+
 function syncGlassPlantSiteExpFields(opts) {
     const clearHidden = !(opts && opts.keepHiddenValues);
     const type = document.getElementById('pu_planning_type')?.value || '';
@@ -8792,10 +9033,7 @@ function glassOrderSideStatusName(side, row, orderedPlant, orderedSite) {
 }
 
 function glassOrderSideHeadLabel(side, statusName, entered) {
-    const prefix = side === 'site' ? 'Site Glass Ordered' : 'Plant Glass Ordered';
-    if (!entered) return prefix;
-    const letter = String(statusName || '').trim().charAt(0).toUpperCase();
-    return letter ? (prefix + ' - ' + letter) : prefix;
+    return side === 'site' ? 'Site Glass Ordered' : 'Plant Glass Ordered';
 }
 
 function syncGlassOrderHeadChips(orderCard, row) {
@@ -8825,12 +9063,12 @@ function syncGlassOrderHeadChips(orderCard, row) {
         status_name: orderCard.getAttribute('data-go-status-name') || ''
     };
     const hideForDispatch = typeof IS_ADMIN_VIEW !== 'undefined' && IS_ADMIN_VIEW && orderCard.getAttribute('data-dispatch-head-focus') === '1';
-    const grAlready = !!orderCard.querySelector('.prod-head-check[data-check-type="glass_received_plant"].is-on, .prod-head-check[data-check-type="glass_received_site"].is-on');
-    [['plant', 'glass_order_plant'], ['site', 'glass_order_site']].forEach(function (side) {
+    [['plant', 'glass_order_plant', 'glass_received_plant'], ['site', 'glass_order_site', 'glass_received_site']].forEach(function (side) {
         const chip = orderCard.querySelector('.prod-head-check[data-check-type="' + side[1] + '"]');
         if (!chip) return;
         const statusName = glassOrderSideStatusName(side[0], statusRow, orderedPlant, orderedSite);
         const entered = !(goRow && row.cleared) && glassOrderSideNeeded(orderedPlant, orderedSite, side[0]) && statusName !== '';
+        const receivedOn = !!orderCard.querySelector('.prod-head-check[data-check-type="' + side[2] + '"].is-on');
         const label = glassOrderSideHeadLabel(side[0], statusName, entered);
         const span = chip.querySelector('span');
         const cb = chip.querySelector('input[type="checkbox"]');
@@ -8839,7 +9077,7 @@ function syncGlassOrderHeadChips(orderCard, row) {
         if (cb) cb.checked = entered;
         chip.classList.toggle('is-on', entered);
         chip.classList.toggle('is-off', !entered);
-        chip.style.display = (entered && !hideForDispatch && !grAlready) ? '' : 'none';
+        chip.style.display = 'none';
     });
     const goSet = !!orderCard.querySelector('.prod-head-check[data-check-type="glass_order_plant"].is-on, .prod-head-check[data-check-type="glass_order_site"].is-on');
     if (typeof IS_ADMIN_VIEW !== 'undefined' && IS_ADMIN_VIEW && goSet) {
@@ -8848,14 +9086,61 @@ function syncGlassOrderHeadChips(orderCard, row) {
             if (el) el.style.display = 'none';
         });
     }
+    syncQtyIntimatedHeadChips(orderCard, goRow ? row : null);
+}
+
+function glassOrderStatusRowFromCard(orderCard, row) {
+    if (row && row.planning_type === 'glass_order') return row;
+    return {
+        plant_status_id_raw: orderCard.getAttribute('data-go-plant-status-raw') || 0,
+        site_status_id_raw: orderCard.getAttribute('data-go-site-status-raw') || 0,
+        plant_status_name: orderCard.getAttribute('data-go-plant-status-name') || '',
+        site_status_name: orderCard.getAttribute('data-go-site-status-name') || '',
+        status_name: orderCard.getAttribute('data-go-status-name') || ''
+    };
+}
+
+function syncQtyIntimatedHeadChips(orderCard, row) {
+    if (!orderCard) return;
+    const gtRow = !!(row && row.planning_type === 'glass_type_plant_site');
+    const orderedPlant = gtRow && row.cleared ? 0 : Number(gtRow && row.plant_qty != null && row.plant_qty !== '' ? row.plant_qty : (orderCard.getAttribute('data-gt-plant-qty') || 0));
+    const orderedSite = gtRow && row.cleared ? 0 : Number(gtRow && row.site_qty != null && row.site_qty !== '' ? row.site_qty : (orderCard.getAttribute('data-gt-site-qty') || 0));
+    const statusRow = glassOrderStatusRowFromCard(orderCard, row);
+    const goCleared = !!(row && row.planning_type === 'glass_order' && row.cleared);
+    const plantOrdered = !goCleared && glassOrderSideNeeded(orderedPlant, orderedSite, 'plant') && glassOrderSideStatusName('plant', statusRow, orderedPlant, orderedSite) !== '';
+    const siteOrdered = !goCleared && glassOrderSideNeeded(orderedPlant, orderedSite, 'site') && glassOrderSideStatusName('site', statusRow, orderedPlant, orderedSite) !== '';
+    const hideForDispatch = typeof IS_ADMIN_VIEW !== 'undefined' && IS_ADMIN_VIEW && orderCard.getAttribute('data-dispatch-head-focus') === '1';
+    const plantReceivedOn = !!orderCard.querySelector('.prod-head-check[data-check-type="glass_received_plant"].is-on');
+    const siteReceivedOn = !!orderCard.querySelector('.prod-head-check[data-check-type="glass_received_site"].is-on');
+    const pInt = orderCard.querySelector('.prod-head-check[data-check-type="glass_type_plant_intimated"]');
+    if (pInt) {
+        const pOn = orderedPlant > 0;
+        pInt.classList.toggle('is-on', pOn);
+        pInt.classList.toggle('is-off', !pOn);
+        const pcb = pInt.querySelector('input[type="checkbox"]');
+        if (pcb) pcb.checked = pOn;
+        pInt.title = 'Plant qty intimated (' + orderedPlant + ')';
+        pInt.style.display = (pOn && !hideForDispatch && !plantReceivedOn) ? '' : 'none';
+    }
+    const sInt = orderCard.querySelector('.prod-head-check[data-check-type="glass_type_site_intimated"]');
+    if (sInt) {
+        const sOn = orderedSite > 0;
+        sInt.classList.toggle('is-on', sOn);
+        sInt.classList.toggle('is-off', !sOn);
+        const scb = sInt.querySelector('input[type="checkbox"]');
+        if (scb) scb.checked = sOn;
+        sInt.title = 'Site qty intimated (' + orderedSite + ')';
+        sInt.style.display = (sOn && !hideForDispatch && !siteReceivedOn) ? '' : 'none';
+    }
 }
 
 function glassReceivedSideHeadLabel(side, statusName, entered) {
-    const prefix = side === 'site' ? 'Site Glass Received' : 'Plant Glass Received';
-    if (!entered) return prefix;
+    const sideName = side === 'site' ? 'Site' : 'Plant';
     const status = String(statusName || '').trim();
-    if (!status || status.toLowerCase() === 'not set') return prefix;
-    return prefix + ' - ' + status;
+    if (entered && status && status.toLowerCase() !== 'not set' && status.toLowerCase().indexOf('partial') !== -1) {
+        return sideName + ' Glass Partial Received';
+    }
+    return sideName + ' Glass Received';
 }
 
 function glassReceivedSideEntered(rawStatusId, otherRawStatusId, combinedSet, sideOrdered) {
@@ -8906,13 +9191,28 @@ function syncGlassReceivedHeadChips(orderCard, row) {
         chip.classList.toggle('is-off', !entered);
         chip.style.display = (entered && !hideForDispatch) ? '' : 'none';
     });
-    const anyEntered = orderCard.querySelector('.prod-head-check[data-check-type="glass_received_plant"].is-on, .prod-head-check[data-check-type="glass_received_site"].is-on');
-    if (anyEntered) {
-        ['glass_order_plant', 'glass_order_site', 'glass_type_plant_intimated', 'glass_type_site_intimated', 'glass_order_intimation', 'glass_order_hold', 'glass_order_na', 'glass_order_customer_scope'].forEach(function (t) {
+    const plantReceivedOn = !!orderCard.querySelector('.prod-head-check[data-check-type="glass_received_plant"].is-on');
+    const siteReceivedOn = !!orderCard.querySelector('.prod-head-check[data-check-type="glass_received_site"].is-on');
+    if (plantReceivedOn) {
+        ['glass_order_plant', 'glass_type_plant_intimated'].forEach(function (t) {
             const goLbl = orderCard.querySelector('.prod-head-check[data-check-type="' + t + '"]');
             if (goLbl) goLbl.style.display = 'none';
         });
     }
+    if (siteReceivedOn) {
+        ['glass_order_site', 'glass_type_site_intimated'].forEach(function (t) {
+            const goLbl = orderCard.querySelector('.prod-head-check[data-check-type="' + t + '"]');
+            if (goLbl) goLbl.style.display = 'none';
+        });
+    }
+    if (plantReceivedOn || siteReceivedOn) {
+        ['glass_order_intimation', 'glass_order_hold', 'glass_order_na', 'glass_order_customer_scope'].forEach(function (t) {
+            const goLbl = orderCard.querySelector('.prod-head-check[data-check-type="' + t + '"]');
+            if (goLbl) goLbl.style.display = 'none';
+        });
+    }
+    syncQtyIntimatedHeadChips(orderCard, row && row.planning_type === 'glass_type_plant_site' ? row : null);
+    syncGlassOrderHeadChips(orderCard, null);
 }
 
 function glassReceivedHeadLabel(statusName, orderedPlant, orderedSite, receivedPlant, receivedSite) {
@@ -9563,6 +9863,13 @@ function syncFpaHoldLocks(orderCard) {
 function openPlanningUpdate(orderId, projectNo, planningType, currentStatusId, measuredQty, statusDate, windowQty, completeDate, plantQty, siteQty, vendorId, estimationNo) {
     const type = planningType || 'raw_material';
     const label = PLANNING_LABELS[type] || 'Planning';
+    if (type === 'glass_type_plant_site' && !IS_ADMIN_ROLE) {
+        const gtLocks = glassTypeSideLocksFromCard(orderId);
+        if (gtLocks.plant && gtLocks.site) {
+            showStageLockToast(glassTypeOrderedLockMessage(gtLocks));
+            return;
+        }
+    }
     if (!IS_ADMIN_ROLE) {
         const holdCard = document.querySelector('.prod-order-card[data-order-id="' + orderId + '"]');
         if (holdCard && holdCard.getAttribute('data-fpa-hold') === '1') {
@@ -9666,10 +9973,10 @@ function openPlanningUpdate(orderId, projectNo, planningType, currentStatusId, m
     if (plantInputReset) {
         plantInputReset.removeAttribute('max');
         plantInputReset.disabled = false;
-        const pCol = plantInputReset.closest('.col-6, .pu-plant-qty-col');
+        const pCol = plantInputReset.closest('.col-6, .col-12, .pu-plant-qty-col');
         const psRow = document.querySelector('#pu_plant_site_fields > .row');
         if (pCol) {
-            pCol.classList.remove('pu-plant-qty-col', 'mb-3', 'mb-0');
+            pCol.classList.remove('pu-plant-qty-col', 'col-12', 'mb-3', 'mb-0');
             pCol.classList.add('col-6');
             pCol.style.display = '';
             if (psRow && pCol.parentElement !== psRow) {
@@ -9693,17 +10000,18 @@ function openPlanningUpdate(orderId, projectNo, planningType, currentStatusId, m
     if (siteStatusReset) { siteStatusReset.disabled = true; siteStatusReset.required = false; siteStatusReset.value = ''; }
     const plantStatusWrapReset = document.getElementById('pu_gr_plant_status_wrap');
     const siteStatusWrapReset = document.getElementById('pu_gr_site_status_wrap');
-    const psColsReset = document.querySelectorAll('#pu_plant_site_fields > .row > .col-6');
+    const plantColReset = plantInputReset ? plantInputReset.closest('.col-6, .col-12, .pu-plant-qty-col') : null;
+    const siteColReset = siteInputReset ? siteInputReset.closest('.col-6, .col-12, .pu-site-qty-col') : null;
     if (plantStatusWrapReset) {
         plantStatusWrapReset.style.display = 'none';
-        if (psColsReset[0] && plantStatusWrapReset.parentElement !== psColsReset[0]) {
-            psColsReset[0].insertBefore(plantStatusWrapReset, psColsReset[0].firstChild);
+        if (plantColReset && plantStatusWrapReset.parentElement !== plantColReset) {
+            plantColReset.insertBefore(plantStatusWrapReset, plantColReset.firstChild);
         }
     }
     if (siteStatusWrapReset) {
         siteStatusWrapReset.style.display = 'none';
-        if (psColsReset[1] && siteStatusWrapReset.parentElement !== psColsReset[1]) {
-            psColsReset[1].insertBefore(siteStatusWrapReset, psColsReset[1].firstChild);
+        if (siteColReset && siteStatusWrapReset.parentElement !== siteColReset) {
+            siteColReset.insertBefore(siteStatusWrapReset, siteColReset.firstChild);
         }
     }
     if (vendorElReset) vendorElReset.disabled = false;
@@ -9711,6 +10019,16 @@ function openPlanningUpdate(orderId, projectNo, planningType, currentStatusId, m
     if (dateElReset) dateElReset.disabled = false;
     const puDlg = document.querySelector('#planningUpdateModal .modal-dialog');
     if (puDlg) puDlg.classList.remove('modal-lg');
+    const puModalEl = document.getElementById('planningUpdateModal');
+    if (puModalEl) puModalEl.classList.remove('is-glass-type-modal');
+    const plantSiteWrapReset = document.getElementById('pu_plant_site_fields');
+    if (plantSiteWrapReset) plantSiteWrapReset.classList.remove('is-glass-type');
+    const psRowOrderReset = document.querySelector('#pu_plant_site_fields > .row');
+    const plantColOrderReset = plantInputReset ? plantInputReset.closest('.col-6, .col-12, .pu-plant-qty-col') : null;
+    const siteColOrderReset = siteInputReset ? siteInputReset.closest('.col-6, .col-12, .pu-site-qty-col') : null;
+    if (psRowOrderReset && plantColOrderReset && siteColOrderReset) {
+        psRowOrderReset.insertBefore(plantColOrderReset, siteColOrderReset);
+    }
     if (siteInputReset) {
         siteInputReset.removeAttribute('max');
         siteInputReset.disabled = false;
@@ -9835,7 +10153,32 @@ function openPlanningUpdate(orderId, projectNo, planningType, currentStatusId, m
     if (dateWrap) dateWrap.style.display = (needsDate || needsQty) ? '' : 'none';
     if (dateOnlyWrap) dateOnlyWrap.style.display = needsDate ? '' : 'none';
     if (qtyWrap) qtyWrap.style.display = needsQty ? '' : 'none';
-    if (plantSiteWrap) plantSiteWrap.style.display = needsPlantSiteQty ? '' : 'none';
+    if (plantSiteWrap) {
+        plantSiteWrap.style.display = needsPlantSiteQty ? '' : 'none';
+        plantSiteWrap.classList.toggle('is-glass-type', !!isPlantSite);
+    }
+    const puModalGlass = document.getElementById('planningUpdateModal');
+    if (puModalGlass) puModalGlass.classList.toggle('is-glass-type-modal', !!isPlantSite);
+    if (isPlantSite) {
+        const gtRow = document.querySelector('#pu_plant_site_fields > .row');
+        const gtPlantCol = plantEl ? plantEl.closest('.col-6, .col-12, .pu-plant-qty-col') : null;
+        const gtSiteCol = siteEl ? siteEl.closest('.col-6, .col-12, .pu-site-qty-col') : null;
+        if (gtPlantCol) {
+            gtPlantCol.classList.remove('col-12', 'pu-plant-qty-col');
+            gtPlantCol.classList.add('col-6');
+            gtPlantCol.style.display = '';
+        }
+        if (gtSiteCol) {
+            gtSiteCol.classList.remove('col-12', 'pu-site-qty-col', 'mt-3');
+            gtSiteCol.classList.add('col-6');
+            gtSiteCol.style.display = '';
+        }
+        if (gtRow && gtPlantCol && gtSiteCol) {
+            gtRow.insertBefore(gtPlantCol, gtSiteCol);
+        }
+        if (plantEl) plantEl.disabled = false;
+        if (siteEl) siteEl.disabled = false;
+    }
     if (glassOrderWrap) glassOrderWrap.style.display = isGlassOrder ? '' : 'none';
     if (installLiftWrap) installLiftWrap.style.display = isInstallation ? '' : 'none';
     // Only one measured_qty field should submit
@@ -9936,15 +10279,19 @@ function openPlanningUpdate(orderId, projectNo, planningType, currentStatusId, m
             goPlantDateSlot.appendChild(dateWrapGo);
         }
         const showPlantSec = (goOrderedPlant > 0 || goOrderedSite <= 0);
+        const showSiteSec = goOrderedSite > 0;
         if (goPlantCol) {
-            goPlantCol.style.display = showPlantSec ? '' : 'none';
-            goPlantCol.classList.toggle('col-md-6', goOrderedPlant > 0 && goOrderedSite > 0);
-            goPlantCol.classList.toggle('col-12', !(goOrderedPlant > 0 && goOrderedSite > 0));
+            // Keep the left column in place so Site always stays on the right.
+            goPlantCol.style.display = '';
+            goPlantCol.style.visibility = showPlantSec ? '' : 'hidden';
+            goPlantCol.classList.toggle('is-go-plant-spacer', !showPlantSec && showSiteSec);
+            goPlantCol.classList.toggle('col-md-6', showSiteSec);
+            goPlantCol.classList.toggle('col-12', !showSiteSec);
         }
         if (vendorEl) vendorEl.disabled = !showPlantSec;
         if (estEl) estEl.disabled = !showPlantSec;
         if (dateEl) dateEl.disabled = !showPlantSec;
-        if (puDlg && goOrderedPlant > 0 && goOrderedSite > 0) {
+        if (puDlg && showSiteSec) {
             puDlg.classList.add('modal-lg');
         }
         if (plantEl) {
@@ -10123,7 +10470,11 @@ function openPlanningUpdate(orderId, projectNo, planningType, currentStatusId, m
         const savedSiteVid = goCard ? Number(goCard.getAttribute('data-site-vendor-id') || 0) : 0;
         const savedSiteEst = goCard ? (goCard.getAttribute('data-site-estimation-no') || '') : '';
         fillGlassVendorSelect(vendorId || 0, savedSiteVid);
-        if (goSiteSec) goSiteSec.style.display = (goOrderedSite > 0) ? '' : 'none';
+        if (goSiteSec) {
+            goSiteSec.classList.remove('col-12');
+            goSiteSec.classList.add('col-md-6');
+            goSiteSec.style.display = (goOrderedSite > 0) ? '' : 'none';
+        }
         if (siteDtEl) { siteDtEl.disabled = !(goOrderedSite > 0); siteDtEl.value = (goOrderedSite > 0) ? savedSiteDt : ''; }
         if (siteVendorEl) {
             siteVendorEl.disabled = !(goOrderedSite > 0);
@@ -10132,11 +10483,16 @@ function openPlanningUpdate(orderId, projectNo, planningType, currentStatusId, m
         }
         if (siteEstEl) { siteEstEl.disabled = !(goOrderedSite > 0); siteEstEl.value = (goOrderedSite > 0) ? savedSiteEst : ''; }
     }
+    setGlassTypeSideLock('plant', false);
+    setGlassTypeSideLock('site', false);
     if (isPlantSite) {
         // Keep loaded dates while showing/hiding wraps (qty input handlers still clear when qty→0)
         syncGlassPlantSiteExpFields({ keepHiddenValues: true });
         if (plantExpEl && !(Number(plantEl?.value || 0) > 0)) plantExpEl.value = '';
         if (siteExpEl && !(Number(siteEl?.value || 0) > 0)) siteExpEl.value = '';
+        const gtLocksOpen = glassTypeSideLocksFromCard(orderId);
+        setGlassTypeSideLock('plant', !IS_ADMIN_ROLE && !!gtLocksOpen.plant);
+        setGlassTypeSideLock('site', !IS_ADMIN_ROLE && !!gtLocksOpen.site);
     } else {
         const plantExpWrap = document.getElementById('pu_plant_exp_wrap');
         const siteExpWrap = document.getElementById('pu_site_exp_wrap');
@@ -10544,13 +10900,18 @@ function applyPlanningLiveRowState(row) {
     const statusEl = card.querySelector('[data-role="status"]');
     let statusTxt = row.status || 'Not set';
     if (row.planning_type === 'glass_order' && !row.cleared) {
-        const goPlantName = String(row.plant_status_name || '').trim();
-        const goSiteName = String(row.site_status_name || '').trim();
-        const goPlantLetter = goPlantName ? goPlantName.charAt(0).toUpperCase() : '';
-        const goSiteLetter = goSiteName ? goSiteName.charAt(0).toUpperCase() : '';
-        if (goPlantLetter && goSiteLetter) statusTxt = 'Plant: ' + goPlantLetter + ' · Site: ' + goSiteLetter;
-        else if (goPlantLetter) statusTxt = 'Plant: ' + goPlantLetter;
-        else if (goSiteLetter) statusTxt = 'Site: ' + goSiteLetter;
+        const goOrderCard = card.closest('.prod-order-card');
+        const goOrderedPlantLive = Number(row.ordered_plant_qty != null ? row.ordered_plant_qty : (goOrderCard ? (goOrderCard.getAttribute('data-gt-plant-qty') || 0) : 0));
+        const goOrderedSiteLive = Number(row.ordered_site_qty != null ? row.ordered_site_qty : (goOrderCard ? (goOrderCard.getAttribute('data-gt-site-qty') || 0) : 0));
+        const goPlantName = glassOrderSideNeeded(goOrderedPlantLive, goOrderedSiteLive, 'plant')
+            ? glassOrderSideStatusName('plant', row, goOrderedPlantLive, goOrderedSiteLive)
+            : '';
+        const goSiteName = glassOrderSideNeeded(goOrderedPlantLive, goOrderedSiteLive, 'site')
+            ? glassOrderSideStatusName('site', row, goOrderedPlantLive, goOrderedSiteLive)
+            : '';
+        if (goPlantName && goSiteName) statusTxt = 'Plant: ' + goPlantName + ' · Site: ' + goSiteName;
+        else if (goPlantName) statusTxt = 'Plant: ' + goPlantName;
+        else if (goSiteName) statusTxt = 'Site: ' + goSiteName;
     }
     let isEntered = !row.cleared && statusTxt !== 'Not set' && statusTxt !== '—';
     if (row.planning_type === 'glass_type_plant_site') {
@@ -10621,28 +10982,7 @@ function applyPlanningLiveRowState(row) {
             }
             const gtPqHead = Number(row.plant_qty || 0);
             const gtSqHead = Number(row.site_qty || 0);
-            const grAlreadyHead = !!orderCardGtHead.querySelector('.prod-head-check[data-check-type="glass_received_plant"].is-on, .prod-head-check[data-check-type="glass_received_site"].is-on');
-            const hideIntimHead = grAlreadyHead || (typeof IS_ADMIN_VIEW !== 'undefined' && IS_ADMIN_VIEW && orderCardGtHead.getAttribute('data-dispatch-head-focus') === '1');
-            const pIntHead = orderCardGtHead.querySelector('.prod-head-check[data-check-type="glass_type_plant_intimated"]');
-            if (pIntHead) {
-                const pOn = !row.cleared && gtPqHead > 0;
-                pIntHead.classList.toggle('is-on', pOn);
-                pIntHead.classList.toggle('is-off', !pOn);
-                const pcb = pIntHead.querySelector('input[type="checkbox"]');
-                if (pcb) pcb.checked = pOn;
-                pIntHead.title = 'Plant qty intimated (' + gtPqHead + ')';
-                pIntHead.style.display = (pOn && !hideIntimHead) ? '' : 'none';
-            }
-            const sIntHead = orderCardGtHead.querySelector('.prod-head-check[data-check-type="glass_type_site_intimated"]');
-            if (sIntHead) {
-                const sOn = !row.cleared && gtSqHead > 0;
-                sIntHead.classList.toggle('is-on', sOn);
-                sIntHead.classList.toggle('is-off', !sOn);
-                const scb = sIntHead.querySelector('input[type="checkbox"]');
-                if (scb) scb.checked = sOn;
-                sIntHead.title = 'Site qty intimated (' + gtSqHead + ')';
-                sIntHead.style.display = (sOn && !hideIntimHead) ? '' : 'none';
-            }
+            syncQtyIntimatedHeadChips(orderCardGtHead, row);
             if (!row.cleared && (gtPqHead > 0 || gtSqHead > 0)) {
                 ['glass_order_intimation', 'glass_order_hold', 'glass_order_na', 'glass_order_customer_scope'].forEach(function (t) {
                     const el = orderCardGtHead.querySelector('.prod-head-check[data-check-type="' + t + '"]');
@@ -10820,12 +11160,18 @@ function applyPlanningLiveRowState(row) {
                     syncGlassReceivedHeadChips(orderCardForCheck, null);
                 }
             } else if (row.planning_type === 'glass_order') {
-                const goPlantLetter = String(row.plant_status_name || '').trim().charAt(0).toUpperCase();
-                const goSiteLetter = String(row.site_status_name || '').trim().charAt(0).toUpperCase();
+                const goOrderedPlantHead = Number(row.ordered_plant_qty != null ? row.ordered_plant_qty : (orderCardForCheck ? (orderCardForCheck.getAttribute('data-gt-plant-qty') || 0) : 0));
+                const goOrderedSiteHead = Number(row.ordered_site_qty != null ? row.ordered_site_qty : (orderCardForCheck ? (orderCardForCheck.getAttribute('data-gt-site-qty') || 0) : 0));
+                const goPlantHeadName = glassOrderSideNeeded(goOrderedPlantHead, goOrderedSiteHead, 'plant')
+                    ? glassOrderSideStatusName('plant', row, goOrderedPlantHead, goOrderedSiteHead)
+                    : '';
+                const goSiteHeadName = glassOrderSideNeeded(goOrderedPlantHead, goOrderedSiteHead, 'site')
+                    ? glassOrderSideStatusName('site', row, goOrderedPlantHead, goOrderedSiteHead)
+                    : '';
                 let goBase = String(row.status || row.status_name || '').trim();
-                if (goPlantLetter && goSiteLetter) goBase = 'Plant: ' + goPlantLetter + ' · Site: ' + goSiteLetter;
-                else if (goPlantLetter) goBase = 'Plant: ' + goPlantLetter;
-                else if (goSiteLetter) goBase = 'Site: ' + goSiteLetter;
+                if (goPlantHeadName && goSiteHeadName) goBase = 'Plant: ' + goPlantHeadName + ' · Site: ' + goSiteHeadName;
+                else if (goPlantHeadName) goBase = 'Plant: ' + goPlantHeadName;
+                else if (goSiteHeadName) goBase = 'Site: ' + goSiteHeadName;
                 const goSet = on && goBase !== '' && goBase.toLowerCase() !== 'not set';
                 const grAlready = orderCardForCheck
                     && orderCardForCheck.querySelector('.prod-head-check[data-check-type="glass_received_plant"].is-on, .prod-head-check[data-check-type="glass_received_site"].is-on');
@@ -10833,7 +11179,7 @@ function applyPlanningLiveRowState(row) {
                 const lblTxt = goSet ? ('Glass Order Status - ' + goBase) : 'Glass Order Status';
                 if (spanEl) spanEl.textContent = lblTxt;
                 checkLbl.title = lblTxt;
-                checkLbl.style.display = (goSet && !grAlready) ? '' : 'none';
+                checkLbl.style.display = 'none';
                 on = goSet;
                 // Hide all Glass Order Intimation chips once Glass Order Status is entered
                 if (IS_ADMIN_VIEW && goSet && orderCardForCheck) {
@@ -10854,28 +11200,7 @@ function applyPlanningLiveRowState(row) {
                 checkLbl.style.display = (!IS_ADMIN_VIEW && (gtPq <= 0 && gtSq <= 0)) ? '' : 'none';
                 on = gtSet;
                 if (orderCardForCheck) {
-                    const grAlreadyInt = !!orderCardForCheck.querySelector('.prod-head-check[data-check-type="glass_received_plant"].is-on, .prod-head-check[data-check-type="glass_received_site"].is-on');
-                    const hideIntim = grAlreadyInt || (IS_ADMIN_VIEW && orderCardForCheck.getAttribute('data-dispatch-head-focus') === '1');
-                    const pInt = orderCardForCheck.querySelector('.prod-head-check[data-check-type="glass_type_plant_intimated"]');
-                    if (pInt) {
-                        const pOn = !row.cleared && gtPq > 0;
-                        pInt.classList.toggle('is-on', pOn);
-                        pInt.classList.toggle('is-off', !pOn);
-                        const pcb = pInt.querySelector('input[type="checkbox"]');
-                        if (pcb) pcb.checked = pOn;
-                        pInt.title = 'Plant qty intimated (' + gtPq + ')';
-                        pInt.style.display = (pOn && !hideIntim) ? '' : 'none';
-                    }
-                    const sInt = orderCardForCheck.querySelector('.prod-head-check[data-check-type="glass_type_site_intimated"]');
-                    if (sInt) {
-                        const sOn = !row.cleared && gtSq > 0;
-                        sInt.classList.toggle('is-on', sOn);
-                        sInt.classList.toggle('is-off', !sOn);
-                        const scb = sInt.querySelector('input[type="checkbox"]');
-                        if (scb) scb.checked = sOn;
-                        sInt.title = 'Site qty intimated (' + gtSq + ')';
-                        sInt.style.display = (sOn && !hideIntim) ? '' : 'none';
-                    }
+                    syncQtyIntimatedHeadChips(orderCardForCheck, row);
                 }
                 if (orderCardForCheck) {
                     if (gtSet) {
@@ -11068,6 +11393,7 @@ function applyPlanningLiveRowState(row) {
                 el.style.display = '';
             });
             syncGlassReceivedHeadChips(orderCardForCheck, row.planning_type === 'glass_received' || row.planning_type === 'glass_type_plant_site' ? row : null);
+            syncQtyIntimatedHeadChips(orderCardForCheck, row.planning_type === 'glass_order' || row.planning_type === 'glass_type_plant_site' ? row : null);
         }
         if (row.planning_type === 'installation' && orderCardForCheck) {
             const clsLbl = orderCardForCheck.querySelector('.prod-head-check[data-check-type="check_list_sign"]');
@@ -11617,6 +11943,9 @@ async function refreshPlanningLive(forceHistory) {
             });
         }
         data.rows.forEach(applyPlanningLiveRow);
+        document.querySelectorAll('.prod-order-card').forEach(function (orderCard) {
+            syncQtyIntimatedHeadChips(orderCard, null);
+        });
         let holdReleased = false;
         const holdMap = (data.fpa_holds && typeof data.fpa_holds === 'object') ? data.fpa_holds : {};
         Object.keys(holdMap).forEach(function (oid) {

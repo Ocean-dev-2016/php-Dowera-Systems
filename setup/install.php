@@ -110,7 +110,6 @@ INSERT INTO `permissions` (`module`, `permission_key`, `label`) VALUES
 ('customers','view','View Customers'),
 ('customers','add','Add Customer'),
 ('customers','edit','Edit Customer'),
-('customers','delete','Delete Customer'),
 ('customers','view_all','View All Customers'),
 ('sources','view','View Inquiry Sources'),
 ('sources','add','Add Inquiry Source'),

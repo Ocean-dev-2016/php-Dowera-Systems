@@ -17,8 +17,9 @@ $activeNav = 'leaves';
 $userId = (int) ($_SESSION['user_id'] ?? 0);
 $roleSlug = (string) ($_SESSION['role_slug'] ?? ($_SESSION['role'] ?? ''));
 $isAdminRole = in_array($roleSlug, ['super_admin', 'admin'], true);
-$canApprove = $isAdminRole || can('leaves', 'approval');
-$canViewAll = $isAdminRole || $canApprove || can('leaves', 'view_all');
+$isHrRole = isLeaveHrRole($roleSlug);
+$canApprove = $isAdminRole || $isHrRole;
+$canViewAll = $isAdminRole || $isHrRole || can('leaves', 'view_all');
 $canAdd = can('leaves', 'add');
 $canEdit = can('leaves', 'edit');
 $canDelete = $isAdminRole || can('leaves', 'delete');
@@ -37,7 +38,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($targetUserId <= 0) $targetUserId = $userId;
         $leaveTypeId = (int) ($_POST['leave_type_id'] ?? 0);
         $fromDate = trim((string) ($_POST['from_date'] ?? ''));
-        $isHalfDay = !empty($_POST['is_half_day']) ? 1 : 0;
+        $dayPart = trim((string) ($_POST['day_part'] ?? 'full'));
+        if (!in_array($dayPart, ['full', 'first_half', 'second_half'], true)) {
+            $dayPart = 'full';
+        }
+        $isHalfDay = $dayPart !== 'full' ? 1 : 0;
         $toDate = $isHalfDay ? $fromDate : trim((string) ($_POST['to_date'] ?? ''));
         $reason = trim((string) ($_POST['reason'] ?? ''));
 
@@ -62,18 +67,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             redirect('pages/leaves.php');
         }
 
-        // Check overlapping active leaves for same user
+        // Check overlapping active leaves for same user.
+        // First Half + Second Half on the same date is allowed.
         $ov = $pdo->prepare("
-            SELECT id FROM leaves
+            SELECT id, from_date, to_date, is_half_day, day_part
+            FROM leaves
             WHERE user_id = ?
               AND id <> ?
               AND status IN ('Pending', 'Approved')
               AND from_date <= ?
               AND to_date >= ?
-            LIMIT 1
         ");
         $ov->execute([$targetUserId, $id, $toDate, $fromDate]);
-        if ($ov->fetchColumn()) {
+        $overlapHit = false;
+        foreach ($ov->fetchAll(PDO::FETCH_ASSOC) as $ovRow) {
+            $existPart = trim((string) ($ovRow['day_part'] ?? ''));
+            if (!in_array($existPart, ['full', 'first_half', 'second_half'], true)) {
+                $existPart = !empty($ovRow['is_half_day']) ? 'first_half' : 'full';
+            }
+            $existFrom = (string) ($ovRow['from_date'] ?? '');
+            $existTo = (string) ($ovRow['to_date'] ?? '');
+            $sameSingleDay = ($fromDate === $toDate && $existFrom === $existTo && $fromDate === $existFrom);
+            if ($sameSingleDay && $isHalfDay && $existPart !== 'full' && $existPart !== $dayPart) {
+                continue;
+            }
+            $overlapHit = true;
+            break;
+        }
+        if ($overlapHit) {
             setFlash('danger', 'Leave already exists for overlapping dates.');
             redirect('pages/leaves.php' . ($id > 0 ? '?edit=' . $id : ''));
         }
@@ -83,7 +104,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             : (float) (floor((strtotime($toDate) - strtotime($fromDate)) / 86400) + 1);
 
         if ($id > 0) {
-            requirePermission('leaves', 'edit');
             $curSt = $pdo->prepare("SELECT user_id, status FROM leaves WHERE id = ? LIMIT 1");
             $curSt->execute([$id]);
             $curRow = $curSt->fetch(PDO::FETCH_ASSOC);
@@ -91,22 +111,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 setFlash('danger', 'Leave record not found.');
                 redirect('pages/leaves.php');
             }
-            if (!$canViewAll && ((int) $curRow['user_id'] !== $userId || $curRow['status'] !== 'Pending')) {
+            $isOwnLeave = ((int) $curRow['user_id'] === $userId);
+            $canEditThisLeave = ($curRow['status'] === 'Pending') && ($isOwnLeave || ($canViewAll && $canEdit));
+            if (!$canEditThisLeave) {
                 setFlash('danger', 'Only pending leaves can be edited.');
                 redirect('pages/leaves.php');
             }
             $pdo->prepare("
                 UPDATE leaves
-                SET user_id = ?, leave_type_id = ?, from_date = ?, to_date = ?, total_days = ?, is_half_day = ?, reason = ?
+                SET user_id = ?, leave_type_id = ?, from_date = ?, to_date = ?, total_days = ?, is_half_day = ?, day_part = ?, reason = ?
                 WHERE id = ?
-            ")->execute([$targetUserId, $leaveTypeId, $fromDate, $toDate, $totalDays, $isHalfDay, $reason, $id]);
+            ")->execute([$targetUserId, $leaveTypeId, $fromDate, $toDate, $totalDays, $isHalfDay, $dayPart, $reason, $id]);
             setFlash('success', 'Leave updated successfully.');
         } else {
             requirePermission('leaves', 'add');
             $pdo->prepare("
-                INSERT INTO leaves (user_id, leave_type_id, from_date, to_date, total_days, is_half_day, reason, status, created_by)
-                VALUES (?, ?, ?, ?, ?, ?, ?, 'Pending', ?)
-            ")->execute([$targetUserId, $leaveTypeId, $fromDate, $toDate, $totalDays, $isHalfDay, $reason, $userId]);
+                INSERT INTO leaves (user_id, leave_type_id, from_date, to_date, total_days, is_half_day, day_part, reason, status, created_by)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Pending', ?)
+            ")->execute([$targetUserId, $leaveTypeId, $fromDate, $toDate, $totalDays, $isHalfDay, $dayPart, $reason, $userId]);
             $newLeaveId = (int) $pdo->lastInsertId();
 
             // Notify Admin & Leave Approvers
@@ -117,7 +139,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $dateLabel = ($fromDate === $toDate)
                     ? date('d M Y', strtotime($fromDate))
                     : (date('d M Y', strtotime($fromDate)) . ' - ' . date('d M Y', strtotime($toDate)));
-                $msg = $empName . ' applied for ' . $ltRow['type_name'] . ' (' . $dateLabel . ', ' . $totalDays . ' day(s)).';
+                $partLabel = $dayPart === 'first_half' ? 'First Half' : ($dayPart === 'second_half' ? 'Second Half' : 'Full Day');
+                $msg = $empName . ' applied for ' . $ltRow['type_name'] . ' (' . $dateLabel . ', ' . $partLabel . ', ' . $totalDays . ' day(s)).';
                 $approvers = $pdo->query("
                     SELECT DISTINCT u.id
                     FROM users u
@@ -125,7 +148,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     LEFT JOIN role_permissions rp ON rp.role_id = r.id
                     LEFT JOIN permissions p ON p.id = rp.permission_id
                     WHERE u.is_active = 1
-                      AND (r.role_slug IN ('super_admin','admin') OR (p.module = 'leaves' AND p.permission_key = 'approval'))
+                      AND (r.role_slug IN ('super_admin','admin','EMPLOYEE PERFORMANCE','hr') OR LOWER(r.role_name) = 'hr')
                 ")->fetchAll(PDO::FETCH_COLUMN) ?: [];
                 foreach ($approvers as $aid) {
                     $aid = (int) $aid;
@@ -166,23 +189,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
 
             setFlash('success', 'Leave ' . strtolower($newStatus) . '.');
-        }
-        redirect('pages/leaves.php');
-    }
-
-    if ($action === 'cancel') {
-        $id = (int) ($_POST['id'] ?? 0);
-        $st = $pdo->prepare("SELECT user_id, status FROM leaves WHERE id = ? LIMIT 1");
-        $st->execute([$id]);
-        $lRow = $st->fetch(PDO::FETCH_ASSOC);
-        if ($lRow && ($canViewAll || ((int) $lRow['user_id'] === $userId && $lRow['status'] === 'Pending'))) {
-            $pdo->prepare("UPDATE leaves SET status = 'Cancelled', approved_by = ?, approved_at = NOW() WHERE id = ?")
-                ->execute([$userId, $id]);
-            try {
-                resolveLeaveRequestNotifications($pdo, $id, 'Cancelled');
-            } catch (Throwable $eNCancel) {
-            }
-            setFlash('success', 'Leave cancelled.');
         }
         redirect('pages/leaves.php');
     }
@@ -254,12 +260,19 @@ foreach ($leaves as $lv) {
 
 $editId = (int) ($_GET['edit'] ?? 0);
 $editRow = null;
-if ($editId > 0 && $canEdit) {
+if ($editId > 0) {
     $stEd = $pdo->prepare("SELECT * FROM leaves WHERE id = ? LIMIT 1");
     $stEd->execute([$editId]);
     $cand = $stEd->fetch(PDO::FETCH_ASSOC);
-    if ($cand && ($canViewAll || ((int) $cand['user_id'] === $userId && $cand['status'] === 'Pending'))) {
+    if ($cand && $cand['status'] === 'Pending' && (((int) $cand['user_id'] === $userId) || ($canViewAll && $canEdit))) {
         $editRow = $cand;
+    }
+}
+$editDayPart = 'full';
+if ($editRow) {
+    $editDayPart = trim((string) ($editRow['day_part'] ?? ''));
+    if (!in_array($editDayPart, ['full', 'first_half', 'second_half'], true)) {
+        $editDayPart = !empty($editRow['is_half_day']) ? 'first_half' : 'full';
     }
 }
 
@@ -342,7 +355,7 @@ require_once __DIR__ . '/../includes/header.php';
             <div class="col-md-2">
                 <label class="lms-label">Status</label>
                 <select name="status" class="lms-control js-select2">
-                    <?php foreach (['All', 'Pending', 'Approved', 'Rejected', 'Cancelled'] as $stOpt): ?>
+                    <?php foreach (['All', 'Pending', 'Approved', 'Rejected'] as $stOpt): ?>
                         <option value="<?= $stOpt ?>" <?= $filterStatus === $stOpt ? 'selected' : '' ?>><?= $stOpt ?></option>
                     <?php endforeach; ?>
                 </select>
@@ -395,7 +408,17 @@ require_once __DIR__ . '/../includes/header.php';
                         </td>
                         <td><?= date('d M Y', strtotime($lv['from_date'])) ?></td>
                         <td><?= date('d M Y', strtotime($lv['to_date'])) ?></td>
-                        <td><?= rtrim(rtrim((string) $lv['total_days'], '0'), '.') ?></td>
+                        <td>
+                            <?= rtrim(rtrim((string) $lv['total_days'], '0'), '.') ?>
+                            <?php
+                            $lvPart = trim((string) ($lv['day_part'] ?? ''));
+                            if (!in_array($lvPart, ['full', 'first_half', 'second_half'], true)) {
+                                $lvPart = !empty($lv['is_half_day']) ? 'first_half' : 'full';
+                            }
+                            $lvPartLabel = $lvPart === 'first_half' ? 'First Half' : ($lvPart === 'second_half' ? 'Second Half' : 'Full Day');
+                            ?>
+                            <div class="small text-muted"><?= htmlspecialchars($lvPartLabel) ?></div>
+                        </td>
                         <td style="max-width:220px;">
                             <div><?= htmlspecialchars($lv['reason']) ?></div>
                             <?php if (!empty($lv['action_remark'])): ?>
@@ -416,17 +439,10 @@ require_once __DIR__ . '/../includes/header.php';
                                         <i class="bi bi-x-lg"></i>
                                     </button>
                                 <?php endif; ?>
-                                <?php if ($canEdit && ($canViewAll || $isOwnPending)): ?>
+                                <?php if ($st === 'Pending' && ($isOwnPending || ($canViewAll && $canEdit))): ?>
                                     <a href="<?= BASE_URL ?>pages/leaves.php?edit=<?= (int) $lv['id'] ?>" class="btn btn-sm btn-outline-primary" title="Edit">
                                         <i class="bi bi-pencil"></i>
                                     </a>
-                                <?php endif; ?>
-                                <?php if ($st === 'Pending' && ($canViewAll || $isOwnPending)): ?>
-                                    <form method="post" class="d-inline" data-confirm="Cancel this leave request?">
-                                        <input type="hidden" name="action" value="cancel">
-                                        <input type="hidden" name="id" value="<?= (int) $lv['id'] ?>">
-                                        <button type="submit" class="btn btn-sm btn-outline-secondary" title="Cancel Leave">Cancel</button>
-                                    </form>
                                 <?php endif; ?>
                                 <?php if ($canDelete): ?>
                                     <form method="post" class="d-inline" data-confirm="Delete this leave record?">
@@ -459,7 +475,7 @@ require_once __DIR__ . '/../includes/header.php';
                 <?php if ($canViewAll): ?>
                 <div class="mb-3">
                     <label class="lms-label">Employee <span class="text-danger">*</span></label>
-                    <select name="user_id" id="lv_user_id" class="lms-control" required>
+                    <select name="user_id" id="lv_user_id" class="lms-control js-select2" required data-placeholder="Select Employee" data-allow-clear="off">
                         <?php foreach ($staffUsers as $su):
                             $selUid = $editRow ? (int) $editRow['user_id'] : $userId;
                         ?>
@@ -473,7 +489,7 @@ require_once __DIR__ . '/../includes/header.php';
 
                 <div class="mb-3">
                     <label class="lms-label">Leave Type <span class="text-danger">*</span></label>
-                    <select name="leave_type_id" id="lv_type_id" class="lms-control" required>
+                    <select name="leave_type_id" id="lv_type_id" class="lms-control js-select2" required data-placeholder="Select Leave Type" data-allow-clear="off">
                         <option value="">Select Leave Type</option>
                         <?php foreach ($leaveTypes as $lt): ?>
                             <option value="<?= (int) $lt['id'] ?>" <?= ((int) ($editRow['leave_type_id'] ?? 0) === (int) $lt['id']) ? 'selected' : '' ?>>
@@ -483,10 +499,13 @@ require_once __DIR__ . '/../includes/header.php';
                     </select>
                 </div>
 
-                <div class="form-check mb-3">
-                    <input class="form-check-input" type="checkbox" name="is_half_day" id="lv_half_day" value="1"
-                           <?= !empty($editRow['is_half_day']) ? 'checked' : '' ?> onchange="syncLeaveDays()">
-                    <label class="form-check-label fw-semibold" for="lv_half_day">Half Day (0.5 day)</label>
+                <div class="mb-3">
+                    <label class="lms-label">Day Type <span class="text-danger">*</span></label>
+                    <select name="day_part" id="lv_day_part" class="lms-control js-select2" required data-placeholder="Select Day Type" data-search="off" data-allow-clear="off" onchange="syncLeaveDays()">
+                        <option value="full" <?= $editDayPart === 'full' ? 'selected' : '' ?>>Full Day</option>
+                        <option value="first_half" <?= $editDayPart === 'first_half' ? 'selected' : '' ?>>First Half</option>
+                        <option value="second_half" <?= $editDayPart === 'second_half' ? 'selected' : '' ?>>Second Half</option>
+                    </select>
                 </div>
 
                 <div class="row g-2 mb-3">
@@ -513,7 +532,7 @@ require_once __DIR__ . '/../includes/header.php';
                 </div>
             </div>
             <div class="modal-footer">
-                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Close</button>
                 <button type="submit" class="btn btn-danger"><?= $editRow ? 'Update Leave' : 'Submit Leave' ?></button>
             </div>
         </form>
@@ -537,7 +556,7 @@ require_once __DIR__ . '/../includes/header.php';
                 <textarea name="action_remark" id="lva_remark" class="lms-control" rows="2" maxlength="500" placeholder="Enter remark"></textarea>
             </div>
             <div class="modal-footer">
-                <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Close</button>
                 <button type="submit" class="btn btn-sm btn-success" id="lva_btn">Confirm</button>
             </div>
         </form>
@@ -547,13 +566,14 @@ require_once __DIR__ . '/../includes/header.php';
 
 <script>
 function syncLeaveDays() {
-    const half = document.getElementById('lv_half_day');
+    const partEl = document.getElementById('lv_day_part');
     const fromEl = document.getElementById('lv_from_date');
     const toEl = document.getElementById('lv_to_date');
     const toWrap = document.getElementById('lv_to_wrap');
     const txt = document.getElementById('lv_total_days_txt');
     if (!fromEl || !toEl) return;
-    if (half && half.checked) {
+    const dayPart = partEl ? String(partEl.value || 'full') : 'full';
+    if (dayPart === 'first_half' || dayPart === 'second_half') {
         toEl.value = fromEl.value;
         if (toWrap) toWrap.style.display = 'none';
         if (txt) txt.textContent = '0.5';
@@ -605,6 +625,10 @@ function openLeaveActionModal(id, action, empName) {
 
 document.addEventListener('DOMContentLoaded', function () {
     syncLeaveDays();
+    const partEl = document.getElementById('lv_day_part');
+    if (partEl && window.jQuery) {
+        jQuery(partEl).on('change select2:select', syncLeaveDays);
+    }
     <?php if ($editRow): ?>
     bootstrap.Modal.getOrCreateInstance(document.getElementById('leaveModal')).show();
     <?php endif; ?>

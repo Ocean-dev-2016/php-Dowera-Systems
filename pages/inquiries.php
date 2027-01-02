@@ -320,6 +320,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_action'])) {
             echo json_encode(['ok' => false, 'msg' => 'Lead Type is required']);
             exit;
         }
+        if ($lead_type === 'Customer' && $id <= 0) {
+            echo json_encode(['ok' => false, 'msg' => 'Invalid Lead Type']);
+            exit;
+        }
         $dealer_id = (int) ($_POST['dealer_id'] ?? 0) ?: null;
 
         // If dealer is logged in, auto-set dealer_id and restrict lead_type
@@ -3281,7 +3285,6 @@ require_once __DIR__ . '/../includes/header.php';
                                 <option value="Dealer">Dealer</option>
                             <?php endif; ?>
                             <option value="Architect">Architect</option>
-                            <option value="Customer">Customer</option>
                             <option value="Other">Other</option>
                         </select>
                     </div>
@@ -3806,8 +3809,25 @@ require_once __DIR__ . '/../includes/header.php';
     const form = document.getElementById('inqForm');
     const currentUserId = <?= (int) ($_SESSION['user_id'] ?? 0) ?>;
 
+    function syncCustomerLeadTypeOption(keep) {
+        const sel = document.getElementById('lead_type');
+        if (!sel) return;
+        let opt = Array.from(sel.options).find(function (o) { return o.value === 'Customer'; });
+        if (keep) {
+            if (!opt) {
+                opt = document.createElement('option');
+                opt.value = 'Customer';
+                opt.textContent = 'Customer';
+                sel.appendChild(opt);
+            }
+        } else if (opt) {
+            opt.remove();
+        }
+    }
+
     function openAdd() {
         form.reset();
+        syncCustomerLeadTypeOption(false);
         document.getElementById('inq_id').value = 0;
         document.getElementById('modalTitle').textContent = 'New Inquiry';
         document.getElementById('saveBtnText').textContent = 'Save Inquiry';
@@ -4277,6 +4297,7 @@ require_once __DIR__ . '/../includes/header.php';
                 if (!d) return;
                 form.reset();
                 document.getElementById('inq_id').value = d.id;
+                syncCustomerLeadTypeOption(d.lead_type === 'Customer');
                 document.getElementById('lead_type').value = d.lead_type || 'Other';
                 document.getElementById('inquiry_date').value = d.inquiry_date || '';
                 // Basic fields (used for "Other")

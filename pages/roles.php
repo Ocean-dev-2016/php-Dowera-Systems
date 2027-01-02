@@ -29,7 +29,7 @@ try {
         ['followup_statuses','view','View Follow-up Status Master'], ['followup_statuses','edit','Manage Follow-up Status Master'],
         ['inquiries', 'view', 'View Inquiries'], ['inquiries', 'add', 'Add Inquiry'], ['inquiries', 'edit', 'Edit Inquiry'], ['inquiries', 'delete', 'Delete Inquiry'], ['inquiries', 'assign', 'Assign Inquiries'], ['inquiries', 'view_all', 'View All Inquiries'],
         ['followups', 'view', 'View Follow-ups'], ['followups', 'add', 'Add Follow-up'], ['followups', 'edit', 'Edit Follow-up'], ['followups', 'view_all', 'View All Follow-ups'],
-        ['customers', 'view', 'View Customers'], ['customers', 'add', 'Add Customer'], ['customers', 'edit', 'Edit Customer'], ['customers', 'delete', 'Delete Customer'], ['customers', 'view_all', 'View All Customers'],
+        ['customers', 'view', 'View Customers'], ['customers', 'add', 'Add Customer'], ['customers', 'edit', 'Edit Customer'], ['customers', 'view_all', 'View All Customers'],
         ['dealers', 'view', 'View Dealers'], ['dealers', 'add', 'Add Dealer'], ['dealers', 'edit', 'Edit Dealer'], ['dealers', 'delete', 'Delete Dealer'],
         ['architects', 'view', 'View Architects'], ['architects', 'add', 'Add Architect'], ['architects', 'edit', 'Edit Architect'], ['architects', 'delete', 'Delete Architect'],
         ['dashboard', 'view', 'View Dashboard'],
@@ -55,6 +55,9 @@ $permRows = $pdo->query("SELECT * FROM permissions WHERE id > 0 ORDER BY module,
 $modules = [];
 $allKeys = [];
 foreach ($permRows as $row) {
+    if (($row['module'] ?? '') === 'customers' && ($row['permission_key'] ?? '') === 'delete') {
+        continue;
+    }
     $modules[$row['module']][] = $row;
     $allKeys[$row['permission_key']] = true;
 }
